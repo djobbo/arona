@@ -96,6 +96,28 @@ The first is the intended path. Until then, the D1/KV stores are ready and the
 gateway or a Node-hosted HTTP process can use them through the same service
 interface.
 
+## Distilled Discord
+
+[`@distilled.cloud/discord`](https://github.com/alchemy-run/distilled/tree/main/packages/discord)
+is an Effect-native Discord REST SDK generated from Discord's OpenAPI model.
+It is a good fit for the Worker profile:
+
+- it exports a `worker` condition and has no gateway/Node dependencies;
+- it provides `createInteractionResponse`, `updateOriginalWebhookMessage`,
+  `createMessage`, `updateMessage`, `executeWebhook`, and the rest of the REST
+  surface as Effect operations over `effect/http/HttpClient`;
+- its generated request types include Components V2, modal callbacks, and
+  interaction responses, so they can type a plain-JSON serializer without
+  `discord.js`;
+- `Credentials` / `DiscordProtocol` handle the bot token, rate limits, and
+  Discord's error envelope.
+
+It does **not** provide inbound interaction object types, Ed25519 request
+verification, component routing, or the gateway. Arona should keep its raw
+interaction shim and verification, and use Distilled for the Worker's REST
+calls and JSON component types. The existing `discord.js` path can remain for
+the Node/gateway renderer until the Worker serializer replaces it.
+
 ## Concurrency
 
 D1 updates use `UPDATE ... WHERE id = ? AND version = ?` and inspect the
