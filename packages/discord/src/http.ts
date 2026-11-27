@@ -1,5 +1,4 @@
 import type { Interaction } from "discord.js";
-import { createPublicKey, verify } from "node:crypto";
 import type { AronaDiscordClient } from "./client";
 import { assertJsonPayload, DiscordRest, type DiscordPayload } from "./rest";
 
@@ -31,28 +30,40 @@ export interface RawDiscordInteraction {
   readonly guild_id?: string | undefined;
 }
 
-/** Ed25519 verification for Discord's interaction headers. */
-export const verifyDiscordSignature = (options: {
+const hexToBytes = (hex: string): Uint8Array<ArrayBuffer> => {
+  if (hex.length % 2 !== 0) throw new Error("Invalid hex string");
+  const out = new Uint8Array(new ArrayBuffer(hex.length / 2));
+  for (let index = 0; index < out.length; index++) {
+    out[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+  }
+  return out;
+};
+
+/**
+ * Ed25519 verification for Discord's interaction headers.
+ *
+ * Uses WebCrypto, so it runs unchanged on Node and Workers. Pass a `verify`
+ * override if the runtime lacks Ed25519 in `crypto.subtle`.
+ */
+export const verifyDiscordSignature = async (options: {
   readonly publicKey: string;
   readonly signature: string;
   readonly timestamp: string;
   readonly body: string;
-}): boolean => {
+}): Promise<boolean> => {
   try {
-    // Discord gives the raw 32-byte key; Node wants an SPKI DER wrapper.
-    const key = createPublicKey({
-      key: Buffer.concat([
-        Buffer.from("302a300506032b6570032100", "hex"),
-        Buffer.from(options.publicKey, "hex"),
-      ]),
-      format: "der",
-      type: "spki",
-    });
-    return verify(
-      null,
-      Buffer.from(options.timestamp + options.body),
+    const key = await globalThis.crypto.subtle.importKey(
+      "raw",
+      hexToBytes(options.publicKey),
+      { name: "Ed25519" },
+      false,
+      ["verify"],
+    );
+    return await globalThis.crypto.subtle.verify(
+      { name: "Ed25519" },
       key,
-      Buffer.from(options.signature, "hex"),
+      hexToBytes(options.signature),
+      new TextEncoder().encode(options.timestamp + options.body),
     );
   } catch {
     return false;

@@ -28,6 +28,11 @@
       "types": "./dist/cli.d.ts",
       "require": "./dist/cli.cjs",
       "import": "./dist/cli.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "require": "./dist/node.cjs",
+      "import": "./dist/node.js"
     }
   },
   "scripts": {
@@ -38,6 +43,7 @@
     "check:lint": "vp lint"
   },
   "dependencies": {
+    "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "dotenv": "^16.5.0",
     "vite": "catalog:"

@@ -44,8 +44,9 @@ export interface AronaDiscordClientOptions extends ClientOptions {
    */
   readonly telemetry?: TelemetryHandle | undefined;
   /**
-   * Durable state for resumable messages. Build it with `layerMemory` or
-   * `layerFile` from `@arona/core` and pass the service here.
+   * Durable state for resumable messages. Build it with `layerMemory`, the
+   * portable `layerFile` plus FileSystem/Path services, or `layerFileNode`
+   * from `@arona/core/node`.
    */
   readonly sessions?: MessageSessionStoreShape | undefined;
   /** Application build fingerprint. Empty means "do not check". */

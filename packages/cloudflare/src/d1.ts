@@ -1,0 +1,329 @@
+import {
+  MessageSessionStore,
+  type MessageSession,
+  type MessageSessionStatus,
+  type MessageSessionStoreShape,
+  SessionAlreadyExists,
+  SessionConflict,
+  SessionNotFound,
+  SessionStoreError,
+} from "@arona/core";
+import { Effect, Layer, Option } from "effect";
+import type { D1DatabaseLike, D1ResultLike, D1StatementLike } from "./types";
+
+const TABLE = "arona_message_sessions";
+const COLUMNS =
+  "id, version, status, component, build, props, state, message_id, channel_id, guild_id, ephemeral, created_at, updated_at, expires_at, last_interaction_id";
+
+const DDL = [
+  `CREATE TABLE IF NOT EXISTS ${TABLE} (
+    id TEXT PRIMARY KEY,
+    version INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    component TEXT NOT NULL,
+    build TEXT NOT NULL,
+    props TEXT NOT NULL,
+    state TEXT,
+    message_id TEXT,
+    channel_id TEXT,
+    guild_id TEXT,
+    ephemeral INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    expires_at INTEGER,
+    last_interaction_id TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS ${TABLE}_message ON ${TABLE} (message_id)`,
+  `CREATE INDEX IF NOT EXISTS ${TABLE}_active ON ${TABLE} (status, expires_at)`,
+];
+
+interface Row {
+  readonly id: string;
+  readonly version: number;
+  readonly status: MessageSessionStatus;
+  readonly component: string;
+  readonly build: string;
+  readonly props: string;
+  readonly state: string | null;
+  readonly message_id: string | null;
+  readonly channel_id: string | null;
+  readonly guild_id: string | null;
+  readonly ephemeral: number;
+  readonly created_at: number;
+  readonly updated_at: number;
+  readonly expires_at: number | null;
+  readonly last_interaction_id: string | null;
+}
+
+const fail = (message: string, cause: unknown): SessionStoreError =>
+  new SessionStoreError({ message, cause });
+
+const changesOf = (result: D1ResultLike): number =>
+  result.meta?.changes ?? result.meta?.rows_written ?? 0;
+
+const rowToSession = (row: Row): MessageSession => {
+  const message =
+    row.message_id === null
+      ? undefined
+      : {
+          id: row.message_id,
+          ...(row.channel_id === null ? {} : { channelId: row.channel_id }),
+          ...(row.guild_id === null ? {} : { guildId: row.guild_id }),
+        };
+  return {
+    id: row.id,
+    version: row.version,
+    status: row.status,
+    component: row.component,
+    build: row.build,
+    props: JSON.parse(row.props) as unknown,
+    state:
+      row.state === null || row.state === ""
+        ? undefined
+        : (JSON.parse(row.state) as MessageSession["state"]),
+    ...(message === undefined ? {} : { message }),
+    ephemeral: row.ephemeral === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...(row.expires_at === null ? {} : { expiresAt: row.expires_at }),
+    ...(row.last_interaction_id === null ? {} : { lastInteractionId: row.last_interaction_id }),
+  };
+};
+
+const valuesOf = (session: MessageSession): ReadonlyArray<unknown> => [
+  session.id,
+  session.version,
+  session.status,
+  session.component,
+  session.build,
+  JSON.stringify(session.props ?? null),
+  session.state === undefined ? null : JSON.stringify(session.state),
+  session.message?.id ?? null,
+  session.message?.channelId ?? null,
+  session.message?.guildId ?? null,
+  session.ephemeral ? 1 : 0,
+  session.createdAt,
+  session.updatedAt,
+  session.expiresAt ?? null,
+  session.lastInteractionId ?? null,
+];
+
+const mutableValuesOf = (session: MessageSession): ReadonlyArray<unknown> => [
+  session.version,
+  session.status,
+  session.component,
+  session.build,
+  JSON.stringify(session.props ?? null),
+  session.state === undefined ? null : JSON.stringify(session.state),
+  session.message?.id ?? null,
+  session.message?.channelId ?? null,
+  session.message?.guildId ?? null,
+  session.ephemeral ? 1 : 0,
+  session.updatedAt,
+  session.expiresAt ?? null,
+  session.lastInteractionId ?? null,
+];
+
+const run = (db: D1DatabaseLike, query: string): Effect.Effect<D1ResultLike, SessionStoreError> =>
+  Effect.tryPromise({
+    try: () => db.prepare(query).run(),
+    catch: (cause) => fail(`D1 run failed: ${query}`, cause),
+  });
+
+const runBound = (
+  db: D1DatabaseLike,
+  query: string,
+  values: ReadonlyArray<unknown>,
+): Effect.Effect<D1ResultLike, SessionStoreError> =>
+  Effect.tryPromise({
+    try: () =>
+      db
+        .prepare(query)
+        .bind(...values)
+        .run(),
+    catch: (cause) => fail(`D1 run failed: ${query}`, cause),
+  });
+
+const first = <T>(
+  db: D1DatabaseLike,
+  query: string,
+  values: ReadonlyArray<unknown> = [],
+): Effect.Effect<T | null, SessionStoreError> =>
+  Effect.tryPromise({
+    try: () => {
+      const statement: D1StatementLike = db.prepare(query);
+      return values.length === 0 ? statement.first<T>() : statement.bind(...values).first<T>();
+    },
+    catch: (cause) => fail(`D1 first failed: ${query}`, cause),
+  });
+
+const all = <T>(
+  db: D1DatabaseLike,
+  query: string,
+  values: ReadonlyArray<unknown> = [],
+): Effect.Effect<ReadonlyArray<T>, SessionStoreError> =>
+  Effect.tryPromise({
+    try: async () => {
+      const statement: D1StatementLike = db.prepare(query);
+      const result =
+        values.length === 0 ? await statement.all<T>() : await statement.bind(...values).all<T>();
+      return result.results ?? [];
+    },
+    catch: (cause) => fail(`D1 all failed: ${query}`, cause),
+  });
+
+const getRow = (
+  db: D1DatabaseLike,
+  id: string,
+): Effect.Effect<Option.Option<MessageSession>, SessionStoreError> =>
+  first<Row>(db, `SELECT ${COLUMNS} FROM ${TABLE} WHERE id = ?`, [id]).pipe(
+    Effect.map((row) => Option.fromNullishOr(row === null ? undefined : rowToSession(row))),
+  );
+
+const conflictOrMissing = (
+  db: D1DatabaseLike,
+  id: string,
+  expected: number,
+): Effect.Effect<never, SessionStoreError | SessionNotFound | SessionConflict> =>
+  Effect.gen(function* () {
+    const found = yield* getRow(db, id);
+    if (Option.isNone(found)) return yield* Effect.fail(new SessionNotFound({ id }));
+    return yield* Effect.fail(
+      new SessionConflict({
+        id,
+        expected,
+        actual: found.value.version,
+      }),
+    );
+  });
+
+/** Applies the store schema. Alchemy can apply this at deploy instead. */
+export const migrateD1 = (db: D1DatabaseLike): Effect.Effect<void, SessionStoreError> =>
+  Effect.forEach(DDL, (statement) => run(db, statement).pipe(Effect.asVoid), {
+    discard: true,
+  });
+
+const d1Store = (db: D1DatabaseLike): MessageSessionStoreShape => ({
+  create: (session) =>
+    runBound(
+      db,
+      `INSERT OR IGNORE INTO ${TABLE} (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      valuesOf(session),
+    ).pipe(
+      Effect.flatMap((result) =>
+        changesOf(result) === 0
+          ? Effect.fail(new SessionAlreadyExists({ id: session.id }))
+          : Effect.void,
+      ),
+    ),
+
+  get: (id) => getRow(db, id),
+
+  update: (id, expectedVersion, update) =>
+    Effect.gen(function* () {
+      const found = yield* getRow(db, id);
+      if (Option.isNone(found)) return yield* Effect.fail(new SessionNotFound({ id }));
+      const current = found.value;
+      if (current.version !== expectedVersion) {
+        return yield* Effect.fail(
+          new SessionConflict({
+            id,
+            expected: expectedVersion,
+            actual: current.version,
+          }),
+        );
+      }
+      const next: MessageSession = {
+        ...update(current),
+        id,
+        createdAt: current.createdAt,
+        version: expectedVersion + 1,
+        updatedAt: Date.now(),
+      };
+      const result = yield* runBound(
+        db,
+        `UPDATE ${TABLE}
+         SET version = ?, status = ?, component = ?, build = ?, props = ?, state = ?,
+             message_id = ?, channel_id = ?, guild_id = ?, ephemeral = ?, updated_at = ?,
+             expires_at = ?, last_interaction_id = ?
+         WHERE id = ? AND version = ?`,
+        [...mutableValuesOf(next), id, expectedVersion],
+      );
+      if (changesOf(result) === 0) return yield* conflictOrMissing(db, id, expectedVersion);
+      return next;
+    }),
+
+  setState: (id, expectedVersion, state) =>
+    Effect.gen(function* () {
+      const result = yield* runBound(
+        db,
+        `UPDATE ${TABLE}
+         SET state = ?, status = 'active', updated_at = ?
+         WHERE id = ? AND version = ?`,
+        [JSON.stringify(state), Date.now(), id, expectedVersion],
+      );
+      if (changesOf(result) === 0) return yield* conflictOrMissing(db, id, expectedVersion);
+      const found = yield* getRow(db, id);
+      return Option.isNone(found) ? yield* Effect.fail(new SessionNotFound({ id })) : found.value;
+    }),
+
+  attachMessage: (id, message) =>
+    Effect.gen(function* () {
+      const result = yield* runBound(
+        db,
+        `UPDATE ${TABLE}
+         SET message_id = ?, channel_id = ?, guild_id = ?, updated_at = ?
+         WHERE id = ?`,
+        [message.id, message.channelId ?? null, message.guildId ?? null, Date.now(), id],
+      );
+      if (changesOf(result) === 0) return yield* Effect.fail(new SessionNotFound({ id }));
+      const found = yield* getRow(db, id);
+      return Option.isNone(found) ? yield* Effect.fail(new SessionNotFound({ id })) : found.value;
+    }),
+
+  findByMessage: (messageId) =>
+    first<{ id: string }>(db, `SELECT id FROM ${TABLE} WHERE message_id = ? LIMIT 1`, [
+      messageId,
+    ]).pipe(Effect.map((row) => Option.fromNullishOr(row?.id))),
+
+  close: (id) =>
+    runBound(
+      db,
+      `UPDATE ${TABLE} SET status = 'closed', version = version + 1, updated_at = ? WHERE id = ?`,
+      [Date.now(), id],
+    ).pipe(
+      Effect.flatMap((result) =>
+        changesOf(result) === 0 ? Effect.fail(new SessionNotFound({ id })) : Effect.void,
+      ),
+    ),
+
+  sweep: (now) =>
+    runBound(
+      db,
+      `DELETE FROM ${TABLE} WHERE status = 'closed' OR (expires_at IS NOT NULL AND expires_at <= ?)`,
+      [now],
+    ).pipe(Effect.map(changesOf)),
+
+  listActive: () =>
+    all<Row>(
+      db,
+      `SELECT ${COLUMNS} FROM ${TABLE}
+       WHERE status != 'closed' AND (expires_at IS NULL OR expires_at > ?)`,
+      [Date.now()],
+    ).pipe(Effect.map((rows) => rows.map(rowToSession))),
+});
+
+/** The D1-backed store for an existing database. */
+export const d1SessionStore = (db: D1DatabaseLike): MessageSessionStoreShape => d1Store(db);
+
+/** A Layer for the D1-backed store. */
+export const layerD1 = (
+  db: D1DatabaseLike,
+  options: { readonly migrate?: boolean } = {},
+): Layer.Layer<MessageSessionStore, SessionStoreError> =>
+  Layer.effect(
+    MessageSessionStore,
+    options.migrate === true
+      ? migrateD1(db).pipe(Effect.as(d1Store(db)))
+      : Effect.succeed(d1Store(db)),
+  );

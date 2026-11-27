@@ -86,6 +86,8 @@ Arona does not add structural components implicitly.
 - stale interactions heal the message from stored state and are dropped
 - slash commands use sessions automatically when the client has a store
 - `decodeProps` hook reattaches live props on resume
+- `@arona/cloudflare` D1 store with SQL CAS and KV store with documented consistency limits
+- D1 migration SQL and Alchemy v2 D1/KV/Worker wiring guide
 - `createInteractionsHandler` for Discord's HTTP Interactions Endpoint URL
 - Ed25519 signature verification and `PING`
 - inline mode (supports modals, must fit the 3s deadline) and deferred mode with a background hook

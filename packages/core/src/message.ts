@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
 import type { Renderer } from "@effect/ui";
 import { Effect, Fiber } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { Telemetry, TelemetryMetrics, TelemetrySpans, type TelemetryHandle } from "./telemetry";
 
 /** The session a message root is bound to, if it is resumable. */
@@ -52,7 +52,7 @@ const platformOf = (host: unknown): string => {
 
 /** Explicit lifecycle for one rendered platform message. */
 export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
-  readonly uuid = randomUUID();
+  readonly uuid = SecureRandom.uuidV4Unsafe();
   readonly #fiber: Fiber.Fiber<never, never>;
   readonly #host: Host;
   readonly #target: MessageTarget<Message, Snapshot>;

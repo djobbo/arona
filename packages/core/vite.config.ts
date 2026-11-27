@@ -5,6 +5,7 @@ export default defineConfig({
     entry: {
       index: "src/index.ts",
       cli: "src/cli/index.ts",
+      node: "src/session-node.ts",
     },
     outExtensions: ({ format }) => ({
       js: format === "es" ? ".js" : ".cjs",

@@ -1,8 +1,8 @@
 import type { Renderer } from "@effect/ui";
-import { Context, Data, Effect, Layer, Option, Ref } from "effect";
-import { randomUUID } from "node:crypto";
-import * as fs from "node:fs/promises";
-import * as path from "node:path";
+import { Context, Data, Effect, FileSystem, Layer, Option, Path, Ref } from "effect";
+import { SecureRandom } from "effect/crypto";
+import type { FileSystem as FileSystemService } from "effect/FileSystem";
+import type { Path as PathService } from "effect/Path";
 
 /** The prefix that marks an Arona interaction id. */
 export const INTERACTION_ID_PREFIX = "ar1";
@@ -116,7 +116,7 @@ export class MessageSessionStore extends Context.Service<
 
 /** A short, URL-safe id for one rendered message. */
 export const makeSessionId = (): string =>
-  randomUUID().replaceAll("-", "").slice(0, 16).toLowerCase();
+  SecureRandom.uuidV4Unsafe().replaceAll("-", "").slice(0, 16).toLowerCase();
 
 /**
  * Builds the id Arona sends as a Discord `custom_id`.
@@ -151,15 +151,6 @@ const expired = (session: MessageSession, now: number): boolean =>
 
 const active = (session: MessageSession, now: number): boolean =>
   session.status !== "closed" && !expired(session, now);
-
-const hasCode = (error: unknown, code: string): boolean =>
-  typeof error === "object" &&
-  error !== null &&
-  "code" in error &&
-  (error as { code?: unknown }).code === code;
-
-const isMissing = (error: unknown): boolean => hasCode(error, "ENOENT");
-const isExisting = (error: unknown): boolean => hasCode(error, "EEXIST");
 
 const storeError = (message: string, cause: unknown): SessionStoreError =>
   new SessionStoreError({ message, cause });
@@ -299,6 +290,14 @@ interface StoredSession {
   readonly session: MessageSession;
 }
 
+const parseStored = (text: string): MessageSession => {
+  const parsed = JSON.parse(text) as StoredSession;
+  if (parsed.format !== FORMAT) {
+    throw new Error(`Unsupported session store format ${String(parsed.format)}`);
+  }
+  return parsed.session;
+};
+
 /**
  * A JSON-file store for local development and single-instance deployments.
  *
@@ -306,49 +305,75 @@ interface StoredSession {
  * checked before the write, but this is not a multi-writer transaction:
  * use a real database when several processes share a directory.
  */
-const fileStore = (directory: string): Effect.Effect<MessageSessionStoreShape, SessionStoreError> =>
+const fileStore = (
+  directory: string,
+): Effect.Effect<MessageSessionStoreShape, SessionStoreError, FileSystemService | PathService> =>
   Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
     const root = path.resolve(directory);
-    yield* Effect.tryPromise({
-      try: () => fs.mkdir(root, { recursive: true }),
-      catch: (cause) => storeError(`Could not create session directory ${root}`, cause),
-    });
+
+    yield* fs
+      .makeDirectory(root, { recursive: true })
+      .pipe(
+        Effect.mapError((cause) => storeError(`Could not create session directory ${root}`, cause)),
+      );
 
     const fileOf = (id: string): string => path.join(root, `${encodeURIComponent(id)}.json`);
 
-    const read = async (id: string): Promise<MessageSession | undefined> => {
-      try {
-        const text = await fs.readFile(fileOf(id), "utf8");
-        const parsed = JSON.parse(text) as StoredSession;
-        if (parsed.format !== FORMAT) {
-          throw new Error(`Unsupported session store format ${String(parsed.format)}`);
-        }
-        return parsed.session;
-      } catch (error) {
-        if (isMissing(error)) return undefined;
-        throw error;
-      }
-    };
+    const parse = (
+      text: string,
+      message: string,
+    ): Effect.Effect<MessageSession, SessionStoreError> =>
+      Effect.try({
+        try: () => parseStored(text),
+        catch: (cause) => storeError(message, cause),
+      });
+
+    const read = (id: string): Effect.Effect<MessageSession | undefined, SessionStoreError> =>
+      fs.readFileString(fileOf(id)).pipe(
+        Effect.flatMap((text) => parse(text, `Could not read session ${id}`)),
+        Effect.catchTag("PlatformError", (error) =>
+          error.reason._tag === "NotFound"
+            ? Effect.succeed(undefined)
+            : Effect.fail(storeError(`Could not read session ${id}`, error)),
+        ),
+      );
 
     const bodyOf = (session: MessageSession): string =>
       JSON.stringify({ format: FORMAT, session } satisfies StoredSession, null, 2);
 
-    const writeFile = async (session: MessageSession): Promise<void> => {
-      const target = fileOf(session.id);
-      const temporary = `${target}.${randomUUID()}.tmp`;
-      await fs.writeFile(temporary, bodyOf(session), "utf8");
-      await fs.rename(temporary, target);
-    };
+    const write = (session: MessageSession): Effect.Effect<void, SessionStoreError> =>
+      Effect.gen(function* () {
+        const target = fileOf(session.id);
+        const temporary = `${target}.${SecureRandom.uuidV4Unsafe()}.tmp`;
+        yield* fs
+          .writeFileString(temporary, bodyOf(session))
+          .pipe(
+            Effect.mapError((cause) => storeError(`Could not write session ${session.id}`, cause)),
+          );
+        yield* fs
+          .rename(temporary, target)
+          .pipe(
+            Effect.mapError((cause) => storeError(`Could not write session ${session.id}`, cause)),
+          );
+      });
 
-    const writeNew = async (session: MessageSession): Promise<void> => {
-      await fs.writeFile(fileOf(session.id), bodyOf(session), { encoding: "utf8", flag: "wx" });
-    };
-
-    const io = <A>(message: string, run: () => Promise<A>): Effect.Effect<A, SessionStoreError> =>
-      Effect.tryPromise({ try: run, catch: (cause) => storeError(message, cause) });
+    const writeNew = (
+      session: MessageSession,
+    ): Effect.Effect<void, SessionStoreError | SessionAlreadyExists> =>
+      fs
+        .writeFileString(fileOf(session.id), bodyOf(session), { flag: "wx" })
+        .pipe(
+          Effect.mapError((cause) =>
+            cause.reason._tag === "AlreadyExists"
+              ? new SessionAlreadyExists({ id: session.id })
+              : storeError(`Could not create session ${session.id}`, cause),
+          ),
+        );
 
     const readOrFail = (id: string, message: string) =>
-      io(message, () => read(id)).pipe(
+      read(id).pipe(
         Effect.flatMap((session) =>
           session === undefined
             ? Effect.fail(storeError(message, new SessionNotFound({ id })))
@@ -376,40 +401,31 @@ const fileStore = (directory: string): Effect.Effect<MessageSessionStoreShape, S
           version: bump ? expectedVersion + 1 : expectedVersion,
           updatedAt: Date.now(),
         };
-        yield* io(`Could not write session ${id}`, () => writeFile(next));
+        yield* write(next);
         return next;
       });
 
     const all = (): Effect.Effect<ReadonlyArray<MessageSession>, SessionStoreError> =>
-      io("Could not list session directory", () => fs.readdir(root)).pipe(
+      fs.readDirectory(root).pipe(
+        Effect.mapError((cause) => storeError("Could not list session directory", cause)),
         Effect.flatMap((names) =>
           Effect.forEach(
             names.filter((name) => name.endsWith(".json")),
             (name) =>
-              io(`Could not read session file ${name}`, async () => {
-                const text = await fs.readFile(path.join(root, name), "utf8");
-                const parsed = JSON.parse(text) as StoredSession;
-                if (parsed.format !== FORMAT) {
-                  throw new Error(`Unsupported session store format ${String(parsed.format)}`);
-                }
-                return parsed.session;
-              }),
+              fs.readFileString(path.join(root, name)).pipe(
+                Effect.mapError((cause) =>
+                  storeError(`Could not read session file ${name}`, cause),
+                ),
+                Effect.flatMap((text) => parse(text, `Could not read session file ${name}`)),
+              ),
             { concurrency: 8 },
           ),
         ),
       );
 
     return {
-      create: (session) =>
-        Effect.tryPromise({
-          try: () => writeNew(session),
-          catch: (cause) =>
-            isExisting(cause)
-              ? new SessionAlreadyExists({ id: session.id })
-              : storeError(`Could not create session ${session.id}`, cause),
-        }),
-      get: (id) =>
-        io(`Could not read session ${id}`, () => read(id)).pipe(Effect.map(Option.fromNullishOr)),
+      create: (session) => writeNew(session),
+      get: (id) => read(id).pipe(Effect.map(Option.fromNullishOr)),
       update: (id, expectedVersion, update) => mutate(id, expectedVersion, update, true),
       setState: (id, expectedVersion, state) =>
         mutate(id, expectedVersion, (current) => ({ ...current, status: "active", state }), false),
@@ -438,9 +454,12 @@ const fileStore = (directory: string): Effect.Effect<MessageSessionStoreShape, S
               () => 0,
               (removed, session) =>
                 session.status === "closed" || expired(session, now)
-                  ? io(`Could not remove session ${session.id}`, () =>
-                      fs.rm(fileOf(session.id), { force: true }),
-                    ).pipe(Effect.as(removed + 1))
+                  ? fs.remove(fileOf(session.id), { force: true }).pipe(
+                      Effect.mapError((cause) =>
+                        storeError(`Could not remove session ${session.id}`, cause),
+                      ),
+                      Effect.as(removed + 1),
+                    )
                   : Effect.succeed(removed),
             ),
           ),
@@ -463,5 +482,7 @@ export const layerMemory: Layer.Layer<MessageSessionStore> = Layer.effect(
 );
 
 /** A directory of JSON session files. */
-export const layerFile = (directory: string): Layer.Layer<MessageSessionStore, SessionStoreError> =>
+export const layerFile = (
+  directory: string,
+): Layer.Layer<MessageSessionStore, SessionStoreError, FileSystemService | PathService> =>
   Layer.effect(MessageSessionStore, fileStore(directory));

@@ -418,11 +418,11 @@ describe("HTTP interactions", () => {
     expect(options.getUser("user")).toMatchObject({ id: "u1", username: "ada" });
   });
 
-  it("exposes the verification helper on its own", () => {
+  it("exposes the verification helper on its own", async () => {
     const body = JSON.stringify({ type: 1 });
     const signature = sign(null, Buffer.from(timestamp + body), privateKey).toString("hex");
     expect(
-      verifyDiscordSignature({
+      await verifyDiscordSignature({
         publicKey: publicHex,
         signature,
         timestamp,
@@ -430,7 +430,7 @@ describe("HTTP interactions", () => {
       }),
     ).toBe(true);
     expect(
-      verifyDiscordSignature({
+      await verifyDiscordSignature({
         publicKey: publicHex,
         signature,
         timestamp: "1",

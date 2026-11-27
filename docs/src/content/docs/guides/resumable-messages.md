@@ -33,17 +33,19 @@ interface MessageSession {
 whose model holds `Schema.Redacted`, and instances whose Layer was kept off the
 renderer, are deferred and start from `init` again.
 
-The store is a Layer:
+The store is a Layer. `layerFile` is portable and requires Effect's
+`FileSystem`/`Path` services; `layerFileNode` wires Node's implementations:
 
 ```ts
-import { MessageSessionStore, layerFile, layerMemory } from "@arona/core";
+import { MessageSessionStore, layerMemory } from "@arona/core";
+import { layerFileNode } from "@arona/core/node";
 import { Effect } from "effect";
 
 // Tests and a single gateway process.
 const memory = layerMemory;
 
 // Local development, one writer process.
-const files = layerFile("./.arona/sessions");
+const files = layerFileNode("./.arona/sessions");
 ```
 
 Every implementation provides `create`, `get`, `update` (version CAS),
@@ -60,7 +62,7 @@ import { Effect } from "effect";
 const sessions = await Effect.runPromise(
   Effect.gen(function* () {
     return yield* MessageSessionStore;
-  }).pipe(Effect.provide(layerFile("./.arona/sessions"))),
+  }).pipe(Effect.provide(layerFileNode("./.arona/sessions"))),
 );
 
 const { root, session } = await mountSessionMessage(

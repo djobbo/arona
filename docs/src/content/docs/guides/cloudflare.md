@@ -1,0 +1,106 @@
+---
+title: Cloudflare D1 and KV
+description: Durable Arona session stores for Cloudflare, including Alchemy wiring.
+---
+
+`@arona/cloudflare` provides two `MessageSessionStore` implementations for
+Workers:
+
+- `layerD1(env.DB)` — the authoritative store. D1's single primary and SQL CAS
+  keep concurrent interactions correct.
+- `layerKv(env.KV)` — eventually consistent and **not atomic**. It checks the
+  version before writing, so it is fine for one writer or a low-concurrency
+  bot, but two isolates can race. Use it as a cache or for small deployments,
+  not as the only store behind concurrent traffic.
+
+Both accept the native bindings, so they work with Wrangler (`env.DB`) and
+with Alchemy's async Workers. They do not depend on Node or Alchemy.
+
+## Schema
+
+The D1 schema lives in
+`packages/cloudflare/migrations/0001_message_sessions.sql`. Apply it with
+Wrangler's migration flow, or let Alchemy apply it on deploy.
+
+If you prefer runtime setup, `migrateD1(db)` applies the same statements.
+Prefer deploy-time migrations in production.
+
+## Alchemy v2
+
+Alchemy v2 is Effect-based and currently in beta. Declare the database and
+namespace next to the Worker, bind them through `env`, and construct the
+store inside the handler:
+
+```ts
+// alchemy.run.ts
+import * as Alchemy from "alchemy";
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import * as Effect from "effect/Effect";
+import Worker from "./src/worker.ts";
+
+export const Database = Cloudflare.D1.Database("Sessions", {
+  migrations: "./migrations",
+});
+export const Cache = Cloudflare.KV.Namespace("SessionCache");
+
+export const Api = Cloudflare.Worker("Api", {
+  main: "./src/worker.ts",
+  compatibility: { flags: ["nodejs_compat"], date: "2026-08-31" },
+  env: { DB: Database, KV: Cache },
+});
+
+export type ApiEnv = Cloudflare.InferEnv<typeof Api>;
+
+export default Alchemy.Stack(
+  "AronaDiscord",
+  { providers: Cloudflare.providers(), state: Cloudflare.state() },
+  Effect.gen(function* () {
+    const api = yield* Api;
+    return { url: api.url };
+  }),
+);
+```
+
+```ts
+// src/worker.ts
+import { d1SessionStore } from "@arona/cloudflare";
+import type { ApiEnv } from "../alchemy.run.ts";
+
+export default {
+  async fetch(request: Request, env: ApiEnv) {
+    const sessions = d1SessionStore(env.DB);
+    // Pass `sessions` to the Arona client and createInteractionsHandler.
+  },
+};
+```
+
+If you use Alchemy's Effect bindings instead of `env`, the native handle is
+`yield* (yield* Cloudflare.D1.QueryDatabase(Database)).raw`; the same applies
+to `Cloudflare.KV.ReadWriteNamespace(Cache)`.
+
+## The remaining Worker blocker
+
+The store and the core session machinery no longer import Node built-ins.
+The renderer in `@arona/discord` still imports `discord.js` for Components V2
+builders and `@resvg/resvg-js` for `Canvas`. Discord.js pulls Node modules
+(`fs`, `child_process`, `worker_threads`, `ws`) that Workers do not provide,
+and Resvg is a native addon.
+
+A one-command Worker deploy therefore needs one of:
+
+1. a Worker renderer profile that serializes Components V2 as plain JSON and
+   makes Canvas optional; or
+2. bundler aliases that stub the unused gateway/Resvg paths.
+
+The first is the intended path. Until then, the D1/KV stores are ready and the
+gateway or a Node-hosted HTTP process can use them through the same service
+interface.
+
+## Concurrency
+
+D1 updates use `UPDATE ... WHERE id = ? AND version = ?` and inspect the
+changed-row count, so a losing interaction gets `SessionConflict` rather than
+overwriting state. Add a per-session lease if you want to serialize work before
+the CAS rather than retry it.
+
+KV has no compare-and-set; treat `layerKv` as best-effort.

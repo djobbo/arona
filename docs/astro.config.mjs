@@ -16,6 +16,7 @@ export default defineConfig({
           items: [
             { label: "Overview", slug: "guides/overview" },
             { label: "Resumable messages", slug: "guides/resumable-messages" },
+            { label: "Cloudflare D1 and KV", slug: "guides/cloudflare" },
           ],
         },
         {

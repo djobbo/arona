@@ -1,4 +1,5 @@
-import { layerFile, MessageSessionStore } from "@arona/core";
+import { MessageSessionStore } from "@arona/core";
+import { layerFileNode } from "@arona/core/node";
 import { AronaDiscordClient, createInteractionsHandler } from "@arona/discord";
 import { Effect } from "effect";
 import { counter } from "./commands/counter.ts";
@@ -17,7 +18,7 @@ if (token === undefined || clientId === undefined || publicKey === undefined) {
 const sessions = await Effect.runPromise(
   Effect.gen(function* () {
     return yield* MessageSessionStore;
-  }).pipe(Effect.provide(layerFile(process.env.ARONA_SESSION_DIR ?? "./.arona/sessions"))),
+  }).pipe(Effect.provide(layerFileNode(process.env.ARONA_SESSION_DIR ?? "./.arona/sessions"))),
 );
 
 export const client = new AronaDiscordClient({

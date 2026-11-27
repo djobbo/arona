@@ -3,12 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
+import { layerFileNode } from "./session-node";
 import {
   MessageSessionStore,
   type MessageSession,
   type MessageSessionStoreShape,
   encodeInteractionId,
-  layerFile,
   layerMemory,
   makeSessionId,
   parseInteractionId,
@@ -84,7 +84,7 @@ const inMemory = <A, E>(program: Effect.Effect<A, E, MessageSessionStore>) =>
   Effect.runPromise(program.pipe(Effect.provide(layerMemory)));
 
 const inFile = <A, E>(directory: string, program: Effect.Effect<A, E, MessageSessionStore>) =>
-  Effect.runPromise(program.pipe(Effect.provide(layerFile(directory))));
+  Effect.runPromise(program.pipe(Effect.provide(layerFileNode(directory))));
 
 describe("MessageSessionStore", () => {
   it("supports the lifecycle in memory", async () => {
