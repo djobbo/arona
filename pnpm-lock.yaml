@@ -183,6 +183,9 @@ settings:
 
 catalogs:
   default:
+    '@distilled.cloud/discord':
+      specifier: 1.0.0-rc.20
+      version: 1.0.0-rc.20
     '@effect/platform-node':
       specifier: 4.1.6
       version: 4.1.6
@@ -466,6 +469,9 @@ importers:
       '@arona/core':
         specifier: workspace:*
         version: link:../core
+      '@distilled.cloud/discord':
+        specifier: 'catalog:'
+        version: 1.0.0-rc.20(effect@4.1.6)
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746(patch_hash=7f1c55936a0640c06471eca8f4d3736dffd90773dd79172c992749d28a3effe5)(effect@4.1.6)
@@ -829,6 +835,16 @@ packages:
   '@discordjs/ws@1.2.3':
     resolution: {integrity: sha512-wPlQDxEmlDg5IxhJPuxXr3Vy9AjYq5xCvFWGJyD7w7Np8ZGu+Mc+97LCoEc/+AYCo2IDpKioiH0/c/mj5ZR9Uw==}
     engines: {node: '>=16.11.0'}
+
+  '@distilled.cloud/core@1.0.0-rc.20':
+    resolution: {integrity: sha512-uoZ8W5QhxcSyyM6/XZzRJCKc55FC4fZfXWX2ypx8AOIC4PTOtdyDZ3fswGpVp/SRiC4ua0HYGhAgFA8Ub7Ot5Q==}
+    peerDependencies:
+      effect: ^4.1.2
+
+  '@distilled.cloud/discord@1.0.0-rc.20':
+    resolution: {integrity: sha512-DjpnjnRihQBpzjoF6qiQaXGtPfkp/lW4hBydj8IErDRoM1WimJV3MY6q/vUhBOePJ5IRGVjBkUXBJ2IJgF0y6Q==}
+    peerDependencies:
+      effect: ^4.1.2
 
   '@effect/platform-node-shared@4.1.6':
     resolution: {integrity: sha512-RWKHX5TEZet2KC/NlBu5prBkZT30m6h8YTSWfJM0wIw0BNMkfEzCuH6N5HOw8mUudclWp5z1XTzsZ7xg0h+6Qw==}
@@ -4513,6 +4529,15 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
+
+  '@distilled.cloud/core@1.0.0-rc.20(effect@4.1.6)':
+    dependencies:
+      effect: 4.1.6
+
+  '@distilled.cloud/discord@1.0.0-rc.20(effect@4.1.6)':
+    dependencies:
+      '@distilled.cloud/core': 1.0.0-rc.20(effect@4.1.6)
+      effect: 4.1.6
 
   '@effect/platform-node-shared@4.1.6(effect@4.1.6)':
     dependencies:

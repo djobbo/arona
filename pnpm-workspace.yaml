@@ -12,6 +12,7 @@ catalog:
   vite-plus: 1.8.0
   effect: 4.1.6
   "@effect/platform-node": 4.1.6
+  "@distilled.cloud/discord": 1.0.0-rc.20
   "@effect/ui": https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746
   typescript: ^5.8.3
   "@types/node": ^26.6.10

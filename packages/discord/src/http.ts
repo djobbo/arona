@@ -1,5 +1,5 @@
 import type { Interaction } from "discord.js";
-import type { AronaDiscordClient } from "./client";
+import type { InteractionsClient } from "./interactions";
 import { assertJsonPayload, DiscordRest, type DiscordPayload } from "./rest";
 
 /** Discord interaction callback types used by the HTTP adapter. */
@@ -329,7 +329,7 @@ export class RestMessage {
 
 export interface RestInteractionOptions {
   readonly raw: RawDiscordInteraction;
-  readonly client: AronaDiscordClient;
+  readonly client: InteractionsClient;
   readonly rest: DiscordRest;
   readonly mode: "inline" | "deferred";
   readonly respond: (response: DiscordInteractionResponse) => void;
@@ -346,7 +346,7 @@ export interface RestInteractionOptions {
  */
 export class RestInteraction {
   readonly #raw: RawDiscordInteraction;
-  readonly #client: AronaDiscordClient;
+  readonly #client: InteractionsClient;
   readonly #rest: DiscordRest;
   readonly #mode: "inline" | "deferred";
   readonly #respond: (response: DiscordInteractionResponse) => void;
@@ -391,7 +391,7 @@ export class RestInteraction {
     return this.#raw.token;
   }
 
-  get client(): AronaDiscordClient {
+  get client(): InteractionsClient {
     return this.#client;
   }
 
@@ -562,19 +562,23 @@ export class RestInteraction {
     }
   }
 
-  async showModal(modal: { toJSON(): unknown }): Promise<void> {
+  async showModal(modal: unknown): Promise<void> {
     if (this.#mode === "deferred" || this.#responded) {
       throw new Error("An HTTP interaction cannot show a modal after it was acknowledged");
     }
     this.#modal = true;
     this.#replied = true;
-    this.#buffer({ type: InteractionResponseType.modal, data: modal.toJSON() });
+    const data =
+      typeof modal === "object" && modal !== null && "toJSON" in modal
+        ? (modal as { toJSON(): unknown }).toJSON()
+        : modal;
+    this.#buffer({ type: InteractionResponseType.modal, data });
   }
 }
 
 /** The public HTTP handler options. */
 export interface DiscordInteractionsHandlerOptions {
-  readonly client: AronaDiscordClient;
+  readonly client: InteractionsClient;
   /** The application's Ed25519 public key, hex. */
   readonly publicKey: string;
   /**
@@ -593,7 +597,6 @@ export interface DiscordInteractionsHandlerOptions {
   readonly token: string;
   readonly rest?: DiscordRest | undefined;
   readonly apiBase?: string | undefined;
-  readonly fetch?: typeof fetch | undefined;
   /**
    * Acknowledge first and process in the background. This supports slow work
    * but cannot open modals: a modal must be the initial response.
@@ -634,7 +637,6 @@ export const createInteractionsHandler = (options: DiscordInteractionsHandlerOpt
     new DiscordRest({
       token: options.token,
       ...(options.apiBase === undefined ? {} : { apiBase: options.apiBase }),
-      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     });
   const onError =
     options.onError ??

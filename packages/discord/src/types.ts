@@ -51,7 +51,8 @@ export interface MessageSnapshot {
 /** A modal the host wants shown, with the node that owns its handlers. */
 export interface ModalRequest {
   readonly node: DiscordNode;
-  readonly builder: import("discord.js").ModalBuilder;
+  /** A discord.js builder on Node, or plain modal JSON on Workers. */
+  readonly builder: unknown;
 }
 
 /** Mentionable selections split by the kind of mentionable. */

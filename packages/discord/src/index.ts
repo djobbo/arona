@@ -1,4 +1,5 @@
 export * from "./components";
+export { createAttachment } from "./components/helpers/create-attachment";
 export * from "./types";
 export * from "./constants";
 export * from "./vocabulary";

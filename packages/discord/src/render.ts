@@ -7,6 +7,8 @@ import {
 import { type Component, type Renderer, type View } from "@effect/ui";
 import { Effect, Exit, Layer, Option, type Layer as LayerType } from "effect";
 import { create as createHost, type DiscordHost, layerFor as hostLayerFor } from "./host";
+import { nodeWire } from "./serialize";
+import type { DiscordWire } from "./wire";
 import type { DiscordMessageRoot } from "./root";
 import { DiscordMessageTarget, MessageTarget } from "./target";
 import type { InteractionRef, MessageRenderOptions } from "./types";
@@ -16,6 +18,8 @@ export interface MountMessageOptions extends MessageRenderOptions {
   readonly layer?: LayerType.Layer<any, any, any> | undefined;
   /** Models from `Root.snapshot` to resume from. */
   readonly state?: Renderer.State | undefined;
+  /** Serializer/modal adapter. Defaults to the Node discord.js wire. */
+  readonly wire?: DiscordWire | undefined;
 }
 
 type AnyComponent<
@@ -58,10 +62,10 @@ export const mountMessage = async <
   options: MountMessageOptions = {},
 ): Promise<{ message: import("discord.js").Message; root: DiscordMessageRoot }> => {
   const target = new DiscordMessageTarget(ref, options);
-  const host = createHost(
-    target,
-    options.telemetry === undefined ? {} : { telemetry: options.telemetry },
-  );
+  const host = createHost(target, {
+    wire: options.wire ?? nodeWire,
+    ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
+  });
   const layer = Layer.mergeAll(
     MessageTarget.fromTarget(target),
     hostLayerFor(host),
@@ -154,10 +158,10 @@ export const mountSessionMessage = async <
   }
 
   const target = new DiscordMessageTarget(ref, options);
-  const host = createHost(
-    target,
-    options.telemetry === undefined ? {} : { telemetry: options.telemetry },
-  );
+  const host = createHost(target, {
+    wire: options.wire ?? nodeWire,
+    ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
+  });
   host.setSession({ id: session.id, version: session.version });
 
   const layer = Layer.mergeAll(

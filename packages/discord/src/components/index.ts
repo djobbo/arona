@@ -12,4 +12,4 @@ export * from "./select";
 export * from "./separator";
 export * from "./text";
 export * from "./thumbnail";
-export * from "./helpers/create-attachment";
+export type { Attachment } from "./helpers/create-attachment";

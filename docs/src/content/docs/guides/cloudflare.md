@@ -78,23 +78,66 @@ If you use Alchemy's Effect bindings instead of `env`, the native handle is
 `yield* (yield* Cloudflare.D1.QueryDatabase(Database)).raw`; the same applies
 to `Cloudflare.KV.ReadWriteNamespace(Cache)`.
 
-## The remaining Worker blocker
+## Worker profile
 
-The store and the core session machinery no longer import Node built-ins.
-The renderer in `@arona/discord` still imports `discord.js` for Components V2
-builders and `@resvg/resvg-js` for `Canvas`. Discord.js pulls Node modules
-(`fs`, `child_process`, `worker_threads`, `ws`) that Workers do not provide,
-and Resvg is a native addon.
+`@arona/discord/worker` is the Worker-safe renderer and runtime:
 
-A one-command Worker deploy therefore needs one of:
+- `DiscordWorkerClient` — commands, component registry, and session resume
+  without extending discord.js `Client`.
+- `createWorkerCommand` — a command descriptor with plain JSON for registration
+  and an optional component mount.
+- `mountJsonMessage` / `mountJsonSessionMessage` — render through `jsonWire`.
+- `jsonWire` — plain Components V2 JSON, no discord.js builders and no Resvg.
 
-1. a Worker renderer profile that serializes Components V2 as plain JSON and
-   makes Canvas optional; or
-2. bundler aliases that stub the unused gateway/Resvg paths.
+The Node/gateway entry (`@arona/discord`) still uses discord.js builders and
+Resvg. Choose the entry per runtime; do not import the Node barrel from a
+Worker.
 
-The first is the intended path. Until then, the D1/KV stores are ready and the
-gateway or a Node-hosted HTTP process can use them through the same service
-interface.
+Worker limitations:
+
+- `Canvas` is unsupported; use `Media` with a URL or inject a renderer later.
+- Uploaded-file components (`File`, buffer-backed `Media`/`Thumbnail`) are
+  unsupported because the HTTP path has no multipart upload yet.
+- User/role/channel select default values use plain `{ id, type }` JSON, which
+  matches Discord's API.
+
+```ts
+// src/worker.ts
+import {
+  createInteractionsHandler,
+  createWorkerCommand,
+  DiscordWorkerClient,
+} from "@arona/discord/worker";
+import { d1SessionStore } from "@arona/cloudflare";
+import type { ApiEnv } from "../alchemy.run.ts";
+import { Counter } from "./counter";
+
+export default {
+  async fetch(request: Request, env: ApiEnv, ctx: ExecutionContext) {
+    const client = new DiscordWorkerClient({
+      sessions: d1SessionStore(env.DB),
+      build: env.BUILD_ID,
+    }).addCommands([
+      createWorkerCommand("counter", {
+        command: {
+          name: "counter",
+          description: "A resumable counter",
+          type: 1,
+        },
+        component: Counter,
+      }),
+    ]);
+
+    return createInteractionsHandler({
+      client,
+      publicKey: env.DISCORD_PUBLIC_KEY,
+      token: env.DISCORD_APP_TOKEN,
+      // Inline mode supports modals and must finish inside three seconds.
+      // For slower work: defer: true, background: (work) => ctx.waitUntil(work).
+    })(request);
+  },
+};
+```
 
 ## Distilled Discord
 
@@ -115,8 +158,8 @@ It is a good fit for the Worker profile:
 It does **not** provide inbound interaction object types, Ed25519 request
 verification, component routing, or the gateway. Arona should keep its raw
 interaction shim and verification, and use Distilled for the Worker's REST
-calls and JSON component types. The existing `discord.js` path can remain for
-the Node/gateway renderer until the Worker serializer replaces it.
+calls and JSON component types. The Node/gateway renderer keeps discord.js; the Worker profile is the
+split between Distilled and Arona.
 
 ## Concurrency
 

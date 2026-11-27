@@ -88,6 +88,9 @@ Arona does not add structural components implicitly.
 - `decodeProps` hook reattaches live props on resume
 - `@arona/cloudflare` D1 store with SQL CAS and KV store with documented consistency limits
 - D1 migration SQL and Alchemy v2 D1/KV/Worker wiring guide
+- `@arona/discord/worker` profile with plain Components V2 JSON and no discord.js/Resvg
+- `DiscordWorkerClient`, `createWorkerCommand`, and `jsonWire`
+- Distilled Discord REST transport for both Node and Worker HTTP paths
 - `createInteractionsHandler` for Discord's HTTP Interactions Endpoint URL
 - Ed25519 signature verification and `PING`
 - inline mode (supports modals, must fit the 3s deadline) and deferred mode with a background hook

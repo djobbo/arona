@@ -2,7 +2,8 @@ import { layerMemory, MessageSessionStore, type MessageSessionStoreShape } from 
 import { UiSchema } from "@effect/ui";
 import { Effect, Schema } from "effect";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { describe, expect, it } from "vite-plus/test";
+import { createServer } from "node:http";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { AronaDiscordClient } from "./client";
 import { ActionRow, Button, Container, Label, Modal, Text, TextInput } from "./components";
 import { createSlashCommand } from "./commands/create-slash-command";
@@ -71,25 +72,45 @@ const Counter = Discord.component({
 const textOf = (payload: unknown): string | undefined =>
   findComponent(payload, (component) => component.type === 10)?.content as string | undefined;
 
-const fakeFetch = (calls: Array<{ url: string; method: string; body: string }>) =>
-  (async (url: string | URL | Request, init?: RequestInit) => {
-    const target = typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url;
-    const body =
-      typeof init?.body === "string"
-        ? init.body
-        : init?.body === undefined
-          ? ""
-          : JSON.stringify(init.body);
-    calls.push({
-      url: target,
-      method: init?.method ?? "GET",
-      body,
+interface ApiCall {
+  readonly url: string;
+  readonly method: string;
+  readonly body: string;
+}
+
+interface TestDiscordApi {
+  readonly calls: ApiCall[];
+  readonly apiBase: string;
+  close(): Promise<void>;
+}
+
+const startDiscordApi = async (): Promise<TestDiscordApi> => {
+  const calls: ApiCall[] = [];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => (body += chunk));
+    request.on("end", () => {
+      calls.push({
+        url: request.url ?? "",
+        method: request.method ?? "GET",
+        body,
+      });
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ id: "message", channel_id: "channel", flags: 0 }));
     });
-    return new Response(JSON.stringify({ id: "message", channel_id: "channel", flags: 0 }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    });
-  }) as typeof fetch;
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("No test port");
+  return {
+    calls,
+    apiBase: `http://127.0.0.1:${address.port}`,
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error === undefined ? resolve() : reject(error)));
+      }),
+  };
+};
 
 const makeClient = (store: MessageSessionStoreShape) =>
   new AronaDiscordClient({
@@ -100,6 +121,16 @@ const makeClient = (store: MessageSessionStoreShape) =>
   });
 
 describe("HTTP interactions", () => {
+  let api: TestDiscordApi;
+
+  beforeEach(async () => {
+    api = await startDiscordApi();
+  });
+
+  afterEach(async () => {
+    await api.close();
+  });
+
   it("verifies signatures and answers PING", async () => {
     const store = await memoryStore();
     const client = makeClient(store);
@@ -140,13 +171,12 @@ describe("HTTP interactions", () => {
     const customId = findButtonCustomId(channel.sent[0]);
     await first.root.unmount();
 
-    const calls: Array<{ url: string; method: string; body: string }> = [];
     const client = makeClient(store).registerComponent("HttpCounter", Counter as never);
     const handler = createInteractionsHandler({
       client,
       publicKey: publicHex,
       token: "bot-token",
-      fetch: fakeFetch(calls),
+      apiBase: api.apiBase,
     });
 
     const body = JSON.stringify({
@@ -162,7 +192,7 @@ describe("HTTP interactions", () => {
     const payload = (await response.json()) as { type: number; data: unknown };
     expect(payload.type).toBe(7);
     expect(textOf(payload.data)).toBe("# Count: 1");
-    expect(calls).toHaveLength(0);
+    expect(api.calls).toHaveLength(0);
     await client.destroy();
   });
 
@@ -187,7 +217,7 @@ describe("HTTP interactions", () => {
       client,
       publicKey: publicHex,
       token: "bot-token",
-      fetch: fakeFetch([]),
+      apiBase: api.apiBase,
     });
 
     const body = JSON.stringify({
@@ -273,7 +303,7 @@ describe("HTTP interactions", () => {
       client,
       publicKey: publicHex,
       token: "bot-token",
-      fetch: fakeFetch([]),
+      apiBase: api.apiBase,
     });
 
     const openBody = JSON.stringify({
@@ -322,7 +352,6 @@ describe("HTTP interactions", () => {
 
   it("defers a command and finishes through the REST original response", async () => {
     const store = await memoryStore();
-    const calls: Array<{ url: string; method: string; body: string }> = [];
 
     const CommandView = Discord.component({
       name: "HttpCommandView",
@@ -346,7 +375,7 @@ describe("HTTP interactions", () => {
       client,
       publicKey: publicHex,
       token: "bot-token",
-      fetch: fakeFetch(calls),
+      apiBase: api.apiBase,
       defer: true,
       background: (work) => {
         pending = work;
@@ -366,10 +395,10 @@ describe("HTTP interactions", () => {
     expect(await response.json()).toEqual({ type: 5 });
     await pending;
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.method).toBe("PATCH");
-    expect(calls[0]?.url).toContain("/webhooks/app/interaction-token/messages/@original");
-    expect(calls[0]?.body).toContain("Hello from HTTP");
+    expect(api.calls).toHaveLength(1);
+    expect(api.calls[0]?.method).toBe("PATCH");
+    expect(api.calls[0]?.url).toContain("/webhooks/app/interaction-token/messages/@original");
+    expect(api.calls[0]?.body).toContain("Hello from HTTP");
 
     const active = await Effect.runPromise(store.listActive());
     expect(active).toHaveLength(1);

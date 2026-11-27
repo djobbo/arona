@@ -24,6 +24,11 @@
       "types": "./dist/testing.d.ts",
       "require": "./dist/testing.cjs",
       "import": "./dist/testing.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "require": "./dist/worker.cjs",
+      "import": "./dist/worker.js"
     }
   },
   "scripts": {
@@ -36,6 +41,7 @@
   },
   "dependencies": {
     "@arona/core": "workspace:*",
+    "@distilled.cloud/discord": "catalog:",
     "@effect/ui": "catalog:",
     "@resvg/resvg-js": "^2.6.2",
     "discord.js": "^14.28.1"

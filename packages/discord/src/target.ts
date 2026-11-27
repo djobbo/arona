@@ -1,16 +1,32 @@
 import { BotMessageTarget } from "@arona/core";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
-import {
-  BaseInteraction,
-  type InteractionCallbackResponse,
-  Message,
-  MessageFlags,
-} from "discord.js";
+import type { Message } from "discord.js";
 import { EMPTY_STRING } from "./constants";
 import type { InteractionRef, MessageRenderOptions, MessageSnapshot } from "./types";
 
-const MESSAGE_FLAGS = MessageFlags.IsComponentsV2;
+const MESSAGE_FLAGS = 1 << 15;
+const EPHEMERAL_FLAG = 1 << 6;
+
+interface InteractionLike {
+  isRepliable(): boolean;
+  reply(payload: unknown): Promise<unknown>;
+  editReply?(payload: unknown): Promise<unknown>;
+}
+
+interface MessageLike {
+  edit(payload: unknown): Promise<unknown>;
+  reply(payload: unknown): Promise<unknown>;
+}
+
+const isInteraction = (ref: unknown): ref is InteractionLike =>
+  typeof (ref as { isRepliable?: unknown } | null | undefined)?.isRepliable === "function" &&
+  typeof (ref as { reply?: unknown } | null | undefined)?.reply === "function";
+
+const isMessage = (ref: unknown): ref is MessageLike =>
+  !isInteraction(ref) &&
+  typeof (ref as { edit?: unknown } | null | undefined)?.edit === "function" &&
+  typeof (ref as { reply?: unknown } | null | undefined)?.reply === "function";
 
 type ReplyPayload = {
   components: ReadonlyArray<unknown>;
@@ -48,7 +64,7 @@ export class DiscordMessageTarget extends BotMessageTarget<Message, MessageSnaps
       ...(isEmpty ? { content: EMPTY_STRING } : {}),
       ...(includeFlags
         ? {
-            flags: MESSAGE_FLAGS | (ephemeral ? MessageFlags.Ephemeral : 0),
+            flags: MESSAGE_FLAGS | (ephemeral ? EPHEMERAL_FLAG : 0),
           }
         : {}),
     };
@@ -66,16 +82,18 @@ export class DiscordMessageTarget extends BotMessageTarget<Message, MessageSnaps
     if (!current) {
       const payload = this.#payload(snapshot, true);
 
-      if (this.#ref instanceof Message) {
-        return this.#ref.reply(payload as never);
+      if (isMessage(this.#ref)) {
+        return (await this.#ref.reply(payload as never)) as Message;
       }
 
-      if (this.#ref instanceof BaseInteraction) {
-        const response = (await this.#ref.reply({
+      if (isInteraction(this.#ref)) {
+        const response = await this.#ref.reply({
           ...payload,
           withResponse: true,
-        } as never)) as InteractionCallbackResponse;
-        const message = response.resource?.message;
+        } as never);
+        const message =
+          (response as { resource?: { message?: Message } } | undefined)?.resource?.message ??
+          (response as unknown as Message | undefined);
         if (!message) throw new Error("Discord did not return a message");
         return message;
       }
@@ -83,7 +101,7 @@ export class DiscordMessageTarget extends BotMessageTarget<Message, MessageSnaps
       return this.#ref.send(payload as never);
     }
 
-    if (this.#options.ephemeral && this.#ref instanceof BaseInteraction) {
+    if (this.#options.ephemeral && isInteraction(this.#ref) && this.#ref.editReply !== undefined) {
       await this.#ref.editReply(this.#payload(snapshot, false) as never);
       return current;
     }

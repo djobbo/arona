@@ -11,10 +11,10 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { type DiscordNode } from "./node";
-import { buildModal, collectModals, modalValues, serializeMessage } from "./serialize";
 import type { MessageSnapshot, ModalRequest } from "./types";
 import { DiscordMessageTarget, MessageTarget } from "./target";
 import { Host } from "./vocabulary";
+import type { DiscordWire } from "./wire";
 
 const interactiveTags = new Set([
   "button",
@@ -34,6 +34,8 @@ const interactiveTags = new Set([
 export interface DiscordHostOptions {
   /** Prefix for generated ids. Tests can pass a deterministic value. */
   readonly prefix?: string;
+  /** Serializer/modal adapter for the target runtime. */
+  readonly wire: DiscordWire;
   readonly onCommit?: (snapshot: MessageSnapshot) => void;
   readonly onShowModal?: (request: ModalRequest) => void;
   readonly telemetry?: TelemetryHandle | undefined;
@@ -47,6 +49,7 @@ export class DiscordHost extends BaseBotHost {
   readonly #onCommit: ((snapshot: MessageSnapshot) => void) | undefined;
   readonly #onShowModal: ((request: ModalRequest) => void) | undefined;
   readonly #telemetry: TelemetryHandle;
+  readonly #wire: DiscordWire;
   #nodesByCustomId = new Map<string, DiscordNode>();
   #waiters: Array<() => void> = [];
 
@@ -54,7 +57,7 @@ export class DiscordHost extends BaseBotHost {
   modalShownFor: Interaction | null = null;
   commits = 0;
 
-  constructor(options: DiscordHostOptions = {}) {
+  constructor(options: DiscordHostOptions) {
     super({
       name: "discord",
       ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
@@ -63,6 +66,7 @@ export class DiscordHost extends BaseBotHost {
     this.#onCommit = options.onCommit;
     this.#onShowModal = options.onShowModal;
     this.#telemetry = options.telemetry ?? Telemetry.current();
+    this.#wire = options.wire;
   }
 
   commit(): void {
@@ -79,14 +83,14 @@ export class DiscordHost extends BaseBotHost {
       }
     }
 
-    for (const node of collectModals(this.container)) {
+    for (const node of this.#wire.collectModals(this.container)) {
       if (node.modalShown) continue;
       node.modalShown = true;
       this.modalShownFor = this.interaction;
-      this.#onShowModal?.({ node, builder: buildModal(node) });
+      this.#onShowModal?.({ node, builder: this.#wire.buildModal(node) });
     }
 
-    this.#onCommit?.(serializeMessage(this.container));
+    this.#onCommit?.(this.#wire.serializeMessage(this.container));
 
     const waiters = this.#waiters;
     this.#waiters = [];
@@ -160,7 +164,7 @@ export class DiscordHost extends BaseBotHost {
 
     const payload =
       interaction.isModalSubmit() && node.tag === "modal"
-        ? { interaction, ...modalValues(node, interaction) }
+        ? { interaction, ...this.#wire.modalValues(node, interaction) }
         : interaction;
 
     this.interaction = interaction;
@@ -191,17 +195,19 @@ export class DiscordHost extends BaseBotHost {
 
 export interface DiscordHostLayerOptions {
   readonly prefix?: string;
+  readonly wire: DiscordWire;
   readonly telemetry?: TelemetryHandle | undefined;
 }
 
 /** Creates a host wired to a message target. */
 export const create = (
   target: DiscordMessageTarget,
-  options: DiscordHostLayerOptions = {},
+  options: DiscordHostLayerOptions,
 ): DiscordHost => {
   let host: DiscordHost;
   host = new DiscordHost({
     ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
+    wire: options.wire,
     ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
     onCommit: (snapshot) => target.queue(snapshot),
     onShowModal: ({ builder }) => {
@@ -214,7 +220,7 @@ export const create = (
       ) {
         return;
       }
-      interaction.showModal(builder).catch((error: unknown) => {
+      interaction.showModal(builder as never).catch((error: unknown) => {
         console.error("Failed to show modal", error);
       });
     },
@@ -223,7 +229,7 @@ export const create = (
 };
 
 export const layer = (
-  options: DiscordHostLayerOptions = {},
+  options: DiscordHostLayerOptions,
 ): Layer.Layer<Host | Renderer.Renderer, never, MessageTarget> =>
   Layer.effectContext(
     Effect.gen(function* () {
