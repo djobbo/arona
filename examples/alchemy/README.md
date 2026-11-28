@@ -1,0 +1,66 @@
+# Alchemy Cloudflare example
+
+A Discord application deployed as a Cloudflare Worker with
+[Alchemy](https://alchemy.run), D1, and KV. It receives interactions over
+Discord's HTTP endpoint and resumes message state from D1.
+
+## Deploy
+
+Configure the Cloudflare provider first if this machine has no Alchemy profile:
+
+```sh
+alchemy profile edit --add Cloudflare
+```
+
+Then deploy:
+
+```sh
+export CLOUDFLARE_API_TOKEN=...
+export CLOUDFLARE_ACCOUNT_ID=...
+export DISCORD_APP_TOKEN=...
+export DISCORD_PUBLIC_KEY=...
+
+pnpm --filter @arona-ex/alchemy deploy
+```
+
+The stack creates:
+
+- a D1 database with the migrations from `packages/cloudflare/migrations`
+- a KV namespace for optional caching
+- a Worker using `@arona/discord/worker` and `@arona/cloudflare`
+
+After deploy, set the printed Worker URL (the `/` route) as the Discord
+application's Interactions Endpoint URL. Gateway and HTTP interactions are
+mutually exclusive; leave the gateway disconnected for this app.
+
+## Commands
+
+`src/counter.ts` builds a Worker command descriptor with plain JSON. The
+runtime registers the command's component at startup, so a cold button click
+can resume the message.
+
+Register the command JSON with Discord once (for example with a script using
+`@distilled.cloud/discord` or the Discord API), then deploy.
+
+## Slow work
+
+The handler defaults to inline mode, which supports modals but must finish
+within Discord's three-second deadline. For slower work use:
+
+```ts
+createInteractionsHandler({
+  client,
+  publicKey,
+  token,
+  defer: true,
+  background: (work) => ctx.waitUntil(work),
+});
+```
+
+Deferred mode cannot open a modal as the initial response.
+
+## Limitations
+
+- Canvas and uploaded-file components are not supported by the Worker profile.
+- KV is optional; D1 is the authoritative store.
+- Alchemy v2 is beta; pin the versions in `package.json`.

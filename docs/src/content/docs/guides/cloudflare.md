@@ -161,6 +161,8 @@ interaction shim and verification, and use Distilled for the Worker's REST
 calls and JSON component types. The Node/gateway renderer keeps discord.js; the Worker profile is the
 split between Distilled and Arona.
 
+A runnable Worker example lives in `examples/alchemy`.
+
 ## Concurrency
 
 D1 updates use `UPDATE ... WHERE id = ? AND version = ?` and inspect the

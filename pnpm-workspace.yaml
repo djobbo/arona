@@ -6,6 +6,7 @@ packages:
 minimumReleaseAgeExclude:
   - "@astrojs/starlight@0.43.2"
   - effect@4.1.6
+  - "@cloudflare/workers-types@5.20261127.1"
 
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
@@ -21,6 +22,7 @@ overrides:
   vite@*: "catalog:"
 
 allowBuilds:
+  workerd: true
   esbuild: true
   sharp: true
   "@resvg/resvg-js": true

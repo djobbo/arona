@@ -45,25 +45,45 @@ const hexToBytes = (hex: string): Uint8Array<ArrayBuffer> => {
  * Uses WebCrypto, so it runs unchanged on Node and Workers. Pass a `verify`
  * override if the runtime lacks Ed25519 in `crypto.subtle`.
  */
+interface SubtleLike {
+  importKey(
+    format: "raw",
+    keyData: Uint8Array<ArrayBuffer>,
+    algorithm: { readonly name: string },
+    extractable: boolean,
+    keyUsages: ReadonlyArray<string>,
+  ): Promise<unknown>;
+  verify(
+    algorithm: { readonly name: string },
+    key: unknown,
+    signature: Uint8Array<ArrayBuffer>,
+    data: Uint8Array<ArrayBuffer>,
+  ): Promise<boolean>;
+}
+
+const webCrypto = (globalThis as { crypto?: { subtle?: SubtleLike } }).crypto;
+
 export const verifyDiscordSignature = async (options: {
   readonly publicKey: string;
   readonly signature: string;
   readonly timestamp: string;
   readonly body: string;
 }): Promise<boolean> => {
+  const subtle = webCrypto?.subtle;
+  if (subtle === undefined) return false;
   try {
-    const key = await globalThis.crypto.subtle.importKey(
+    const key = await subtle.importKey(
       "raw",
       hexToBytes(options.publicKey),
       { name: "Ed25519" },
       false,
       ["verify"],
     );
-    return await globalThis.crypto.subtle.verify(
+    return await subtle.verify(
       { name: "Ed25519" },
       key,
       hexToBytes(options.signature),
-      new TextEncoder().encode(options.timestamp + options.body),
+      new TextEncoder().encode(options.timestamp + options.body) as Uint8Array<ArrayBuffer>,
     );
   } catch {
     return false;

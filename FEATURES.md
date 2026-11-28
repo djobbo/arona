@@ -91,6 +91,7 @@ Arona does not add structural components implicitly.
 - `@arona/discord/worker` profile with plain Components V2 JSON and no discord.js/Resvg
 - `DiscordWorkerClient`, `createWorkerCommand`, and `jsonWire`
 - Distilled Discord REST transport for both Node and Worker HTTP paths
+- runnable Alchemy v2 Cloudflare Worker example with D1 migrations, KV, and the Worker profile
 - `createInteractionsHandler` for Discord's HTTP Interactions Endpoint URL
 - Ed25519 signature verification and `PING`
 - inline mode (supports modals, must fit the 3s deadline) and deferred mode with a background hook
