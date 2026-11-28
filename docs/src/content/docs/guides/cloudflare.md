@@ -167,7 +167,13 @@ A runnable Worker example lives in `examples/alchemy`.
 
 D1 updates use `UPDATE ... WHERE id = ? AND version = ?` and inspect the
 changed-row count, so a losing interaction gets `SessionConflict` rather than
-overwriting state. Add a per-session lease if you want to serialize work before
-the CAS rather than retry it.
+overwriting state.
 
-KV has no compare-and-set; treat `layerKv` as best-effort.
+Every interaction also takes an exclusive session lease before dispatch and
+releases it after the state write. `MessageSessionStore.acquire` uses a TTL
+(`leaseTtlMs`, 10 seconds by default), so a crashed writer does not block the
+message forever. Memory and file stores use their own locks; D1 stores the
+lease in `lease_owner` / `lease_until` columns. Apply
+`0002_session_leases.sql` to an existing database.
+
+KV has no compare-and-set and no atomic lease; treat `layerKv` as best-effort.

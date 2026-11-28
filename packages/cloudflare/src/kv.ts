@@ -12,9 +12,16 @@ import type { KVNamespaceLike } from "./types";
 
 const SESSION_PREFIX = "arona:session:";
 const MESSAGE_PREFIX = "arona:message:";
+const LEASE_PREFIX = "arona:lease:";
 
 const sessionKey = (id: string): string => `${SESSION_PREFIX}${id}`;
 const messageKey = (id: string): string => `${MESSAGE_PREFIX}${id}`;
+const leaseKey = (id: string): string => `${LEASE_PREFIX}${id}`;
+
+interface Lease {
+  readonly owner: string;
+  readonly until: number;
+}
 
 const fail = (message: string, cause: unknown): SessionStoreError =>
   new SessionStoreError({ message, cause });
@@ -68,6 +75,25 @@ const deleteMessageIndex = (
   Effect.tryPromise({
     try: () => kv.delete(messageKey(messageId)),
     catch: (cause) => fail(`KV message index delete failed for ${messageId}`, cause),
+  });
+
+const readLease = (
+  kv: KVNamespaceLike,
+  id: string,
+): Effect.Effect<Lease | undefined, SessionStoreError> =>
+  Effect.tryPromise({
+    try: async () => (await kv.get<Lease>(leaseKey(id), "json")) ?? undefined,
+    catch: (cause) => fail(`KV lease read failed for ${id}`, cause),
+  });
+
+const writeLease = (
+  kv: KVNamespaceLike,
+  id: string,
+  lease: Lease,
+): Effect.Effect<void, SessionStoreError> =>
+  Effect.tryPromise({
+    try: () => kv.put(leaseKey(id), JSON.stringify(lease)),
+    catch: (cause) => fail(`KV lease write failed for ${id}`, cause),
   });
 
 const writeSession = (
@@ -223,6 +249,10 @@ const kvStore = (kv: KVNamespaceLike): MessageSessionStoreShape => ({
         if (session.message !== undefined) {
           yield* deleteMessageIndex(kv, session.message.id);
         }
+        yield* Effect.tryPromise({
+          try: () => kv.delete(leaseKey(session.id)),
+          catch: (cause) => fail(`KV lease delete failed for ${session.id}`, cause),
+        });
         removed++;
       }
       return removed;
@@ -238,6 +268,27 @@ const kvStore = (kv: KVNamespaceLike): MessageSessionStoreShape => ({
         ),
       ),
     ),
+
+  acquire: (id, owner, ttlMs) =>
+    Effect.gen(function* () {
+      const session = yield* read(kv, id);
+      if (Option.isNone(session)) return yield* Effect.fail(new SessionNotFound({ id }));
+      const now = Date.now();
+      const held = yield* readLease(kv, id);
+      if (held !== undefined && held.until > now && held.owner !== owner) return false;
+      yield* writeLease(kv, id, { owner, until: now + ttlMs });
+      return true;
+    }),
+
+  release: (id, owner) =>
+    Effect.gen(function* () {
+      const held = yield* readLease(kv, id);
+      if (held?.owner !== owner) return;
+      yield* Effect.tryPromise({
+        try: () => kv.delete(leaseKey(id)),
+        catch: (cause) => fail(`KV lease delete failed for ${id}`, cause),
+      });
+    }),
 });
 
 /** A KV-backed store. Prefer D1 under concurrent traffic. */

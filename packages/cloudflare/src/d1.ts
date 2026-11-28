@@ -31,7 +31,9 @@ const DDL = [
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     expires_at INTEGER,
-    last_interaction_id TEXT
+    last_interaction_id TEXT,
+    lease_owner TEXT,
+    lease_until INTEGER
   )`,
   `CREATE INDEX IF NOT EXISTS ${TABLE}_message ON ${TABLE} (message_id)`,
   `CREATE INDEX IF NOT EXISTS ${TABLE}_active ON ${TABLE} (status, expires_at)`,
@@ -311,6 +313,29 @@ const d1Store = (db: D1DatabaseLike): MessageSessionStoreShape => ({
        WHERE status != 'closed' AND (expires_at IS NULL OR expires_at > ?)`,
       [Date.now()],
     ).pipe(Effect.map((rows) => rows.map(rowToSession))),
+
+  acquire: (id, owner, ttlMs) =>
+    Effect.gen(function* () {
+      const now = Date.now();
+      const result = yield* runBound(
+        db,
+        `UPDATE ${TABLE}
+         SET lease_owner = ?, lease_until = ?
+         WHERE id = ?
+           AND (lease_owner IS NULL OR lease_until IS NULL OR lease_until <= ? OR lease_owner = ?)`,
+        [owner, now + ttlMs, id, now, owner],
+      );
+      if (changesOf(result) > 0) return true;
+      const found = yield* getRow(db, id);
+      return Option.isNone(found) ? yield* Effect.fail(new SessionNotFound({ id })) : false;
+    }),
+
+  release: (id, owner) =>
+    runBound(
+      db,
+      `UPDATE ${TABLE} SET lease_owner = NULL, lease_until = NULL WHERE id = ? AND lease_owner = ?`,
+      [id, owner],
+    ).pipe(Effect.asVoid),
 });
 
 /** The D1-backed store for an existing database. */

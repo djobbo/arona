@@ -106,6 +106,17 @@ export interface MessageSessionStoreShape {
   sweep(now: number): Effect.Effect<number, SessionStoreError>;
   /** Sessions a restart could resume eagerly. */
   listActive(): Effect.Effect<ReadonlyArray<MessageSession>, SessionStoreError>;
+  /**
+   * Acquires a short lease for one writer. Returns `false` when another owner
+   * holds an unexpired lease. Expired leases are taken over.
+   */
+  acquire(
+    id: string,
+    owner: string,
+    ttlMs: number,
+  ): Effect.Effect<boolean, SessionStoreError | SessionNotFound>;
+  /** Releases a lease only if `owner` still holds it. */
+  release(id: string, owner: string): Effect.Effect<void, SessionStoreError>;
 }
 
 /** The session store service. */
@@ -167,6 +178,9 @@ type Outcome =
 const memoryStore = (): Effect.Effect<MessageSessionStoreShape> =>
   Effect.gen(function* () {
     const ref = yield* Ref.make<ReadonlyMap<string, MessageSession>>(new Map());
+    const leases = yield* Ref.make<
+      ReadonlyMap<string, { readonly owner: string; readonly until: number }>
+    >(new Map());
 
     const write = (
       id: string,
@@ -276,6 +290,27 @@ const memoryStore = (): Effect.Effect<MessageSessionStoreShape> =>
             [...sessions.values()].filter((session) => active(session, Date.now())),
           ),
         ),
+      acquire: (id, owner, ttlMs) =>
+        Effect.gen(function* () {
+          const sessions = yield* Ref.get(ref);
+          if (!sessions.has(id)) return yield* Effect.fail(new SessionNotFound({ id }));
+          const now = Date.now();
+          return yield* Ref.modify(leases, (current) => {
+            const held = current.get(id);
+            if (held !== undefined && held.until > now && held.owner !== owner) {
+              return [false, current];
+            }
+            return [true, new Map(current).set(id, { owner, until: now + ttlMs })];
+          });
+        }),
+      release: (id, owner) =>
+        Ref.update(leases, (current) => {
+          const held = current.get(id);
+          if (held?.owner !== owner) return current;
+          const next = new Map(current);
+          next.delete(id);
+          return next;
+        }).pipe(Effect.asVoid),
     };
   });
 
@@ -405,6 +440,47 @@ const fileStore = (
         return next;
       });
 
+    interface LeaseRecord {
+      readonly owner: string;
+      readonly until: number;
+    }
+
+    const leaseOf = (id: string): string => `${fileOf(id)}.lock`;
+
+    const readLease = (id: string): Effect.Effect<LeaseRecord | undefined, SessionStoreError> =>
+      fs.readFileString(leaseOf(id)).pipe(
+        Effect.flatMap((text) =>
+          Effect.try({
+            try: () => JSON.parse(text) as LeaseRecord,
+            catch: (cause) => storeError(`Could not read lease ${id}`, cause),
+          }),
+        ),
+        Effect.catchTag("PlatformError", (error) =>
+          error.reason._tag === "NotFound"
+            ? Effect.succeed(undefined)
+            : Effect.fail(storeError(`Could not read lease ${id}`, error)),
+        ),
+      );
+
+    const writeLease = (
+      id: string,
+      owner: string,
+      until: number,
+    ): Effect.Effect<boolean, SessionStoreError> =>
+      fs.writeFileString(leaseOf(id), JSON.stringify({ owner, until }), { flag: "wx" }).pipe(
+        Effect.as(true),
+        Effect.catchTag("PlatformError", (error) =>
+          error.reason._tag === "AlreadyExists"
+            ? Effect.succeed(false)
+            : Effect.fail(storeError(`Could not write lease ${id}`, error)),
+        ),
+      );
+
+    const removeLease = (id: string): Effect.Effect<void, SessionStoreError> =>
+      fs
+        .remove(leaseOf(id), { force: true })
+        .pipe(Effect.mapError((cause) => storeError(`Could not remove lease ${id}`, cause)));
+
     const all = (): Effect.Effect<ReadonlyArray<MessageSession>, SessionStoreError> =>
       fs.readDirectory(root).pipe(
         Effect.mapError((cause) => storeError("Could not list session directory", cause)),
@@ -454,9 +530,15 @@ const fileStore = (
               () => 0,
               (removed, session) =>
                 session.status === "closed" || expired(session, now)
-                  ? fs.remove(fileOf(session.id), { force: true }).pipe(
-                      Effect.mapError((cause) =>
-                        storeError(`Could not remove session ${session.id}`, cause),
+                  ? removeLease(session.id).pipe(
+                      Effect.andThen(
+                        fs
+                          .remove(fileOf(session.id), { force: true })
+                          .pipe(
+                            Effect.mapError((cause) =>
+                              storeError(`Could not remove session ${session.id}`, cause),
+                            ),
+                          ),
                       ),
                       Effect.as(removed + 1),
                     )
@@ -468,6 +550,29 @@ const fileStore = (
         all().pipe(
           Effect.map((sessions) => sessions.filter((session) => active(session, Date.now()))),
         ),
+      acquire: (id, owner, ttlMs) =>
+        Effect.gen(function* () {
+          const found = yield* read(id);
+          if (found === undefined) return yield* Effect.fail(new SessionNotFound({ id }));
+          const now = Date.now();
+          const held = yield* readLease(id);
+          if (held !== undefined && held.until > now && held.owner !== owner) return false;
+          if (held !== undefined) yield* removeLease(id);
+          let written = yield* writeLease(id, owner, now + ttlMs);
+          if (!written) {
+            const raced = yield* readLease(id);
+            if (raced !== undefined && raced.until <= now) {
+              yield* removeLease(id);
+              written = yield* writeLease(id, owner, now + ttlMs);
+            }
+          }
+          return written;
+        }),
+      release: (id, owner) =>
+        Effect.gen(function* () {
+          const held = yield* readLease(id);
+          if (held?.owner === owner) yield* removeLease(id);
+        }),
     };
   });
 

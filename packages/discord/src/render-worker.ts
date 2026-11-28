@@ -6,6 +6,7 @@ import {
 } from "@arona/core";
 import { type Component, type Renderer, type View } from "@effect/ui";
 import { Effect, Exit, Layer, Option, type Layer as LayerType } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { create as createHost, type DiscordHost, layerFor as hostLayerFor } from "./host";
 import type { DiscordMessageRoot } from "./root";
 import { DiscordMessageTarget, MessageTarget } from "./target";
@@ -98,6 +99,8 @@ export interface WorkerSessionMountOptions extends MountJsonMessageOptions {
   readonly build?: string;
   readonly id?: string;
   readonly ttl?: number;
+  /** How long an interaction lease is held. Defaults to 10 seconds. */
+  readonly leaseTtlMs?: number;
 }
 
 /** Worker form of `mountSessionMessage`. */
@@ -173,23 +176,37 @@ export const mountJsonSessionMessage = async <
     layer,
     onInteraction: (interaction, mounted) => {
       const run = pending.then(async () => {
-        const before = host.commits;
-        host.setSessionVersion(current.version + 1);
-        const handled = await host.dispatchInteraction(interaction);
-        if (!handled || host.commits === before) {
-          host.setSessionVersion(current.version);
-          return;
-        }
-        const state = await Effect.runPromise(mounted.snapshot());
-        current = await Effect.runPromise(
-          store.update(current.id, current.version, (stored) => ({
-            ...stored,
-            status: "active",
-            state,
-          })),
+        const sessionId = current.id;
+        const owner = SecureRandom.uuidV4Unsafe();
+        const acquired = await Effect.runPromise(
+          store.acquire(sessionId, owner, options.leaseTtlMs ?? 10_000),
         );
-        mounted.setSessionVersion(current.version);
-        host.setSessionVersion(current.version);
+        if (!acquired) {
+          throw new Error(`Message session ${sessionId} is busy; retry the interaction`);
+        }
+        try {
+          const before = host.commits;
+          host.setSessionVersion(current.version + 1);
+          const handled = await host.dispatchInteraction(interaction);
+          if (!handled || host.commits === before) {
+            host.setSessionVersion(current.version);
+            return;
+          }
+          const state = await Effect.runPromise(mounted.snapshot());
+          current = await Effect.runPromise(
+            store.update(sessionId, current.version, (stored) => ({
+              ...stored,
+              status: "active",
+              state,
+            })),
+          );
+          mounted.setSessionVersion(current.version);
+          host.setSessionVersion(current.version);
+        } finally {
+          await Effect.runPromise(store.release(sessionId, owner)).catch((error) =>
+            console.error(error),
+          );
+        }
       });
       pending = run.catch(() => {});
       return run;

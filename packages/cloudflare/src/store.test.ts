@@ -134,6 +134,12 @@ const lifecycle = (store: MessageSessionStoreShape) =>
 
     expect((yield* store.listActive()).length).toBe(1);
 
+    expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);
+    expect(yield* store.acquire(id, "owner-b", 1_000)).toBe(false);
+    yield* store.release(id, "owner-a");
+    expect(yield* store.acquire(id, "owner-b", 1_000)).toBe(true);
+    yield* store.release(id, "owner-b");
+
     yield* store.close(id);
     expect(Option.getOrUndefined(yield* store.get(id))?.status).toBe("closed");
 

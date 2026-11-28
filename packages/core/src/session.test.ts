@@ -70,6 +70,12 @@ const exercise = (store: MessageSessionStoreShape) =>
     const active = yield* store.listActive();
     expect(active.map((entry) => entry.id)).toEqual([id]);
 
+    expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);
+    expect(yield* store.acquire(id, "owner-b", 1_000)).toBe(false);
+    yield* store.release(id, "owner-a");
+    expect(yield* store.acquire(id, "owner-b", 1_000)).toBe(true);
+    yield* store.release(id, "owner-b");
+
     yield* store.close(id);
     const closed = yield* store.get(id);
     expect(Option.getOrUndefined(closed)?.status).toBe("closed");
