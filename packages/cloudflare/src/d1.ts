@@ -330,6 +330,21 @@ const d1Store = (db: D1DatabaseLike): MessageSessionStoreShape => ({
       return Option.isNone(found) ? yield* Effect.fail(new SessionNotFound({ id })) : false;
     }),
 
+  renew: (id, owner, ttlMs) =>
+    Effect.gen(function* () {
+      const now = Date.now();
+      const result = yield* runBound(
+        db,
+        `UPDATE ${TABLE}
+         SET lease_until = ?
+         WHERE id = ? AND lease_owner = ? AND lease_until > ?`,
+        [now + ttlMs, id, owner, now],
+      );
+      if (changesOf(result) > 0) return true;
+      const found = yield* getRow(db, id);
+      return Option.isNone(found) ? yield* Effect.fail(new SessionNotFound({ id })) : false;
+    }),
+
   release: (id, owner) =>
     runBound(
       db,

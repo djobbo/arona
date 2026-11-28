@@ -280,6 +280,17 @@ const kvStore = (kv: KVNamespaceLike): MessageSessionStoreShape => ({
       return true;
     }),
 
+  renew: (id, owner, ttlMs) =>
+    Effect.gen(function* () {
+      const session = yield* read(kv, id);
+      if (Option.isNone(session)) return yield* Effect.fail(new SessionNotFound({ id }));
+      const held = yield* readLease(kv, id);
+      const now = Date.now();
+      if (held?.owner !== owner || held.until <= now) return false;
+      yield* writeLease(kv, id, { owner, until: now + ttlMs });
+      return true;
+    }),
+
   release: (id, owner) =>
     Effect.gen(function* () {
       const held = yield* readLease(kv, id);

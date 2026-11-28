@@ -71,6 +71,8 @@ const exercise = (store: MessageSessionStoreShape) =>
     expect(active.map((entry) => entry.id)).toEqual([id]);
 
     expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);
+    expect(yield* store.renew(id, "owner-a", 1_000)).toBe(true);
+    expect(yield* store.renew(id, "owner-b", 1_000)).toBe(false);
     expect(yield* store.acquire(id, "owner-b", 1_000)).toBe(false);
     yield* store.release(id, "owner-a");
     expect(yield* store.acquire(id, "owner-b", 1_000)).toBe(true);

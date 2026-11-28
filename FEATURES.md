@@ -92,7 +92,7 @@ Arona does not add structural components implicitly.
 - `DiscordWorkerClient`, `createWorkerCommand`, and `jsonWire`
 - Distilled Discord REST transport for both Node and Worker HTTP paths
 - runnable Alchemy v2 Cloudflare Worker example with D1 migrations, KV, and the Worker profile
-- per-session leases with TTL in memory, file, D1, and best-effort KV stores
+- per-session leases with TTL and renewal in memory, file, D1, and best-effort KV stores
 - HTTP autocomplete hook and Distilled-typed Worker command JSON
 - pre-rendered Canvas/File URL support in the Worker profile
 - `registerWorkerCommands` bulk registration through Distilled

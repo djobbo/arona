@@ -185,9 +185,10 @@ changed-row count, so a losing interaction gets `SessionConflict` rather than
 overwriting state.
 
 Every interaction also takes an exclusive session lease before dispatch and
-releases it after the state write. `MessageSessionStore.acquire` uses a TTL
-(`leaseTtlMs`, 10 seconds by default), so a crashed writer does not block the
-message forever. Memory and file stores use their own locks; D1 stores the
+releases it after the state write. The lease is renewed while the handler runs,
+so a slow render does not outlive its TTL. `MessageSessionStore.acquire` uses a
+TTL (`leaseTtlMs`, 10 seconds by default), so a crashed writer does not block
+the message forever. Memory and file stores use their own locks; D1 stores the
 lease in `lease_owner` / `lease_until` columns. Apply
 `0002_session_leases.sql` to an existing database.
 

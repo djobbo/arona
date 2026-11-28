@@ -198,12 +198,17 @@ export const mountSessionMessage = async <
       const run = pending.then(async () => {
         const sessionId = current.id;
         const owner = SecureRandom.uuidV4Unsafe();
-        const acquired = await Effect.runPromise(
-          store.acquire(sessionId, owner, options.leaseTtlMs ?? 10_000),
-        );
+        const leaseTtlMs = options.leaseTtlMs ?? 10_000;
+        const acquired = await Effect.runPromise(store.acquire(sessionId, owner, leaseTtlMs));
         if (!acquired) {
           throw new Error(`Message session ${sessionId} is busy; retry the interaction`);
         }
+        const renewal = setInterval(
+          () => {
+            void Effect.runPromise(store.renew(sessionId, owner, leaseTtlMs)).catch(() => {});
+          },
+          Math.max(100, Math.floor(leaseTtlMs / 2)),
+        );
         try {
           const before = host.commits;
           host.setSessionVersion(current.version + 1);
@@ -224,6 +229,7 @@ export const mountSessionMessage = async <
           mounted.setSessionVersion(current.version);
           host.setSessionVersion(current.version);
         } finally {
+          clearInterval(renewal);
           await Effect.runPromise(store.release(sessionId, owner)).catch((error) =>
             console.error(error),
           );

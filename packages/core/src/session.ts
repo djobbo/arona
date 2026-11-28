@@ -115,6 +115,12 @@ export interface MessageSessionStoreShape {
     owner: string,
     ttlMs: number,
   ): Effect.Effect<boolean, SessionStoreError | SessionNotFound>;
+  /** Extends an unexpired lease held by `owner`; `false` means it was lost. */
+  renew(
+    id: string,
+    owner: string,
+    ttlMs: number,
+  ): Effect.Effect<boolean, SessionStoreError | SessionNotFound>;
   /** Releases a lease only if `owner` still holds it. */
   release(id: string, owner: string): Effect.Effect<void, SessionStoreError>;
 }
@@ -300,6 +306,17 @@ const memoryStore = (): Effect.Effect<MessageSessionStoreShape> =>
             if (held !== undefined && held.until > now && held.owner !== owner) {
               return [false, current];
             }
+            return [true, new Map(current).set(id, { owner, until: now + ttlMs })];
+          });
+        }),
+      renew: (id, owner, ttlMs) =>
+        Effect.gen(function* () {
+          const sessions = yield* Ref.get(ref);
+          if (!sessions.has(id)) return yield* Effect.fail(new SessionNotFound({ id }));
+          const now = Date.now();
+          return yield* Ref.modify(leases, (current) => {
+            const held = current.get(id);
+            if (held?.owner !== owner || held.until <= now) return [false, current];
             return [true, new Map(current).set(id, { owner, until: now + ttlMs })];
           });
         }),
@@ -567,6 +584,18 @@ const fileStore = (
             }
           }
           return written;
+        }),
+      renew: (id, owner, ttlMs) =>
+        Effect.gen(function* () {
+          const found = yield* read(id);
+          if (found === undefined) return yield* Effect.fail(new SessionNotFound({ id }));
+          const held = yield* readLease(id);
+          const now = Date.now();
+          if (held?.owner !== owner || held.until <= now) return false;
+          yield* fs
+            .writeFileString(leaseOf(id), JSON.stringify({ owner, until: now + ttlMs }))
+            .pipe(Effect.mapError((cause) => storeError(`Could not renew lease ${id}`, cause)));
+          return true;
         }),
       release: (id, owner) =>
         Effect.gen(function* () {
