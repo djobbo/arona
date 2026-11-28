@@ -93,6 +93,18 @@ The Node/gateway entry (`@arona/discord`) still uses discord.js builders and
 Resvg. Choose the entry per runtime; do not import the Node barrel from a
 Worker.
 
+Register commands from typed JSON with `registerWorkerCommands` (Distilled's
+bulk-set endpoint):
+
+```ts
+await registerWorkerCommands({
+  applicationId,
+  token,
+  guildId, // optional
+  commands: [counter.json],
+});
+```
+
 Worker limitations:
 
 - `Canvas` is unsupported; use `Media` with a URL or inject a renderer later.

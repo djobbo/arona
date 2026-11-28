@@ -10,6 +10,7 @@ export * from "./commands/create-slash-command";
 export * from "./commands/helpers/reload-commands";
 
 export * from "./client";
+export * from "./command-registration";
 export * from "./render";
 export * from "./http";
 export * from "./rest";

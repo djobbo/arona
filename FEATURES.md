@@ -94,6 +94,7 @@ Arona does not add structural components implicitly.
 - runnable Alchemy v2 Cloudflare Worker example with D1 migrations, KV, and the Worker profile
 - per-session leases with TTL in memory, file, D1, and best-effort KV stores
 - HTTP autocomplete hook and Distilled-typed Worker command JSON
+- `registerWorkerCommands` bulk registration through Distilled
 - `createInteractionsHandler` for Discord's HTTP Interactions Endpoint URL
 - Ed25519 signature verification and `PING`
 - inline mode (supports modals, must fit the 3s deadline) and deferred mode with a background hook

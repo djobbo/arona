@@ -9,6 +9,7 @@ export * from "./vocabulary";
 export * from "./wire";
 export * from "./wire-json";
 export * from "./commands/command-provider";
+export * from "./command-registration";
 
 import type { MessageSession, MessageSessionStoreShape } from "@arona/core";
 import { parseInteractionId, type InteractionIdParts } from "@arona/core";

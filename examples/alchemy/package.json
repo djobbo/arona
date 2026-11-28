@@ -7,6 +7,7 @@
   "scripts": {
     "deploy": "alchemy deploy",
     "dev": "alchemy dev",
+    "register": "node --experimental-strip-types src/register.ts",
     "test": "vp test",
     "check:types": "tsc --noEmit"
   },

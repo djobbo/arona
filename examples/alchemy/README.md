@@ -39,8 +39,14 @@ mutually exclusive; leave the gateway disconnected for this app.
 runtime registers the command's component at startup, so a cold button click
 can resume the message.
 
-Register the command JSON with Discord once (for example with a script using
-`@distilled.cloud/discord` or the Discord API), then deploy.
+Register the command JSON with Discord once:
+
+```sh
+pnpm --filter @arona-ex/alchemy register
+```
+
+This uses `registerWorkerCommands`, backed by Distilled's bulk command
+endpoint. Use `DISCORD_DEV_GUILD_ID` for guild-scoped registration.
 
 ## Slow work
 
