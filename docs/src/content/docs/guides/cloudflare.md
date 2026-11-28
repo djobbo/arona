@@ -107,9 +107,11 @@ await registerWorkerCommands({
 
 Worker limitations:
 
-- `Canvas` is unsupported; use `Media` with a URL or inject a renderer later.
-- Uploaded-file components (`File`, buffer-backed `Media`/`Thumbnail`) are
-  unsupported because the HTTP path has no multipart upload yet.
+- `Canvas` needs a pre-rendered `url` in the Worker profile; SVG rendering
+  requires Resvg and stays on the Node profile.
+- `File` needs a `url` in the Worker profile. Uploaded buffers and
+  buffer-backed `Media`/`Thumbnail` are still unsupported because the HTTP path
+  has no multipart upload yet.
 - User/role/channel select default values use plain `{ id, type }` JSON, which
   matches Discord's API.
 

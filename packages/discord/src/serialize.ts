@@ -155,6 +155,10 @@ const thumbnailItem = (node: DiscordNode, emit: Emit): Json | null => {
 };
 
 const canvasItem = (node: DiscordNode, emit: Emit): Json | null => {
+  const url = stringValue(node, "url");
+  if (url) {
+    return new MediaGalleryItemBuilder({ media: { url } }).toJSON();
+  }
   const svg = stringValue(node, "svg");
   if (!svg) return null;
 
@@ -432,15 +436,21 @@ const serializeContainer = (node: DiscordNode, emit: Emit): Json | null => {
 };
 
 const serializeFile = (node: DiscordNode, emit: Emit): Json | null => {
+  const url = stringValue(node, "url");
   const file = value(node, "file") as Attachment | undefined;
+  const spoiler = booleanValue(node, "spoiler");
+  if (url) {
+    return new FileBuilder({
+      file: { url },
+      ...(spoiler !== undefined ? { spoiler } : {}),
+    }).toJSON();
+  }
   if (!file) {
     console.warn(`File ${node.id} has no file and was skipped.`);
     return null;
   }
   const attachment = createAttachment(file, stringValue(node, "name"));
   emit.files.push(attachment.data);
-  const spoiler = booleanValue(node, "spoiler");
-
   return new FileBuilder({
     file: { url: attachment.url },
     ...(spoiler !== undefined ? { spoiler } : {}),

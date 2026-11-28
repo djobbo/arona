@@ -98,10 +98,14 @@ const thumbnailItem = (node: DiscordNode): Json | null => {
   };
 };
 
-const canvasItem = (node: DiscordNode): never => {
-  throw new Error(
-    `Canvas ${node.id} is not supported in the Worker profile; use Media with a URL or inject a Canvas renderer`,
-  );
+const canvasItem = (node: DiscordNode): Json | null => {
+  const url = stringValue(node, "url");
+  if (!url) {
+    throw new Error(
+      `Canvas ${node.id} needs a pre-rendered url in the Worker profile; SVG rendering requires Resvg`,
+    );
+  }
+  return { media: { url } };
 };
 
 const serializeButton = (node: DiscordNode): Json | null => {
@@ -328,8 +332,15 @@ const serializeContainer = (node: DiscordNode): Json | null => {
   };
 };
 
-const serializeFile = (node: DiscordNode): never => {
-  throw new Error(`File ${node.id} requires an upload, which the Worker profile does not support`);
+const serializeFile = (node: DiscordNode): Json | null => {
+  const url = stringValue(node, "url");
+  if (!url) {
+    throw new Error(
+      `File ${node.id} requires a url in the Worker profile; uploaded buffers are not supported`,
+    );
+  }
+  const spoiler = booleanValue(node, "spoiler");
+  return { type: 13, file: { url }, ...(spoiler === undefined ? {} : { spoiler }) };
 };
 
 const serializeGallery = (node: DiscordNode): Json | null => {
@@ -398,9 +409,11 @@ const serializeTopLevelChildren = (nodes: ReadonlyArray<DiscordNode>): Json[] =>
       }
       case "thumbnail":
         throw new Error("thumbnail must be a Section accessory");
-      case "file":
-        serializeFile(node);
+      case "file": {
+        const file = serializeFile(node);
+        if (file) out.push(file);
         break;
+      }
       case "modal":
         break;
       default:

@@ -2,7 +2,18 @@ import { layerMemory, MessageSessionStore, type MessageSessionStoreShape } from 
 import { UiSchema } from "@effect/ui";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
-import { ActionRow, Button, Container, Label, Modal, Text, TextInput } from "./components";
+import {
+  ActionRow,
+  Button,
+  Canvas,
+  Container,
+  File,
+  Gallery,
+  Label,
+  Modal,
+  Text,
+  TextInput,
+} from "./components";
 import { mountJsonMessage, mountJsonSessionMessage } from "./render-worker";
 import { fakeButtonInteraction, FakeChannel, findButtonCustomId, findComponent } from "./testing";
 import * as Discord from "./vocabulary";
@@ -150,6 +161,39 @@ describe("Worker profile", () => {
     expect(shown).toBeDefined();
     expect(shown).toMatchObject({ title: "Edit" });
     await root.unmount();
+  });
+
+  it("uses pre-rendered Canvas and File URLs", async () => {
+    const App = Discord.component({
+      name: "WorkerMedia",
+      model: Schema.Struct({}),
+      message: Schema.Never,
+    }).make({
+      init: () => ({}),
+      update: ($) => $.model,
+      view: (h) =>
+        Container(h, {
+          children: [
+            Gallery(h, {
+              children: [Canvas(h, { url: "https://example.test/chart.png" })],
+            }),
+            File(h, { url: "https://example.test/report.pdf", spoiler: true }),
+          ],
+        }),
+    });
+
+    const channel = new FakeChannel();
+    await mountJsonMessage(channel.asRef(), App, {});
+    const payload = channel.sent[0] as {
+      components: Array<{ type: number; items?: Array<{ media: { url: string } }> }>;
+    };
+    const gallery = findComponent(payload, (component) => component.type === 12);
+    expect(gallery?.items).toEqual([{ media: { url: "https://example.test/chart.png" } }]);
+    const file = findComponent(payload, (component) => component.type === 13);
+    expect(file).toMatchObject({
+      file: { url: "https://example.test/report.pdf" },
+      spoiler: true,
+    });
   });
 
   it("resumes a session in the Worker client after a restart", async () => {
