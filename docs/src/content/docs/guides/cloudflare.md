@@ -84,8 +84,8 @@ to `Cloudflare.KV.ReadWriteNamespace(Cache)`.
 
 - `DiscordWorkerClient` — commands, component registry, and session resume
   without extending discord.js `Client`.
-- `createWorkerCommand` — a command descriptor with plain JSON for registration
-  and an optional component mount.
+- `createWorkerCommand` — a command descriptor with Distilled-typed JSON for
+  registration and an optional component mount.
 - `mountJsonMessage` / `mountJsonSessionMessage` — render through `jsonWire`.
 - `jsonWire` — plain Components V2 JSON, no discord.js builders and no Resvg.
 
@@ -134,6 +134,7 @@ export default {
       token: env.DISCORD_APP_TOKEN,
       // Inline mode supports modals and must finish inside three seconds.
       // For slower work: defer: true, background: (work) => ctx.waitUntil(work).
+      // autocomplete: async (interaction) => [{ name: "...", value: "..." }],
     })(request);
   },
 };

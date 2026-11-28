@@ -13,6 +13,7 @@ export * from "./commands/command-provider";
 import type { MessageSession, MessageSessionStoreShape } from "@arona/core";
 import { parseInteractionId, type InteractionIdParts } from "@arona/core";
 import type { Component } from "@effect/ui";
+import type { CreateApplicationCommandRequest } from "@distilled.cloud/discord/discord";
 import type { Interaction } from "discord.js";
 import { Effect, Layer, Option, Schema } from "effect";
 import { CommandProvider } from "./commands/command-provider";
@@ -29,10 +30,12 @@ export interface WorkerCommandSession {
   readonly decodeProps?: (props: unknown, interaction: Interaction) => unknown;
 }
 
+export type WorkerCommandJson = Omit<CreateApplicationCommandRequest, "application_id">;
+
 export interface WorkerCommand {
   readonly name: string;
   /** JSON for application-command registration. */
-  readonly json?: unknown;
+  readonly json?: WorkerCommandJson;
   readonly handler: (interaction: import("./http").RestInteraction) => Promise<void>;
   readonly session?: WorkerCommandSession | undefined;
 }
@@ -63,7 +66,7 @@ const createCommandHost = (component: Component.Any) =>
 
 export interface WorkerCommandOptions {
   /** JSON sent to Discord when registering the command. */
-  readonly command?: unknown;
+  readonly command?: WorkerCommandJson;
   /** The component rendered by the command. */
   readonly component?: Component.Any;
   /** Option names copied into the component's `params` prop. */

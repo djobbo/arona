@@ -230,6 +230,7 @@ interface RawOption {
   readonly name: string;
   readonly type: number;
   readonly value?: unknown;
+  readonly focused?: boolean;
   readonly options?: ReadonlyArray<RawOption>;
 }
 
@@ -256,6 +257,13 @@ export class RestOptions {
 
   get(name: string): RawOption | undefined {
     return this.#options.get(name);
+  }
+
+  getFocused(): RawOption | undefined {
+    for (const option of this.#options.values()) {
+      if (option.focused === true) return option;
+    }
+    return undefined;
   }
 
   getString(name: string): string | null {
@@ -625,6 +633,10 @@ export interface DiscordInteractionsHandlerOptions {
   /** Platform hook such as Cloudflare's `ctx.waitUntil` or Vercel's `waitUntil`. */
   readonly background?: ((work: Promise<void>) => void) | undefined;
   readonly onError?: ((error: unknown) => void) | undefined;
+  /** Handles autocomplete interactions; return the suggested choices. */
+  readonly autocomplete?: (
+    interaction: RestInteraction,
+  ) => Promise<ReadonlyArray<{ readonly name: string; readonly value: string | number }>>;
 }
 
 const json = (body: unknown, status = 200): Response =>
@@ -691,7 +703,21 @@ export const createInteractionsHandler = (options: DiscordInteractionsHandlerOpt
 
     if (raw.type === 1) return json({ type: InteractionResponseType.pong });
     if (raw.type === 4) {
-      return json({ type: InteractionResponseType.autocomplete, data: { choices: [] } });
+      const interaction = new RestInteraction({
+        raw,
+        client: options.client,
+        rest,
+        mode: "inline",
+        respond: () => {},
+      });
+      try {
+        const choices =
+          options.autocomplete === undefined ? [] : await options.autocomplete(interaction);
+        return json({ type: InteractionResponseType.autocomplete, data: { choices } });
+      } catch (error) {
+        onError(error);
+        return json({ type: InteractionResponseType.autocomplete, data: { choices: [] } });
+      }
     }
 
     if (options.defer === true) {

@@ -350,6 +350,39 @@ describe("HTTP interactions", () => {
     await client.destroy();
   });
 
+  it("answers autocomplete from the focused option", async () => {
+    const store = await memoryStore();
+    const client = makeClient(store);
+    let focused: string | undefined;
+    const handler = createInteractionsHandler({
+      client,
+      publicKey: publicHex,
+      token: "bot-token",
+      autocomplete: async (interaction) => {
+        focused = interaction.options.getFocused()?.name;
+        return [{ name: "Ada", value: "ada" }];
+      },
+    });
+
+    const body = JSON.stringify({
+      id: "interaction-autocomplete",
+      application_id: "app",
+      type: 4,
+      token: "interaction-token",
+      data: {
+        name: "hello",
+        options: [{ name: "query", type: 3, value: "a", focused: true }],
+      },
+    });
+    const response = await handler(signedRequest(body));
+    expect(await response.json()).toEqual({
+      type: 8,
+      data: { choices: [{ name: "Ada", value: "ada" }] },
+    });
+    expect(focused).toBe("query");
+    await client.destroy();
+  });
+
   it("defers a command and finishes through the REST original response", async () => {
     const store = await memoryStore();
 
