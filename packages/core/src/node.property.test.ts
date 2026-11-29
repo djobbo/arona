@@ -1,31 +1,31 @@
+import { Data } from "effect";
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import { BotNode } from "./node";
 
-type Op =
-  | { readonly k: "append"; readonly parent: number; readonly child: number }
-  | {
-      readonly k: "insert";
-      readonly parent: number;
-      readonly child: number;
-      readonly anchor: number;
-    }
-  | { readonly k: "remove"; readonly parent: number; readonly child: number }
-  | { readonly k: "detach"; readonly child: number }
-  | { readonly k: "text"; readonly node: number; readonly value: string };
+type Op = Data.TaggedEnum<{
+  append: { readonly parent: number; readonly child: number };
+  insert: { readonly parent: number; readonly child: number; readonly anchor: number };
+  remove: { readonly parent: number; readonly child: number };
+  detach: { readonly child: number };
+  text: { readonly node: number; readonly value: string };
+}>;
+
+const Op = Data.taggedEnum<Op>();
 
 const index = fc.nat({ max: 6 });
 const opArb: fc.Arbitrary<Op> = fc.oneof(
-  fc.record({ k: fc.constant("append" as const), parent: index, child: index }),
-  fc.record({
-    k: fc.constant("insert" as const),
-    parent: index,
-    child: index,
-    anchor: fc.integer({ min: -1, max: 6 }),
-  }),
-  fc.record({ k: fc.constant("remove" as const), parent: index, child: index }),
-  fc.record({ k: fc.constant("detach" as const), child: index }),
-  fc.record({ k: fc.constant("text" as const), node: index, value: fc.string() }),
+  fc.record({ parent: index, child: index }).map(Op.append),
+  fc
+    .record({
+      parent: index,
+      child: index,
+      anchor: fc.integer({ min: -1, max: 6 }),
+    })
+    .map(Op.insert),
+  fc.record({ parent: index, child: index }).map(Op.remove),
+  fc.record({ child: index }).map(Op.detach),
+  fc.record({ node: index, value: fc.string() }).map(Op.text),
 );
 
 const structuralCheck = (root: BotNode, pool: ReadonlyArray<BotNode>): void => {
@@ -73,27 +73,25 @@ describe("bot node tree invariants", () => {
 
         for (const op of ops) {
           try {
-            switch (op.k) {
-              case "append":
+            Op.$match(op, {
+              append: (op) => {
                 pool[op.parent]?.append(pool[op.child] as BotNode);
-                break;
-              case "insert": {
+              },
+              insert: (op) => {
                 const anchor = op.anchor < 0 ? undefined : pool[op.anchor];
                 pool[op.parent]?.insertBefore(pool[op.child] as BotNode, anchor);
-                break;
-              }
-              case "remove":
+              },
+              remove: (op) => {
                 pool[op.parent]?.remove(pool[op.child] as BotNode);
-                break;
-              case "detach":
+              },
+              detach: (op) => {
                 pool[op.child]?.detach();
-                break;
-              case "text": {
+              },
+              text: (op) => {
                 const node = pool[op.node];
                 if (node?.isText) node.text = op.value;
-                break;
-              }
-            }
+              },
+            });
           } catch {
             // Cycle-creating moves are rejected; the tree must stay intact.
           }

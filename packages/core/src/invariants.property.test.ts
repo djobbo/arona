@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Layer, Option } from "effect";
+import { Cause, Data, Effect, Exit, Layer, Option } from "effect";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -6,6 +6,11 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  SessionAlreadyExists,
+  SessionClosed,
+  SessionConflict,
+  SessionExpired,
+  SessionNotFound,
   encodeInteractionId,
   makeFileStore,
   makeMemoryStore,
@@ -16,13 +21,13 @@ import {
 } from "./session";
 import {
   LEASE_FREE,
+  LeaseEvent,
+  LeaseState,
   leaseTransition,
   reachableStates,
   sessionAllows,
   sessionMachine,
   targetMachine,
-  type LeaseEvent,
-  type LeaseState,
   type SessionEvent,
   type SessionStatus,
 } from "./state-machine";
@@ -33,14 +38,20 @@ import {
 
 const runExit = async <A, E>(
   effect: Effect.Effect<A, E, never>,
-): Promise<{ ok: true; value: A } | { ok: false; tag: string }> => {
+): Promise<{ ok: true; value: A } | { ok: false; error: unknown }> => {
   const exit = await Effect.runPromiseExit(effect);
   if (Exit.isSuccess(exit)) return { ok: true, value: exit.value };
-  const error = Cause.findErrorOption(exit.cause);
-  return {
-    ok: false,
-    tag: Option.isSome(error) ? String((error.value as { _tag: string })._tag) : "Defect",
-  };
+  return { ok: false, error: Option.getOrUndefined(Cause.findErrorOption(exit.cause)) };
+};
+
+const expectFailure = (
+  result:
+    | { readonly ok: true; readonly value: unknown }
+    | { readonly ok: false; readonly error: unknown },
+  error: Function,
+): void => {
+  expect(result.ok).toBe(false);
+  if (!result.ok) expect(result.error).toBeInstanceOf(error);
 };
 
 const fixture = (id: string, now: number, expiresAt?: number): MessageSession => ({
@@ -57,49 +68,43 @@ const fixture = (id: string, now: number, expiresAt?: number): MessageSession =>
   ...(expiresAt === undefined ? {} : { expiresAt }),
 });
 
-type Op =
-  | { readonly k: "create"; readonly id: string; readonly ttl?: number | undefined }
-  | { readonly k: "get"; readonly id: string }
-  | { readonly k: "update"; readonly id: string; readonly stale: boolean; readonly n: number }
-  | { readonly k: "setState"; readonly id: string; readonly stale: boolean; readonly n: number }
-  | { readonly k: "attach"; readonly id: string }
-  | { readonly k: "acquire"; readonly id: string; readonly owner: string; readonly ttl: number }
-  | { readonly k: "renew"; readonly id: string; readonly owner: string; readonly ttl: number }
-  | { readonly k: "release"; readonly id: string; readonly owner: string }
-  | { readonly k: "close"; readonly id: string }
-  | { readonly k: "sweep" }
-  | { readonly k: "advance"; readonly ms: number };
+type Op = Data.TaggedEnum<{
+  create: { readonly id: string; readonly ttl?: number | undefined };
+  get: { readonly id: string };
+  update: { readonly id: string; readonly stale: boolean; readonly n: number };
+  setState: { readonly id: string; readonly stale: boolean; readonly n: number };
+  attach: { readonly id: string };
+  acquire: { readonly id: string; readonly owner: string; readonly ttl: number };
+  renew: { readonly id: string; readonly owner: string; readonly ttl: number };
+  release: { readonly id: string; readonly owner: string };
+  close: { readonly id: string };
+  sweep: {};
+  advance: { readonly ms: number };
+}>;
+
+const Op = Data.taggedEnum<Op>();
 
 const ids = fc.constantFrom("a", "b", "c");
 const owners = fc.constantFrom("alice", "bob");
 const ttl = fc.integer({ min: 0, max: 20 });
 
 const opArb: fc.Arbitrary<Op> = fc.oneof(
-  fc.record({
-    k: fc.constant("create" as const),
-    id: ids,
-    ttl: fc.option(fc.integer({ min: -5, max: 30 }), { nil: undefined }),
-  }),
-  fc.record({ k: fc.constant("get" as const), id: ids }),
-  fc.record({
-    k: fc.constant("update" as const),
-    id: ids,
-    stale: fc.boolean(),
-    n: fc.integer({ min: 0, max: 5 }),
-  }),
-  fc.record({
-    k: fc.constant("setState" as const),
-    id: ids,
-    stale: fc.boolean(),
-    n: fc.integer({ min: 0, max: 5 }),
-  }),
-  fc.record({ k: fc.constant("attach" as const), id: ids }),
-  fc.record({ k: fc.constant("acquire" as const), id: ids, owner: owners, ttl }),
-  fc.record({ k: fc.constant("renew" as const), id: ids, owner: owners, ttl }),
-  fc.record({ k: fc.constant("release" as const), id: ids, owner: owners }),
-  fc.record({ k: fc.constant("close" as const), id: ids }),
-  fc.constant({ k: "sweep" as const }),
-  fc.record({ k: fc.constant("advance" as const), ms: fc.integer({ min: 0, max: 15 }) }),
+  fc
+    .record({
+      id: ids,
+      ttl: fc.option(fc.integer({ min: -5, max: 30 }), { nil: undefined }),
+    })
+    .map(Op.create),
+  fc.record({ id: ids }).map(Op.get),
+  fc.record({ id: ids, stale: fc.boolean(), n: fc.integer({ min: 0, max: 5 }) }).map(Op.update),
+  fc.record({ id: ids, stale: fc.boolean(), n: fc.integer({ min: 0, max: 5 }) }).map(Op.setState),
+  fc.record({ id: ids }).map(Op.attach),
+  fc.record({ id: ids, owner: owners, ttl }).map(Op.acquire),
+  fc.record({ id: ids, owner: owners, ttl }).map(Op.renew),
+  fc.record({ id: ids, owner: owners }).map(Op.release),
+  fc.record({ id: ids }).map(Op.close),
+  fc.constant(Op.sweep()),
+  fc.record({ ms: fc.integer({ min: 0, max: 15 }) }).map(Op.advance),
 );
 
 interface ModelSession {
@@ -140,9 +145,54 @@ const exercise = async (
     else expect(actual.message?.id).toBe(expected.messageId);
   };
 
+  const applyVersioned = async (
+    op: ReturnType<typeof Op.update> | ReturnType<typeof Op.setState>,
+  ): Promise<void> => {
+    const expected = model.get(op.id);
+    const current = expected?.version ?? 0;
+    const expectedVersion = op.stale ? Math.max(0, current - 1) : current;
+    const result = Op.$is("update")(op)
+      ? await runExit(
+          store.update(op.id, expectedVersion, (session) => ({
+            ...session,
+            props: { n: op.n },
+          })),
+        )
+      : await runExit(store.setState(op.id, expectedVersion, { [`/${op.id}`]: { n: op.n } }));
+
+    if (expected === undefined) {
+      expectFailure(result, SessionNotFound);
+      return;
+    }
+    if (expected.status === "closed") {
+      expectFailure(result, SessionClosed);
+      return;
+    }
+    if (expected.expiresAt !== undefined && expected.expiresAt <= clock.now) {
+      expectFailure(result, SessionExpired);
+      return;
+    }
+    if (expectedVersion !== expected.version) {
+      expectFailure(result, SessionConflict);
+      return;
+    }
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    if (Op.$is("update")(op)) {
+      expect(result.value.version).toBe(expected.version + 1);
+      expected.version += 1;
+    } else {
+      expect(result.value.version).toBe(expected.version);
+      expected.state = `/${op.id}`;
+    }
+    expected.status = "active";
+    expect(result.value.status).toBe("active");
+  };
+
   for (const op of ops) {
-    switch (op.k) {
-      case "create": {
+    await Op.$match(op, {
+      create: async (op) => {
         const expiresAt = op.ttl === undefined ? undefined : clock.now + op.ttl;
         const result = await runExit(store.create(fixture(op.id, clock.now, expiresAt)));
         expect(result.ok).toBe(!model.has(op.id));
@@ -154,15 +204,13 @@ const exercise = async (
             state: undefined,
             messageId: undefined,
           });
-          if (result.ok === false) expect(result.tag).toBe("SessionAlreadyExists");
+          if (result.ok === false) expect(result.error).toBeInstanceOf(SessionAlreadyExists);
         }
-        break;
-      }
-
-      case "get": {
+      },
+      get: async (op) => {
         const result = await runExit(store.get(op.id));
         expect(result.ok).toBe(true);
-        if (!result.ok) break;
+        if (!result.ok) return;
         const expected = model.get(op.id);
         if (expected === undefined) {
           expect(Option.isNone(result.value)).toBe(true);
@@ -170,138 +218,84 @@ const exercise = async (
           expect(Option.isSome(result.value)).toBe(true);
           if (Option.isSome(result.value)) expectSession(op.id, result.value.value, expected);
         }
-        break;
-      }
-
-      case "update":
-      case "setState": {
-        const expected = model.get(op.id);
-        const current = expected?.version ?? 0;
-        const expectedVersion = op.stale ? Math.max(0, current - 1) : current;
-        const result =
-          op.k === "update"
-            ? await runExit(
-                store.update(op.id, expectedVersion, (session) => ({
-                  ...session,
-                  props: { n: op.n },
-                })),
-              )
-            : await runExit(store.setState(op.id, expectedVersion, { [`/${op.id}`]: { n: op.n } }));
-
-        if (expected === undefined) {
-          expect(result).toMatchObject({ ok: false, tag: "SessionNotFound" });
-          break;
-        }
-        if (expected.status === "closed") {
-          expect(result).toMatchObject({ ok: false, tag: "SessionClosed" });
-          break;
-        }
-        if (expected.expiresAt !== undefined && expected.expiresAt <= clock.now) {
-          expect(result).toMatchObject({ ok: false, tag: "SessionExpired" });
-          break;
-        }
-        if (expectedVersion !== expected.version) {
-          expect(result).toMatchObject({ ok: false, tag: "SessionConflict" });
-          break;
-        }
-
-        expect(result.ok).toBe(true);
-        if (!result.ok) break;
-        if (op.k === "update") {
-          expect(result.value.version).toBe(expected.version + 1);
-          expected.version += 1;
-        } else {
-          expect(result.value.version).toBe(expected.version);
-          expected.state = `/${op.id}`;
-        }
-        expected.status = "active";
-        expect(result.value.status).toBe("active");
-        break;
-      }
-
-      case "attach": {
+      },
+      update: applyVersioned,
+      setState: applyVersioned,
+      attach: async (op) => {
         const expected = model.get(op.id);
         const messageId = `m-${op.id}`;
         const result = await runExit(store.attachMessage(op.id, { id: messageId }));
         if (expected === undefined) {
-          expect(result).toMatchObject({ ok: false, tag: "SessionNotFound" });
-          break;
+          expectFailure(result, SessionNotFound);
+          return;
         }
         if (expected.status === "closed") {
-          expect(result).toMatchObject({ ok: false, tag: "SessionClosed" });
-          break;
+          expectFailure(result, SessionClosed);
+          return;
         }
         if (expected.expiresAt !== undefined && expected.expiresAt <= clock.now) {
-          expect(result).toMatchObject({ ok: false, tag: "SessionExpired" });
-          break;
+          expectFailure(result, SessionExpired);
+          return;
         }
         expect(result.ok).toBe(true);
-        if (!result.ok) break;
+        if (!result.ok) return;
         expected.messageId = messageId;
         expect(result.value.version).toBe(expected.version);
         const found = await runExit(store.findByMessage(messageId));
         expect(found.ok && Option.getOrUndefined(found.value)).toBe(op.id);
-        break;
-      }
-
-      case "acquire": {
+      },
+      acquire: async (op) => {
         const expected = model.get(op.id);
         const result = await runExit(store.acquire(op.id, op.owner, op.ttl));
         if (expected === undefined) {
-          expect(result).toMatchObject({ ok: false, tag: "SessionNotFound" });
-          break;
+          expectFailure(result, SessionNotFound);
+          return;
         }
         if (expected.status === "closed") {
-          expect(result).toMatchObject({ ok: false, tag: "SessionClosed" });
-          break;
+          expectFailure(result, SessionClosed);
+          return;
         }
         if (expected.expiresAt !== undefined && expected.expiresAt <= clock.now) {
-          expect(result).toMatchObject({ ok: false, tag: "SessionExpired" });
-          break;
+          expectFailure(result, SessionExpired);
+          return;
         }
         const held = leases.get(op.id);
         const live = held !== undefined && held.until > clock.now && held.owner !== op.owner;
         expect(result).toMatchObject({ ok: true, value: !live });
         if (!live) leases.set(op.id, { owner: op.owner, until: clock.now + op.ttl });
-        break;
-      }
-
-      case "renew": {
+      },
+      renew: async (op) => {
         const expected = model.get(op.id);
         const result = await runExit(store.renew(op.id, op.owner, op.ttl));
         if (expected === undefined) {
-          expect(result).toMatchObject({ ok: false, tag: "SessionNotFound" });
-          break;
+          expectFailure(result, SessionNotFound);
+          return;
         }
         if (expected.status === "closed") {
-          expect(result).toMatchObject({ ok: false, tag: "SessionClosed" });
-          break;
+          expectFailure(result, SessionClosed);
+          return;
         }
         if (expected.expiresAt !== undefined && expected.expiresAt <= clock.now) {
-          expect(result).toMatchObject({ ok: false, tag: "SessionExpired" });
-          break;
+          expectFailure(result, SessionExpired);
+          return;
         }
         const held = leases.get(op.id);
         const renewable = held !== undefined && held.owner === op.owner && held.until > clock.now;
         expect(result).toMatchObject({ ok: true, value: renewable });
         if (renewable) leases.set(op.id, { owner: op.owner, until: clock.now + op.ttl });
-        break;
-      }
-
-      case "release": {
+      },
+      release: async (op) => {
         const result = await runExit(store.release(op.id, op.owner));
         expect(result.ok).toBe(true);
         const held = leases.get(op.id);
         if (held?.owner === op.owner) leases.delete(op.id);
-        break;
-      }
-
-      case "close": {
+      },
+      close: async (op) => {
         const expected = model.get(op.id);
         const result = await runExit(store.close(op.id));
         if (expected === undefined) {
-          expect(result).toMatchObject({ ok: false, tag: "SessionNotFound" });
-          break;
+          expectFailure(result, SessionNotFound);
+          return;
         }
         expect(result.ok).toBe(true);
         if (expected.status !== "closed") {
@@ -315,10 +309,8 @@ const exercise = async (
         expect(stored.ok && Option.isSome(stored.value) ? stored.value.value.version : -1).toBe(
           expected.version,
         );
-        break;
-      }
-
-      case "sweep": {
+      },
+      sweep: async () => {
         const expectedRemoved = [...model.values()].filter(
           (session) =>
             session.status === "closed" ||
@@ -335,13 +327,11 @@ const exercise = async (
             leases.delete(id);
           }
         }
-        break;
-      }
-
-      case "advance":
+      },
+      advance: async (op) => {
         clock.now += op.ms;
-        break;
-    }
+      },
+    });
 
     // Global invariants, checked after every operation.
     const active = await runExit(store.listActive);
@@ -534,20 +524,20 @@ describe("interaction id codec", () => {
 describe("lease protocol", () => {
   const leaseEvent = (now: number): fc.Arbitrary<LeaseEvent> =>
     fc.oneof(
-      fc.record({
-        _tag: fc.constant("acquire" as const),
-        owner: fc.constantFrom("alice", "bob"),
-        ttlMs: fc.integer({ min: 0, max: 20 }),
-        now: fc.constant(now),
-      }),
-      fc.record({
-        _tag: fc.constant("renew" as const),
-        owner: fc.constantFrom("alice", "bob"),
-        ttlMs: fc.integer({ min: 0, max: 20 }),
-        now: fc.constant(now),
-      }),
-      fc.record({ _tag: fc.constant("release" as const), owner: fc.constantFrom("alice", "bob") }),
-      fc.record({ _tag: fc.constant("expire" as const), now: fc.constant(now) }),
+      fc
+        .record({
+          owner: fc.constantFrom("alice", "bob"),
+          ttlMs: fc.integer({ min: 0, max: 20 }),
+        })
+        .map((args) => LeaseEvent.acquire({ ...args, now })),
+      fc
+        .record({
+          owner: fc.constantFrom("alice", "bob"),
+          ttlMs: fc.integer({ min: 0, max: 20 }),
+        })
+        .map((args) => LeaseEvent.renew({ ...args, now })),
+      fc.constantFrom("alice", "bob").map((owner) => LeaseEvent.release({ owner })),
+      fc.constant(LeaseEvent.expire({ now })),
     );
 
   it("never lets a renew change the owner or resurrect an expired lease", () => {
@@ -558,17 +548,29 @@ describe("lease protocol", () => {
           let state: LeaseState = LEASE_FREE;
           for (const [now, event] of steps) {
             const before = state;
-            const result = leaseTransition(before, { ...event, now } as LeaseEvent);
+            const result = leaseTransition(
+              before,
+              LeaseEvent.$match(event, {
+                acquire: (event) => LeaseEvent.acquire({ ...event, now }),
+                renew: (event) => LeaseEvent.renew({ ...event, now }),
+                release: (event) => event,
+                expire: (event) => LeaseEvent.expire({ ...event, now }),
+              }),
+            );
             state = result.state;
-            if (event._tag === "renew" && before._tag === "held") {
-              expect(state._tag).toBe("held");
-              if (state._tag === "held") expect(state.owner).toBe(before.owner);
+            if (LeaseEvent.$is("renew")(event) && LeaseState.$is("held")(before)) {
+              expect(LeaseState.$is("held")(state)).toBe(true);
+              if (LeaseState.$is("held")(state)) expect(state.owner).toBe(before.owner);
             }
-            if (event._tag === "release" && before._tag === "held") {
-              if (before.owner === event.owner) expect(state._tag).toBe("free");
+            if (LeaseEvent.$is("release")(event) && LeaseState.$is("held")(before)) {
+              if (before.owner === event.owner) expect(LeaseState.$is("free")(state)).toBe(true);
               else expect(state).toEqual(before);
             }
-            if (event._tag === "acquire" && before._tag === "held" && before.until > now) {
+            if (
+              LeaseEvent.$is("acquire")(event) &&
+              LeaseState.$is("held")(before) &&
+              before.until > now
+            ) {
               if (before.owner !== event.owner) expect(result.ok).toBe(false);
             }
           }

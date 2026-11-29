@@ -1,5 +1,5 @@
-import type { MessageSession, MessageSessionStoreShape } from "@arona/core";
-import { Cause, Effect, Option } from "effect";
+import { SessionConflict, type MessageSession, type MessageSessionStoreShape } from "@arona/core";
+import { Cause, Effect, Exit, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { d1SessionStore, migrateD1 } from "./d1";
 import { kvSessionStore } from "./kv";
@@ -36,11 +36,11 @@ const lifecycle = (store: MessageSessionStoreShape) =>
     const conflict = yield* Effect.exit(
       store.update(id, 0, (current) => ({ ...current, props: { message: "stale" } })),
     );
-    expect(conflict._tag).toBe("Failure");
-    if (conflict._tag === "Failure") {
-      expect(Option.getOrUndefined(Cause.findErrorOption(conflict.cause))).toMatchObject({
-        _tag: "SessionConflict",
-      });
+    expect(Exit.isFailure(conflict)).toBe(true);
+    if (Exit.isFailure(conflict)) {
+      expect(Option.getOrUndefined(Cause.findErrorOption(conflict.cause))).toBeInstanceOf(
+        SessionConflict,
+      );
     }
 
     const withState = yield* store.setState(id, 1, { "/Counter": { count: 1 } });

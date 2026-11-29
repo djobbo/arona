@@ -5,8 +5,10 @@ import {
   MessageSessionStore,
   type MessageSession,
   type MessageSessionStoreShape,
+  SessionAdvance,
   SessionAlreadyExists,
   SessionConflict,
+  SessionMutation,
   SessionNotFound,
   SessionStoreError,
 } from "@arona/core";
@@ -166,8 +168,8 @@ const kvStore = (
           actual: current.version,
         });
       }
-      const advanced = advanceSession(current, { type: "update", now: clock(), update });
-      if (advanced._tag !== "ok") return yield* advanceError(id, advanced);
+      const advanced = advanceSession(current, SessionMutation.update({ now: clock(), update }));
+      if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
       yield* writeSession(kv, advanced.session);
       return advanced.session;
     }),
@@ -186,8 +188,8 @@ const kvStore = (
           actual: current.version,
         });
       }
-      const advanced = advanceSession(current, { type: "setState", now: clock(), state });
-      if (advanced._tag !== "ok") return yield* advanceError(id, advanced);
+      const advanced = advanceSession(current, SessionMutation.setState({ now: clock(), state }));
+      if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
       yield* writeSession(kv, advanced.session);
       return advanced.session;
     }),
@@ -199,12 +201,11 @@ const kvStore = (
       const current = found.value;
       const blocked = checkSessionMutable(current, clock());
       if (blocked !== undefined) return yield* blocked;
-      const advanced = advanceSession(current, {
-        type: "attachMessage",
-        now: clock(),
-        message,
-      });
-      if (advanced._tag !== "ok") return yield* advanceError(id, advanced);
+      const advanced = advanceSession(
+        current,
+        SessionMutation.attachMessage({ now: clock(), message }),
+      );
+      if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
       const previous = current.message?.id;
       yield* writeSession(kv, advanced.session);
       if (previous !== undefined && previous !== message.id) {
@@ -226,8 +227,9 @@ const kvStore = (
     Effect.gen(function* () {
       const found = yield* read(kv, id);
       if (Option.isNone(found)) return yield* new SessionNotFound({ id });
-      const advanced = advanceSession(found.value, { type: "close", now: clock() });
-      if (advanced._tag !== "ok") return yield* Effect.die(new Error(`close(${id}) cannot fail`));
+      const advanced = advanceSession(found.value, SessionMutation.close({ now: clock() }));
+      if (!SessionAdvance.$is("ok")(advanced))
+        return yield* Effect.die(new Error(`close(${id}) cannot fail`));
       // Keep the message index until sweep, matching the other stores: a late
       // interaction can still find the record and observe that it is closed.
       yield* put(kv, advanced.session);

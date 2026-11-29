@@ -1,3 +1,5 @@
+import { Data } from "effect";
+
 /**
  * Explicit state machines for the parts of Arona whose correctness depends on
  * ordering: a stored message session, its writer lease, and a message target.
@@ -156,22 +158,23 @@ export interface Lease {
   readonly until: number;
 }
 
-export type LeaseState =
-  | { readonly _tag: "free" }
-  | { readonly _tag: "held"; readonly owner: string; readonly until: number };
+export type LeaseState = Data.TaggedEnum<{
+  free: {};
+  held: { readonly owner: string; readonly until: number };
+}>;
 
-export const LEASE_FREE: LeaseState = { _tag: "free" };
+export const LeaseState = Data.taggedEnum<LeaseState>();
 
-export type LeaseEvent =
-  | {
-      readonly _tag: "acquire";
-      readonly owner: string;
-      readonly ttlMs: number;
-      readonly now: number;
-    }
-  | { readonly _tag: "renew"; readonly owner: string; readonly ttlMs: number; readonly now: number }
-  | { readonly _tag: "release"; readonly owner: string }
-  | { readonly _tag: "expire"; readonly now: number };
+export const LEASE_FREE: LeaseState = LeaseState.free();
+
+export type LeaseEvent = Data.TaggedEnum<{
+  acquire: { readonly owner: string; readonly ttlMs: number; readonly now: number };
+  renew: { readonly owner: string; readonly ttlMs: number; readonly now: number };
+  release: { readonly owner: string };
+  expire: { readonly now: number };
+}>;
+
+export const LeaseEvent = Data.taggedEnum<LeaseEvent>();
 
 export interface LeaseTransition {
   readonly state: LeaseState;
@@ -181,7 +184,7 @@ export interface LeaseTransition {
   readonly changed: boolean;
 }
 
-const held = (owner: string, until: number): LeaseState => ({ _tag: "held", owner, until });
+const held = (owner: string, until: number): LeaseState => LeaseState.held({ owner, until });
 
 /**
  * The single-writer lease protocol.
@@ -196,17 +199,21 @@ const held = (owner: string, until: number): LeaseState => ({ _tag: "held", owne
  * 4. Only the owner can release.
  * 5. TTL is measured from the caller's `now`; an expired lease is free.
  */
-export const leaseTransition = (state: LeaseState, event: LeaseEvent): LeaseTransition => {
-  switch (event._tag) {
-    case "acquire": {
-      if (state._tag === "held" && state.until > event.now && state.owner !== event.owner) {
+export const leaseTransition = (state: LeaseState, event: LeaseEvent): LeaseTransition =>
+  LeaseEvent.$match(event, {
+    acquire: (event) => {
+      if (LeaseState.$is("held")(state) && state.until > event.now && state.owner !== event.owner) {
         return { state, ok: false, changed: false };
       }
       const next = held(event.owner, event.now + event.ttlMs);
       return { state: next, ok: true, changed: true };
-    }
-    case "renew": {
-      if (state._tag !== "held" || state.owner !== event.owner || state.until <= event.now) {
+    },
+    renew: (event) => {
+      if (
+        !LeaseState.$is("held")(state) ||
+        state.owner !== event.owner ||
+        state.until <= event.now
+      ) {
         return { state, ok: false, changed: false };
       }
       return {
@@ -214,25 +221,24 @@ export const leaseTransition = (state: LeaseState, event: LeaseEvent): LeaseTran
         ok: true,
         changed: true,
       };
-    }
-    case "release": {
-      if (state._tag !== "held" || state.owner !== event.owner) {
+    },
+    release: (event) => {
+      if (!LeaseState.$is("held")(state) || state.owner !== event.owner) {
         return { state, ok: false, changed: false };
       }
       return { state: LEASE_FREE, ok: true, changed: true };
-    }
-    case "expire": {
-      if (state._tag !== "held" || state.until > event.now) {
+    },
+    expire: (event) => {
+      if (!LeaseState.$is("held")(state) || state.until > event.now) {
         return { state, ok: false, changed: false };
       }
       return { state: LEASE_FREE, ok: true, changed: true };
-    }
-  }
-};
+    },
+  });
 
 /** Whether `owner` may write at `now`. */
 export const leaseOwnerAt = (state: LeaseState, now: number): string | undefined =>
-  state._tag === "held" && state.until > now ? state.owner : undefined;
+  LeaseState.$is("held")(state) && state.until > now ? state.owner : undefined;
 
 /* -------------------------------------------------------------------------- */
 /* Message target                                                             */

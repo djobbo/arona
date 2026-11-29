@@ -7,6 +7,7 @@ import {
   Fiber,
   Layer,
   ManagedRuntime,
+  Match,
   Metric,
   Option,
   Tracer,
@@ -212,13 +213,8 @@ const recordOperation = (
     );
   });
 
-const describeError = (error: unknown): string => {
-  if (error instanceof Error) return error.name;
-  if (typeof error === "object" && error !== null && "_tag" in error) {
-    return String((error as { _tag: unknown })._tag);
-  }
-  return typeof error;
-};
+const describeError = (error: unknown): string =>
+  error instanceof Error ? error.name : typeof error;
 
 const readBoolean = (value: string | undefined): boolean | undefined => {
   if (value === undefined) return undefined;
@@ -374,7 +370,10 @@ const spanDepth = (span: Tracer.NativeSpan): number => {
   let parent: Tracer.AnySpan | undefined = Option.getOrUndefined(span.parent);
   while (parent) {
     depth++;
-    parent = parent._tag === "Span" ? Option.getOrUndefined(parent.parent) : undefined;
+    parent = Match.value(parent).pipe(
+      Match.tag("Span", (parent) => Option.getOrUndefined(parent.parent)),
+      Match.orElse(() => undefined),
+    );
   }
   return depth;
 };
@@ -386,32 +385,33 @@ const formatAttributeValue = (value: unknown): string =>
       ? value.toString()
       : (JSON.stringify(value) ?? "unknown");
 
-const formatConsoleSpan = (span: Tracer.NativeSpan): string => {
-  const status = span.status;
-  if (status._tag !== "Ended") return span.name;
+const formatConsoleSpan = (span: Tracer.NativeSpan): string =>
+  Match.value(span.status).pipe(
+    Match.tag("Ended", (status) => {
+      const durationMs = Number(status.endTime - status.startTime) / 1e6;
+      const attributes = [...span.attributes]
+        .map(([key, value]) => `${key}=${formatAttributeValue(value)}`)
+        .join(" ");
+      const marker = Exit.isSuccess(status.exit) ? "✔" : "✖";
 
-  const durationMs = Number(status.endTime - status.startTime) / 1e6;
-  const attributes = [...span.attributes]
-    .map(([key, value]) => `${key}=${formatAttributeValue(value)}`)
-    .join(" ");
-  const marker = Exit.isSuccess(status.exit) ? "✔" : "✖";
-
-  return [
-    "  ".repeat(spanDepth(span)),
-    marker,
-    " ",
-    span.name,
-    " ",
-    durationMs.toFixed(1),
-    "ms",
-    attributes.length > 0 ? ` · ${attributes}` : "",
-  ].join("");
-};
+      return [
+        "  ".repeat(spanDepth(span)),
+        marker,
+        " ",
+        span.name,
+        " ",
+        durationMs.toFixed(1),
+        "ms",
+        attributes.length > 0 ? ` · ${attributes}` : "",
+      ].join("");
+    }),
+    Match.orElse(() => span.name),
+  );
 
 class ConsoleSpan extends Tracer.NativeSpan {
   override end(endTime: bigint, exit: Exit.Exit<unknown, unknown>): void {
     super.end(endTime, exit);
-    if (this.status._tag === "Ended") console.log(formatConsoleSpan(this));
+    console.log(formatConsoleSpan(this));
   }
 }
 

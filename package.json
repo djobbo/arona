@@ -24,8 +24,13 @@
     "publish:dev": "vpx scripts/publish-dev.ts"
   },
   "devDependencies": {
+    "@effect/ai-openai": "catalog:",
+    "@effect/ai-typesafe": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@effect/tsgo": "0.74.1",
     "@types/node": "catalog:",
+    "effect": "catalog:",
+    "traits": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },

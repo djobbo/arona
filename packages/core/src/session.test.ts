@@ -1,4 +1,4 @@
-import { Cause, Effect, Option } from "effect";
+import { Cause, Effect, Exit, Option } from "effect";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { layerFileNode } from "./session-node";
 import {
   MessageSessionStore,
+  SessionConflict,
   type MessageSession,
   type MessageSessionStoreShape,
   encodeInteractionId,
@@ -46,11 +47,11 @@ const exercise = (store: MessageSessionStoreShape) =>
     const conflict = yield* Effect.exit(
       store.update(id, 0, (current) => ({ ...current, props: { message: "stale" } })),
     );
-    expect(conflict._tag).toBe("Failure");
-    if (conflict._tag === "Failure") {
-      expect(Option.getOrUndefined(Cause.findErrorOption(conflict.cause))).toMatchObject({
-        _tag: "SessionConflict",
-      });
+    expect(Exit.isFailure(conflict)).toBe(true);
+    if (Exit.isFailure(conflict)) {
+      expect(Option.getOrUndefined(Cause.findErrorOption(conflict.cause))).toBeInstanceOf(
+        SessionConflict,
+      );
     }
 
     const withState = yield* store.setState(id, 1, { "/Counter": { count: 1 } });
@@ -125,13 +126,14 @@ describe("MessageSessionStore", () => {
         yield* store.create(session(id));
         yield* store.update(id, 0, (current) => current);
         const result = yield* Effect.exit(store.update(id, 0, (current) => current));
-        expect(result._tag).toBe("Failure");
-        if (result._tag === "Failure") {
-          expect(Option.getOrUndefined(Cause.findErrorOption(result.cause))).toMatchObject({
-            _tag: "SessionConflict",
-            expected: 0,
-            actual: 1,
-          });
+        expect(Exit.isFailure(result)).toBe(true);
+        if (Exit.isFailure(result)) {
+          const error = Option.getOrUndefined(Cause.findErrorOption(result.cause));
+          expect(error).toBeInstanceOf(SessionConflict);
+          if (error instanceof SessionConflict) {
+            expect(error.expected).toBe(0);
+            expect(error.actual).toBe(1);
+          }
         }
       }),
     );

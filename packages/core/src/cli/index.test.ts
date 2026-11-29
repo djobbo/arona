@@ -1,35 +1,33 @@
 import path from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { parseArgs, run } from "./index";
+import { CliCommand, parseArgs, run } from "./index";
 
 describe("parseArgs", () => {
   it("parses dev and build entries relative to the cwd", () => {
     const cwd = process.cwd();
-    expect(parseArgs(["node", "arona", "dev", "./src/index.ts"])).toEqual({
-      _tag: "Dev",
-      entry: path.resolve(cwd, "./src/index.ts"),
-    });
-    expect(parseArgs(["node", "arona", "build", "src/index.ts"])).toEqual({
-      _tag: "Build",
-      entry: path.resolve(cwd, "src/index.ts"),
-    });
+    expect(parseArgs(["node", "arona", "dev", "./src/index.ts"])).toEqual(
+      CliCommand.Dev({ entry: path.resolve(cwd, "./src/index.ts") }),
+    );
+    expect(parseArgs(["node", "arona", "build", "src/index.ts"])).toEqual(
+      CliCommand.Build({ entry: path.resolve(cwd, "src/index.ts") }),
+    );
   });
 
   it("shows help with no command or help", () => {
-    expect(parseArgs(["node", "arona"])._tag).toBe("Help");
-    expect(parseArgs(["node", "arona", "help"])._tag).toBe("Help");
+    expect(CliCommand.$is("Help")(parseArgs(["node", "arona"]))).toBe(true);
+    expect(CliCommand.$is("Help")(parseArgs(["node", "arona", "help"]))).toBe(true);
   });
 
   it("reports a missing entry point", () => {
     const result = parseArgs(["node", "arona", "dev"]);
-    expect(result._tag).toBe("Error");
-    if (result._tag === "Error") expect(result.message).toContain("entry point");
+    expect(CliCommand.$is("Error")(result)).toBe(true);
+    if (CliCommand.$is("Error")(result)) expect(result.message).toContain("entry point");
   });
 
   it("reports unknown commands", () => {
     const result = parseArgs(["node", "arona", "wat"]);
-    expect(result._tag).toBe("Error");
-    if (result._tag === "Error") expect(result.message).toContain("Unknown command: wat");
+    expect(CliCommand.$is("Error")(result)).toBe(true);
+    if (CliCommand.$is("Error")(result)) expect(result.message).toContain("Unknown command: wat");
   });
 });
 

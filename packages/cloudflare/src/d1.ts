@@ -6,8 +6,10 @@ import {
   type MessageSession,
   type MessageSessionStatus,
   type MessageSessionStoreShape,
+  SessionAdvance,
   SessionAlreadyExists,
   SessionConflict,
+  SessionMutation,
   SessionNotFound,
   SessionStoreError,
 } from "@arona/core";
@@ -236,8 +238,8 @@ const d1Store = (db: D1DatabaseLike, clock: () => number = Date.now): MessageSes
           actual: current.version,
         });
       }
-      const advanced = advanceSession(current, { type: "update", now: clock(), update });
-      if (advanced._tag !== "ok") return yield* advanceError(id, advanced);
+      const advanced = advanceSession(current, SessionMutation.update({ now: clock(), update }));
+      if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
       const next = advanced.session;
       const result = yield* runBound(
         db,
@@ -256,8 +258,11 @@ const d1Store = (db: D1DatabaseLike, clock: () => number = Date.now): MessageSes
     Effect.gen(function* () {
       const found = yield* getRow(db, id);
       if (Option.isNone(found)) return yield* new SessionNotFound({ id });
-      const advanced = advanceSession(found.value, { type: "setState", now: clock(), state });
-      if (advanced._tag !== "ok") return yield* advanceError(id, advanced);
+      const advanced = advanceSession(
+        found.value,
+        SessionMutation.setState({ now: clock(), state }),
+      );
+      if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
       const result = yield* runBound(
         db,
         `UPDATE ${TABLE}
@@ -280,12 +285,11 @@ const d1Store = (db: D1DatabaseLike, clock: () => number = Date.now): MessageSes
     Effect.gen(function* () {
       const found = yield* getRow(db, id);
       if (Option.isNone(found)) return yield* new SessionNotFound({ id });
-      const advanced = advanceSession(found.value, {
-        type: "attachMessage",
-        now: clock(),
-        message,
-      });
-      if (advanced._tag !== "ok") return yield* advanceError(id, advanced);
+      const advanced = advanceSession(
+        found.value,
+        SessionMutation.attachMessage({ now: clock(), message }),
+      );
+      if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
       const result = yield* runBound(
         db,
         `UPDATE ${TABLE}

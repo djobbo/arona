@@ -1,14 +1,27 @@
 import type { Renderer } from "@effect/ui";
-import { Context, Data, Effect, FileSystem, HashMap, Layer, Option, Path, Ref } from "effect";
+import {
+  Context,
+  Data,
+  Effect,
+  FileSystem,
+  HashMap,
+  Layer,
+  Match,
+  Option,
+  Path,
+  PlatformError,
+  Ref,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 import type { FileSystem as FileSystemService } from "effect/FileSystem";
 import type { Path as PathService } from "effect/Path";
 import {
   LEASE_FREE,
+  LeaseEvent,
+  LeaseState,
   isExpired,
   leaseTransition,
   type Lease,
-  type LeaseState,
   type SessionStatus,
 } from "./state-machine";
 
@@ -204,7 +217,16 @@ const hget = <K, V>(map: HashMap.HashMap<K, V>, key: K): V | undefined =>
   Option.getOrUndefined(HashMap.get(map, key));
 
 const leaseStateOf = (lease: Lease | undefined): LeaseState =>
-  lease === undefined ? LEASE_FREE : { _tag: "held", owner: lease.owner, until: lease.until };
+  lease === undefined ? LEASE_FREE : LeaseState.held({ owner: lease.owner, until: lease.until });
+
+const hasPlatformReason = (
+  error: PlatformError.PlatformError,
+  tag: PlatformError.SystemErrorTag,
+): boolean =>
+  Match.value(error.reason).pipe(
+    Match.tag(tag, () => true),
+    Match.orElse(() => false),
+  );
 
 /**
  * Guard every mutation through the explicit session machine.
@@ -230,20 +252,25 @@ const isActive = (session: MessageSession, now: number): boolean =>
   session.status !== "closed" && !isExpired(session, now);
 
 /** A store mutation, with the timestamp chosen by the caller. */
-export type SessionMutation =
-  | {
-      readonly type: "update";
-      readonly now: number;
-      readonly update: (current: MessageSession) => MessageSession;
-    }
-  | { readonly type: "setState"; readonly now: number; readonly state: Renderer.State }
-  | { readonly type: "attachMessage"; readonly now: number; readonly message: SessionMessageRef }
-  | { readonly type: "close"; readonly now: number };
+export type SessionMutation = Data.TaggedEnum<{
+  update: {
+    readonly now: number;
+    readonly update: (current: MessageSession) => MessageSession;
+  };
+  setState: { readonly now: number; readonly state: Renderer.State };
+  attachMessage: { readonly now: number; readonly message: SessionMessageRef };
+  close: { readonly now: number };
+}>;
 
-export type SessionAdvance =
-  | { readonly _tag: "ok"; readonly session: MessageSession }
-  | { readonly _tag: "closed" }
-  | { readonly _tag: "expired"; readonly expiresAt: number };
+export const SessionMutation = Data.taggedEnum<SessionMutation>();
+
+export type SessionAdvance = Data.TaggedEnum<{
+  ok: { readonly session: MessageSession };
+  closed: {};
+  expired: { readonly expiresAt: number };
+}>;
+
+export const SessionAdvance = Data.taggedEnum<SessionAdvance>();
 
 /**
  * The single implementation of a session transition.
@@ -256,30 +283,29 @@ export const advanceSession = (
   current: MessageSession,
   mutation: SessionMutation,
 ): SessionAdvance => {
-  if (mutation.type === "close") {
-    if (current.status === "closed") return { _tag: "ok", session: current };
-    return {
-      _tag: "ok",
-      session: {
-        ...current,
-        status: "closed",
-        version: current.version + 1,
-        updatedAt: mutation.now,
-      },
-    };
-  }
+  const blockedAdvance = (now: number): SessionAdvance | undefined => {
+    const blocked = checkSessionMutable(current, now);
+    if (blocked === undefined) return undefined;
+    return blocked instanceof SessionClosed
+      ? SessionAdvance.closed()
+      : SessionAdvance.expired({ expiresAt: blocked.expiresAt });
+  };
 
-  const blocked = checkSessionMutable(current, mutation.now);
-  if (blocked !== undefined) {
-    return blocked._tag === "SessionClosed"
-      ? { _tag: "closed" }
-      : { _tag: "expired", expiresAt: blocked.expiresAt };
-  }
-
-  switch (mutation.type) {
-    case "update":
-      return {
-        _tag: "ok",
+  return SessionMutation.$match(mutation, {
+    close: (mutation) => {
+      if (current.status === "closed") return SessionAdvance.ok({ session: current });
+      return SessionAdvance.ok({
+        session: {
+          ...current,
+          status: "closed",
+          version: current.version + 1,
+          updatedAt: mutation.now,
+        },
+      });
+    },
+    update: (mutation) =>
+      blockedAdvance(mutation.now) ??
+      SessionAdvance.ok({
         session: {
           ...mutation.update(current),
           id: current.id,
@@ -288,31 +314,35 @@ export const advanceSession = (
           version: current.version + 1,
           updatedAt: mutation.now,
         },
-      };
-    case "setState":
-      return {
-        _tag: "ok",
+      }),
+    setState: (mutation) =>
+      blockedAdvance(mutation.now) ??
+      SessionAdvance.ok({
         session: {
           ...current,
           status: "active",
           state: mutation.state,
           updatedAt: mutation.now,
         },
-      };
-    case "attachMessage":
-      return {
-        _tag: "ok",
+      }),
+    attachMessage: (mutation) =>
+      blockedAdvance(mutation.now) ??
+      SessionAdvance.ok({
         session: { ...current, message: mutation.message, updatedAt: mutation.now },
-      };
-  }
+      }),
+  });
 };
+
+type SessionAdvanceFailure =
+  | ReturnType<typeof SessionAdvance.closed>
+  | ReturnType<typeof SessionAdvance.expired>;
 
 /** Converts an `advanceSession` failure into the store's tagged error. */
 export const advanceError = (
   id: string,
-  advance: Exclude<SessionAdvance, { _tag: "ok" }>,
+  advance: SessionAdvanceFailure,
 ): SessionClosed | SessionExpired =>
-  advance._tag === "closed"
+  SessionAdvance.$is("closed")(advance)
     ? new SessionClosed({ id })
     : new SessionExpired({ id, expiresAt: advance.expiresAt });
 
@@ -320,12 +350,15 @@ export const advanceError = (
 /* Memory                                                                     */
 /* -------------------------------------------------------------------------- */
 
-type MutationOutcome =
-  | { readonly _tag: "ok"; readonly value: MessageSession }
-  | { readonly _tag: "missing" }
-  | { readonly _tag: "conflict"; readonly actual: number }
-  | { readonly _tag: "closed" }
-  | { readonly _tag: "expired"; readonly expiresAt: number };
+type MutationOutcome = Data.TaggedEnum<{
+  ok: { readonly value: MessageSession };
+  missing: {};
+  conflict: { readonly actual: number };
+  closed: {};
+  expired: { readonly expiresAt: number };
+}>;
+
+const MutationOutcome = Data.taggedEnum<MutationOutcome>();
 
 interface MemoryState {
   readonly sessions: HashMap.HashMap<string, MessageSession>;
@@ -333,11 +366,14 @@ interface MemoryState {
   readonly leases: HashMap.HashMap<string, Lease>;
 }
 
-type LeaseOutcome =
-  | { readonly _tag: "lease"; readonly ok: boolean }
-  | { readonly _tag: "missing" }
-  | { readonly _tag: "closed" }
-  | { readonly _tag: "expired"; readonly expiresAt: number };
+type LeaseOutcome = Data.TaggedEnum<{
+  lease: { readonly ok: boolean };
+  missing: {};
+  closed: {};
+  expired: { readonly expiresAt: number };
+}>;
+
+const LeaseOutcome = Data.taggedEnum<LeaseOutcome>();
 
 const emptyMemory = (): MemoryState => ({
   sessions: HashMap.empty(),
@@ -365,20 +401,14 @@ const outcomeError = (
   id: string,
   expected: number,
   outcome: MutationOutcome,
-): undefined | MutationError => {
-  switch (outcome._tag) {
-    case "ok":
-      return undefined;
-    case "missing":
-      return new SessionNotFound({ id });
-    case "conflict":
-      return new SessionConflict({ id, expected, actual: outcome.actual });
-    case "closed":
-      return new SessionClosed({ id });
-    case "expired":
-      return new SessionExpired({ id, expiresAt: outcome.expiresAt });
-  }
-};
+): undefined | MutationError =>
+  MutationOutcome.$match(outcome, {
+    ok: () => undefined,
+    missing: () => new SessionNotFound({ id }),
+    conflict: (outcome) => new SessionConflict({ id, expected, actual: outcome.actual }),
+    closed: () => new SessionClosed({ id }),
+    expired: (outcome) => new SessionExpired({ id, expiresAt: outcome.expiresAt }),
+  });
 
 const memoryStore = (clock: () => number = Date.now): Effect.Effect<MessageSessionStoreShape> =>
   Effect.gen(function* () {
@@ -394,36 +424,37 @@ const memoryStore = (clock: () => number = Date.now): Effect.Effect<MessageSessi
         const now = clock();
         const outcome = yield* Ref.modify(ref, (state): readonly [MutationOutcome, MemoryState] => {
           const current = hget(state.sessions, id);
-          if (current === undefined) return [{ _tag: "missing" }, state];
+          if (current === undefined) return [MutationOutcome.missing(), state];
           const blocked = checkSessionMutable(current, now);
           if (blocked !== undefined) {
             return [
-              blocked._tag === "SessionClosed"
-                ? { _tag: "closed" }
-                : { _tag: "expired", expiresAt: blocked.expiresAt },
+              blocked instanceof SessionClosed
+                ? MutationOutcome.closed()
+                : MutationOutcome.expired({ expiresAt: blocked.expiresAt }),
               state,
             ];
           }
           if (current.version !== expectedVersion) {
-            return [{ _tag: "conflict", actual: current.version }, state];
+            return [MutationOutcome.conflict({ actual: current.version }), state];
           }
           const advanced = advanceSession(
             current,
             event === "interactionStored"
-              ? { type: "update", now, update }
-              : {
-                  type: "setState",
+              ? SessionMutation.update({ now, update })
+              : SessionMutation.setState({
                   now,
                   state: update(current).state as Renderer.State,
-                },
+                }),
           );
-          if (advanced._tag === "closed") return [{ _tag: "closed" }, state];
-          if (advanced._tag === "expired") {
-            return [{ _tag: "expired", expiresAt: advanced.expiresAt }, state];
+          if (SessionAdvance.$is("closed")(advanced)) {
+            return [MutationOutcome.closed(), state];
+          }
+          if (SessionAdvance.$is("expired")(advanced)) {
+            return [MutationOutcome.expired({ expiresAt: advanced.expiresAt }), state];
           }
           const next = advanced.session;
           return [
-            { _tag: "ok", value: next },
+            MutationOutcome.ok({ value: next }),
             {
               ...state,
               sessions: HashMap.set(state.sessions, id, next),
@@ -431,7 +462,7 @@ const memoryStore = (clock: () => number = Date.now): Effect.Effect<MessageSessi
             },
           ];
         });
-        if (outcome._tag === "ok") return outcome.value;
+        if (MutationOutcome.$is("ok")(outcome)) return outcome.value;
         return yield* outcomeError(id, expectedVersion, outcome)!;
       });
 
@@ -446,30 +477,24 @@ const memoryStore = (clock: () => number = Date.now): Effect.Effect<MessageSessi
         const now = clock();
         const outcome = yield* Ref.modify(ref, (state): readonly [LeaseOutcome, MemoryState] => {
           const session = hget(state.sessions, id);
-          if (session === undefined) return [{ _tag: "missing" } as const, state];
-          if (session.status === "closed") return [{ _tag: "closed" } as const, state];
+          if (session === undefined) return [LeaseOutcome.missing(), state];
+          if (session.status === "closed") return [LeaseOutcome.closed(), state];
           if (isExpired(session, now)) {
-            return [{ _tag: "expired", expiresAt: session.expiresAt ?? now } as const, state];
+            return [LeaseOutcome.expired({ expiresAt: session.expiresAt ?? now }), state];
           }
           const current = leaseStateOf(hget(state.leases, id));
           const result = leaseTransition(current, event);
           return [
-            { _tag: "lease", ok: result.ok } as const,
-            result.changed && result.state._tag === "held"
+            LeaseOutcome.lease({ ok: result.ok }),
+            result.changed && LeaseState.$is("held")(result.state)
               ? { ...state, leases: HashMap.set(state.leases, id, result.state) }
               : state,
           ];
         });
-        switch (outcome._tag) {
-          case "lease":
-            return outcome.ok;
-          case "missing":
-            return yield* new SessionNotFound({ id });
-          case "closed":
-            return yield* new SessionClosed({ id });
-          case "expired":
-            return yield* new SessionExpired({ id, expiresAt: outcome.expiresAt });
-        }
+        if (LeaseOutcome.$is("lease")(outcome)) return outcome.ok;
+        if (LeaseOutcome.$is("missing")(outcome)) return yield* new SessionNotFound({ id });
+        if (LeaseOutcome.$is("closed")(outcome)) return yield* new SessionClosed({ id });
+        return yield* new SessionExpired({ id, expiresAt: outcome.expiresAt });
       });
 
     return {
@@ -502,15 +527,20 @@ const memoryStore = (clock: () => number = Date.now): Effect.Effect<MessageSessi
             ref,
             (state): readonly [MutationOutcome, MemoryState] => {
               const current = hget(state.sessions, id);
-              if (current === undefined) return [{ _tag: "missing" }, state];
-              const advanced = advanceSession(current, { type: "attachMessage", now, message });
-              if (advanced._tag === "closed") return [{ _tag: "closed" }, state];
-              if (advanced._tag === "expired") {
-                return [{ _tag: "expired", expiresAt: advanced.expiresAt }, state];
+              if (current === undefined) return [MutationOutcome.missing(), state];
+              const advanced = advanceSession(
+                current,
+                SessionMutation.attachMessage({ now, message }),
+              );
+              if (SessionAdvance.$is("closed")(advanced)) {
+                return [MutationOutcome.closed(), state];
+              }
+              if (SessionAdvance.$is("expired")(advanced)) {
+                return [MutationOutcome.expired({ expiresAt: advanced.expiresAt }), state];
               }
               const next = advanced.session;
               return [
-                { _tag: "ok", value: next },
+                MutationOutcome.ok({ value: next }),
                 {
                   ...state,
                   sessions: HashMap.set(state.sessions, id, next),
@@ -519,7 +549,7 @@ const memoryStore = (clock: () => number = Date.now): Effect.Effect<MessageSessi
               ];
             },
           );
-          if (outcome._tag === "ok") return outcome.value;
+          if (MutationOutcome.$is("ok")(outcome)) return outcome.value;
           return yield* outcomeError(id, 0, outcome)!;
         }),
       findByMessage: (messageId) =>
@@ -530,12 +560,12 @@ const memoryStore = (clock: () => number = Date.now): Effect.Effect<MessageSessi
         Ref.modify(ref, (state): readonly [boolean, MemoryState] => {
           const current = hget(state.sessions, id);
           if (current === undefined) return [false, state];
-          const advanced = advanceSession(current, { type: "close", now: clock() });
+          const advanced = advanceSession(current, SessionMutation.close({ now: clock() }));
           // Keep the message index until sweep so late interactions can find
           // the record and observe a closed session.
           return [
             true,
-            advanced._tag === "ok"
+            SessionAdvance.$is("ok")(advanced)
               ? { ...state, sessions: HashMap.set(state.sessions, id, advanced.session) }
               : state,
           ];
@@ -569,19 +599,18 @@ const memoryStore = (clock: () => number = Date.now): Effect.Effect<MessageSessi
           return [...HashMap.values(state.sessions)].filter((session) => isActive(session, now));
         }),
       ),
-      acquire: (id, owner, ttlMs) => lease(id, { _tag: "acquire", owner, ttlMs, now: clock() }),
-      renew: (id, owner, ttlMs) => lease(id, { _tag: "renew", owner, ttlMs, now: clock() }),
+      acquire: (id, owner, ttlMs) => lease(id, LeaseEvent.acquire({ owner, ttlMs, now: clock() })),
+      renew: (id, owner, ttlMs) => lease(id, LeaseEvent.renew({ owner, ttlMs, now: clock() })),
       release: (id, owner) =>
         Ref.update(ref, (state) => {
           const current = leaseStateOf(hget(state.leases, id));
-          const result = leaseTransition(current, { _tag: "release", owner });
+          const result = leaseTransition(current, LeaseEvent.release({ owner }));
           if (!result.changed) return state;
           return {
             ...state,
-            leases:
-              result.state._tag === "free"
-                ? HashMap.remove(state.leases, id)
-                : HashMap.set(state.leases, id, result.state),
+            leases: LeaseState.$is("free")(result.state)
+              ? HashMap.remove(state.leases, id)
+              : HashMap.set(state.leases, id, result.state),
           };
         }).pipe(Effect.asVoid),
     };
@@ -643,7 +672,7 @@ const fileStore = (
       fs.readFileString(fileOf(id)).pipe(
         Effect.flatMap((text) => parse(text, `Could not read session ${id}`)),
         Effect.catchTag("PlatformError", (error) =>
-          error.reason._tag === "NotFound"
+          hasPlatformReason(error, "NotFound")
             ? Effect.undefined
             : Effect.fail(storeError(`Could not read session ${id}`, error)),
         ),
@@ -669,7 +698,7 @@ const fileStore = (
         .writeFileString(fileOf(session.id), bodyOf(session), { flag: "wx" })
         .pipe(
           Effect.mapError((cause) =>
-            cause.reason._tag === "AlreadyExists"
+            hasPlatformReason(cause, "AlreadyExists")
               ? new SessionAlreadyExists({ id: session.id })
               : storeError(`Could not create session ${session.id}`, cause),
           ),
@@ -690,7 +719,7 @@ const fileStore = (
       Effect.gen(function* () {
         const current = yield* readOrFail(id, `Could not read session ${id}`);
         const advanced = advanceSession(current, mutation);
-        if (advanced._tag !== "ok") return yield* advanceError(id, advanced);
+        if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
         if (current.version !== expectedVersion) {
           return yield* new SessionConflict({
             id,
@@ -713,7 +742,7 @@ const fileStore = (
           }),
         ),
         Effect.catchTag("PlatformError", (error) =>
-          error.reason._tag === "NotFound"
+          hasPlatformReason(error, "NotFound")
             ? Effect.undefined
             : Effect.fail(storeError(`Could not read lease ${id}`, error)),
         ),
@@ -723,7 +752,7 @@ const fileStore = (
       fs.writeFileString(leaseOf(id), JSON.stringify(lease), { flag: "wx" }).pipe(
         Effect.as(true),
         Effect.catchTag("PlatformError", (error) =>
-          error.reason._tag === "AlreadyExists"
+          hasPlatformReason(error, "AlreadyExists")
             ? Effect.succeed(false)
             : Effect.fail(storeError(`Could not write lease ${id}`, error)),
         ),
@@ -756,18 +785,17 @@ const fileStore = (
       create: (session) => writeNew(session),
       get: (id) => read(id).pipe(Effect.map(Option.fromNullishOr)),
       update: (id, expectedVersion, update) =>
-        mutate(id, expectedVersion, { type: "update", now: clock(), update }),
+        mutate(id, expectedVersion, SessionMutation.update({ now: clock(), update })),
       setState: (id, expectedVersion, state) =>
-        mutate(id, expectedVersion, { type: "setState", now: clock(), state }),
+        mutate(id, expectedVersion, SessionMutation.setState({ now: clock(), state })),
       attachMessage: (id, message) =>
         Effect.gen(function* () {
           const current = yield* readOrFail(id, `Could not read session ${id}`);
-          const advanced = advanceSession(current, {
-            type: "attachMessage",
-            now: clock(),
-            message,
-          });
-          if (advanced._tag !== "ok") return yield* advanceError(id, advanced);
+          const advanced = advanceSession(
+            current,
+            SessionMutation.attachMessage({ now: clock(), message }),
+          );
+          if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
           yield* write(advanced.session);
           return advanced.session;
         }),
@@ -781,8 +809,8 @@ const fileStore = (
       close: (id) =>
         Effect.gen(function* () {
           const current = yield* readOrFail(id, `Could not read session ${id}`);
-          const advanced = advanceSession(current, { type: "close", now: clock() });
-          if (advanced._tag !== "ok")
+          const advanced = advanceSession(current, SessionMutation.close({ now: clock() }));
+          if (!SessionAdvance.$is("ok")(advanced))
             return yield* Effect.die(new Error(`close(${id}) cannot fail`));
           if (advanced.session !== current) yield* write(advanced.session);
         }),
@@ -821,12 +849,10 @@ const fileStore = (
           const blocked = checkSessionMutable(found, now);
           if (blocked !== undefined) return yield* blocked;
           const current = yield* readLease(id);
-          const next = leaseTransition(leaseStateOf(current), {
-            _tag: "acquire",
-            owner,
-            ttlMs,
-            now,
-          });
+          const next = leaseTransition(
+            leaseStateOf(current),
+            LeaseEvent.acquire({ owner, ttlMs, now }),
+          );
           if (!next.ok) return false;
           if (current !== undefined) yield* removeLease(id);
           let written = yield* writeLease(id, next.state as Lease);
@@ -847,7 +873,10 @@ const fileStore = (
           const blocked = checkSessionMutable(found, now);
           if (blocked !== undefined) return yield* blocked;
           const current = yield* readLease(id);
-          const next = leaseTransition(leaseStateOf(current), { _tag: "renew", owner, ttlMs, now });
+          const next = leaseTransition(
+            leaseStateOf(current),
+            LeaseEvent.renew({ owner, ttlMs, now }),
+          );
           if (!next.ok) return false;
           yield* fs
             .writeFileString(leaseOf(id), JSON.stringify(next.state))
@@ -858,7 +887,7 @@ const fileStore = (
         Effect.gen(function* () {
           const current = yield* readLease(id);
           if (current === undefined) return;
-          const next = leaseTransition(leaseStateOf(current), { _tag: "release", owner });
+          const next = leaseTransition(leaseStateOf(current), LeaseEvent.release({ owner }));
           if (next.ok) yield* removeLease(id);
         }),
     };

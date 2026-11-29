@@ -1,13 +1,17 @@
 import path from "node:path";
 import dotenv from "dotenv";
+import { Data } from "effect";
 import { build } from "./build";
 import { dev } from "./dev";
 
-export type CliCommand =
-  | { readonly _tag: "Dev"; readonly entry: string }
-  | { readonly _tag: "Build"; readonly entry: string }
-  | { readonly _tag: "Help" }
-  | { readonly _tag: "Error"; readonly message: string };
+export type CliCommand = Data.TaggedEnum<{
+  Dev: { readonly entry: string };
+  Build: { readonly entry: string };
+  Help: {};
+  Error: { readonly message: string };
+}>;
+
+export const CliCommand = Data.taggedEnum<CliCommand>();
 
 const usage = [
   "Usage: arona <command> [options]",
@@ -27,19 +31,18 @@ export const parseArgs = (argv: ReadonlyArray<string>): CliCommand => {
     case "dev":
     case "build": {
       if (!entryPoint) {
-        return {
-          _tag: "Error",
+        return CliCommand.Error({
           message: `Please provide an entry point file path.\n\n${usage}`,
-        };
+        });
       }
       const entry = path.resolve(process.cwd(), entryPoint);
-      return command === "dev" ? { _tag: "Dev", entry } : { _tag: "Build", entry };
+      return command === "dev" ? CliCommand.Dev({ entry }) : CliCommand.Build({ entry });
     }
     case undefined:
     case "help":
-      return { _tag: "Help" };
+      return CliCommand.Help();
     default:
-      return { _tag: "Error", message: `Unknown command: ${command}\n\n${usage}` };
+      return CliCommand.Error({ message: `Unknown command: ${command}\n\n${usage}` });
   }
 };
 
@@ -63,19 +66,19 @@ export const run = async (
   const error = dependencies.error ?? console.error;
   const exit = dependencies.exit ?? ((code: number) => process.exit(code));
 
-  switch (command._tag) {
-    case "Help":
+  await CliCommand.$match(command, {
+    Help: async () => {
       log(usage);
-      return;
-    case "Error":
+    },
+    Error: async (command) => {
       error(command.message);
       exit(1);
-      return;
-    case "Build":
+    },
+    Build: async (command) => {
       await (dependencies.build ?? build)(command.entry);
-      return;
-    case "Dev":
+    },
+    Dev: async (command) => {
       await (dependencies.dev ?? dev)(command.entry);
-      return;
-  }
+    },
+  });
 };

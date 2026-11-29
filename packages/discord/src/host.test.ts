@@ -1,11 +1,15 @@
 import { Renderer } from "@effect/ui";
-import { Effect, Layer } from "effect";
+import { Data, Effect, Layer } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { DiscordHost, layer as hostLayer } from "./host";
 import { nodeWire } from "./serialize";
 import { DiscordMessageTarget, MessageTarget } from "./target";
 import { FakeChannel } from "./testing";
 import { Host } from "./vocabulary";
+
+type InteractionMessage = Data.TaggedEnum<{ Clicked: {} }>;
+
+const InteractionMessage = Data.taggedEnum<InteractionMessage>();
 
 const fakeInteraction = (customId: string) => {
   const interaction = {
@@ -68,7 +72,7 @@ describe("DiscordHost", () => {
   it("routes an interaction to the rendered handler and acknowledges it", async () => {
     const host = new DiscordHost({ wire: nodeWire, prefix: "test" });
     const button = host.createElement("button");
-    const message = { _tag: "Clicked" };
+    const message = InteractionMessage.Clicked();
     const dispatch = vi.fn(() => true);
     host.setEvents(button, { click: message as never }, dispatch as never, {});
     host.insertBefore(host.container, button, undefined);

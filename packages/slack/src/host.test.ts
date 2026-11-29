@@ -1,10 +1,14 @@
 import { Renderer } from "@effect/ui";
-import { Effect, Layer } from "effect";
+import { Data, Effect, Layer } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { SlackHost, layer as hostLayer } from "./host";
 import { SlackMessageTarget, MessageTarget } from "./target";
 import { FakeSlackClient, fakeAction, messageRef } from "./testing";
 import { Host } from "./vocabulary";
+
+type InteractionMessage = Data.TaggedEnum<{ Clicked: {} }>;
+
+const InteractionMessage = Data.taggedEnum<InteractionMessage>();
 
 describe("SlackHost", () => {
   it("emits Block Kit blocks on every commit", () => {
@@ -34,7 +38,7 @@ describe("SlackHost", () => {
     const button = host.createElement("button");
     const text = host.createText("+");
     host.insertBefore(button, text, undefined);
-    const message = { _tag: "Clicked" };
+    const message = InteractionMessage.Clicked();
     const dispatch = vi.fn(() => true);
     host.setEvents(button, { click: message as never }, dispatch as never, {});
     host.insertBefore(host.container, button, undefined);
