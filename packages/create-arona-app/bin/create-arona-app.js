@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 
-import { program } from "commander";
-import inquirer from "inquirer";
-import chalk from "chalk";
-import ora from "ora";
+import { NodeRuntime, NodeServices } from "@effect/platform-node";
+import { Data, Effect } from "effect";
+import { Command, Prompt } from "effect/cli";
 import fs from "fs-extra";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -35,105 +34,103 @@ const PACKAGE_MANAGERS = {
   },
 };
 
-function detectPackageManager() {
+const ScaffoldError = Data.TaggedError("ScaffoldError");
+
+const detectPackageManager = () => {
   const userAgent = process.env.npm_config_user_agent || "";
   if (userAgent.includes("yarn")) return "yarn";
   if (userAgent.includes("pnpm")) return "pnpm";
   if (userAgent.includes("bun")) return "bun";
   return "npm";
-}
+};
 
-async function processReadme(content, projectName, packageManager) {
+const attempt = (operation, run) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => new ScaffoldError({ operation, cause }),
+  });
+
+const processReadme = (content, projectName, packageManager) => {
   const pm = PACKAGE_MANAGERS[packageManager];
   return content
     .replace(/{{projectName}}/g, projectName)
     .replace(/{{installCommand}}/g, pm.install)
     .replace(/{{devCommand}}/g, pm.dev);
-}
+};
 
-async function createApp() {
-  console.log(chalk.blue("✨ Welcome to create-arona-app! ✨\n"));
+const scaffold = Effect.gen(function* () {
+  yield* Effect.log("✨ Welcome to create-arona-app! ✨");
 
-  const { projectName } = await inquirer.prompt([
-    {
-      type: "input",
-      name: "projectName",
+  const projectName = yield* Prompt.run(
+    Prompt.String({
       message: "What is your project named?",
       default: "my-arona-app",
       validate: (input) => {
-        if (!input) return "Project name is required";
-        if (fs.existsSync(input)) return "Directory already exists";
-        return true;
+        if (!input) return Effect.fail("Project name is required");
+        if (fs.existsSync(input)) return Effect.fail("Directory already exists");
+        return Effect.succeed(input);
       },
-    },
-  ]);
+    }),
+  );
 
-  const { template } = await inquirer.prompt([
-    {
-      type: "list",
-      name: "template",
+  const template = yield* Prompt.run(
+    Prompt.Select({
       message: "Which template would you like to use?",
-      choices: Object.entries(TEMPLATES).map(([key, description]) => ({
-        name: `${key} - ${description}`,
-        value: key,
+      choices: Object.entries(TEMPLATES).map(([value, description]) => ({
+        title: value,
+        value,
+        description,
       })),
-    },
-  ]);
+    }),
+  );
 
-  const detectedPM = detectPackageManager();
-  const { packageManager } = await inquirer.prompt([
-    {
-      type: "list",
-      name: "packageManager",
+  const detectedPackageManager = detectPackageManager();
+  const packageManager = yield* Prompt.run(
+    Prompt.Select({
       message: "Which package manager would you like to use?",
-      default: detectedPM,
-      choices: Object.keys(PACKAGE_MANAGERS).map((pm) => ({
-        name: pm,
-        value: pm,
+      choices: Object.keys(PACKAGE_MANAGERS).map((value) => ({
+        title: value === detectedPackageManager ? `${value} (detected)` : value,
+        value,
       })),
-    },
-  ]);
+    }),
+  );
 
-  const spinner = ora("Creating your Arona app...").start();
+  yield* Effect.log("Creating your Arona app...");
 
-  try {
-    // Create project directory
-    await fs.mkdir(projectName);
+  const templatePath = path.join(__dirname, "..", "templates", template);
+  yield* attempt("create directory", () => fs.mkdir(projectName));
+  yield* attempt("copy template", () => fs.copy(templatePath, projectName));
 
-    // Copy template files from the local templates directory
-    const templatePath = path.join(__dirname, "..", "templates", template);
-    await fs.copy(templatePath, projectName);
+  const packageJsonPath = path.join(projectName, "package.json");
+  const packageJson = yield* attempt("read package.json", () => fs.readJson(packageJsonPath));
+  packageJson.name = projectName;
+  yield* attempt("write package.json", () =>
+    fs.writeJson(packageJsonPath, packageJson, { spaces: 2 }),
+  );
 
-    // Update package.json with project name
-    const packageJsonPath = path.join(projectName, "package.json");
-    const packageJson = await fs.readJson(packageJsonPath);
-    packageJson.name = projectName;
-    await fs.writeJson(packageJsonPath, packageJson, { spaces: 2 });
+  const readmePath = path.join(projectName, "README.md");
+  const readmeContent = yield* attempt("read README", () => fs.readFile(readmePath, "utf-8"));
+  yield* attempt("write README", () =>
+    fs.writeFile(readmePath, processReadme(readmeContent, projectName, packageManager)),
+  );
 
-    // Process README
-    const readmePath = path.join(projectName, "README.md");
-    const readmeContent = await fs.readFile(readmePath, "utf-8");
-    const processedReadme = await processReadme(readmeContent, projectName, packageManager);
-    await fs.writeFile(readmePath, processedReadme);
+  const pm = PACKAGE_MANAGERS[packageManager];
+  yield* Effect.log("Project created successfully!");
+  yield* Effect.log("Next steps:");
+  yield* Effect.log(`  cd ${projectName}`);
+  yield* Effect.log(`  ${pm.install}`);
+  yield* Effect.log(`  ${pm.dev}`);
+  yield* Effect.log("Happy coding! 🚀");
+}).pipe(
+  Effect.catchCause((cause) =>
+    Effect.logError("Failed to create project", cause).pipe(Effect.andThen(Effect.failCause(cause))),
+  ),
+);
 
-    spinner.succeed(chalk.green("Project created successfully!"));
+const command = Command.make("create-arona-app", {}, () => scaffold).pipe(
+  Command.withDescription("Create a new Arona app with a single command"),
+);
 
-    const pm = PACKAGE_MANAGERS[packageManager];
-    console.log("\nNext steps:");
-    console.log(chalk.cyan(`  cd ${projectName}`));
-    console.log(chalk.cyan(`  ${pm.install}`));
-    console.log(chalk.cyan(`  ${pm.dev}`));
-    console.log("\nHappy coding! 🚀");
-  } catch (error) {
-    spinner.fail(chalk.red("Failed to create project"));
-    console.error(error);
-    process.exit(1);
-  }
-}
-
-program
-  .name("create-arona-app")
-  .description("Create a new Arona app with a single command")
-  .action(createApp);
-
-program.parse();
+NodeRuntime.runMain(
+  Command.run(command, { version: "0.0.0-dev" }).pipe(Effect.provide(NodeServices.layer)),
+);
