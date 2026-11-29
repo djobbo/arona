@@ -49,7 +49,7 @@ Register the command JSON with Discord once:
 pnpm --filter @arona-ex/alchemy register
 ```
 
-This uses `registerWorkerCommands`, backed by Distilled's bulk command
+This uses `registerWorkerCommands`, backed by dfx's bulk command
 endpoint. Use `DISCORD_DEV_GUILD_ID` for guild-scoped registration.
 
 ## Slow work

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { DiscordNode } from "./node";
-import type { Attachment } from "discord.js";
-import { modalValues, type ModalSubmitFieldsLike, type ModalSubmitInteractionLike } from "./modal";
+import type { DiscordAttachment, DiscordInteraction } from "./model";
+import { modalValues } from "./modal";
 import { buildModal, serializeMessage } from "./serialize";
 
 const node = (tag: string, id = tag) => new DiscordNode(tag, id);
@@ -13,23 +13,22 @@ const child = (parent: DiscordNode, tag: string, props: Record<string, unknown> 
   return created;
 };
 
-const modalInteraction = (
-  fields: Partial<ModalSubmitFieldsLike> = {},
-): ModalSubmitInteractionLike => ({
-  fields: {
-    getTextInputValue: () => "",
-    getStringSelectValues: () => [],
-    getSelectedUsers: () => undefined,
-    getSelectedRoles: () => undefined,
-    getSelectedChannels: () => undefined,
-    getSelectedMentionables: () => undefined,
-    getCheckbox: () => false,
-    getCheckboxGroup: () => [],
-    getRadioGroup: () => null,
-    getUploadedFiles: () => undefined,
-    ...fields,
-  },
-});
+const modalInteraction = (fields: Partial<DiscordInteraction["fields"]> = {}): DiscordInteraction =>
+  ({
+    fields: {
+      getTextInputValue: () => "",
+      getStringSelectValues: () => [],
+      getSelectedUsers: () => undefined,
+      getSelectedRoles: () => undefined,
+      getSelectedChannels: () => undefined,
+      getSelectedMentionables: () => undefined,
+      getCheckbox: () => false,
+      getCheckboxGroup: () => [],
+      getRadioGroup: () => null,
+      getUploadedFiles: () => undefined,
+      ...fields,
+    },
+  }) as unknown as DiscordInteraction;
 
 const appendText = (parent: DiscordNode, content: string) => {
   const created = new DiscordNode("#text", `${parent.id}-text-${parent.children.length}`, true);
@@ -180,8 +179,7 @@ describe("buildModal", () => {
     const bioLabel = child(modal, "label", { label: "Bio" });
     child(bioLabel, "textInput", { name: "bio" }).customId = "input-2";
 
-    const builder = buildModal(modal);
-    const json = builder.toJSON();
+    const json = buildModal(modal);
     expect(json).toMatchObject({ custom_id: "modal-1", title: "Edit" });
     expect(json.components).toMatchObject([
       { type: 18, label: "Name", component: { type: 4, custom_id: "input-1" } },
@@ -204,7 +202,7 @@ describe("buildModal", () => {
     const input = child(label, "textInput", { name: "search", value: "", minLength: 1 });
     input.customId = "search-input";
 
-    const json = buildModal(modal).toJSON();
+    const json = buildModal(modal);
     const component = (json.components?.[0] as { component?: { value?: string } } | undefined)
       ?.component;
     expect(component?.value).toBeUndefined();
@@ -323,7 +321,7 @@ describe("new modal components", () => {
     });
     upload.customId = "attachments-input";
 
-    const json = buildModal(root).toJSON();
+    const json = buildModal(root);
     expect(json.components).toHaveLength(6);
     expect(json.components?.[0]).toMatchObject({
       type: 10,
@@ -431,7 +429,7 @@ describe("new modal components", () => {
           roles: new Map([["role-2", {}]]),
         }),
         getUploadedFiles: () =>
-          new Map([["file-1", { id: "file-1", name: "a.png" } as Attachment]]),
+          new Map([["file-1", { id: "file-1", name: "a.png" } as DiscordAttachment]]),
       }),
     );
 

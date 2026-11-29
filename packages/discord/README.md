@@ -29,13 +29,22 @@ export const Counter = Discord.component({
 });
 ```
 
+The package ships two transports over one shared core:
+
+- `DiscordGatewayClient` — the Node gateway transport, backed by dfx with
+  sharding, identify/resume, reconnect and raw dispatch events.
+- `DiscordWorkerClient` and `createInteractionsHandler` — the HTTP interaction
+  transport for serverless and Cloudflare Workers.
+
 The package exports:
 
 - the Discord element vocabulary and `Discord.component`
 - Components V2 view helpers (`Container`, `Text`, `Section`, `Button`, string/user/role/mentionable/channel selects, `Modal`, labels, checkboxes, radio groups, file uploads, ...)
 - `DiscordHost` and `MessageTarget` Layers
 - `renderMessage`, `mountMessage`, and scoped `mountMessageScoped`
-- explicit `root.close()` lifecycle
-- `createSlashCommand`, typed option builders, and command reload helpers
+- `DiscordRestService` and `GatewayService` semantic Effect layers
+- one Components V2 JSON wire shared by Node and Worker
+- explicit `root.close` Effect lifecycle
+- single-definition `SlashCommand.make` commands and reload helpers
 - modal fields: `Label`, `TextInput`, `Checkbox`, `CheckboxGroup` / `CheckboxOption`, `RadioGroup` / `RadioOption`, `FileUpload`
 - `@arona/discord/testing` with `FakeChannel`, payload finders, and interaction fakes

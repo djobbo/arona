@@ -1,8 +1,8 @@
 import path from "node:path";
 import dotenv from "dotenv";
-import { Data } from "effect";
+import { Data, Effect } from "effect";
 import { build } from "./build";
-import { dev } from "./dev";
+import { dev, type CliError } from "./dev";
 
 export type CliCommand = Data.TaggedEnum<{
   Dev: { readonly entry: string };
@@ -55,30 +55,28 @@ export interface CliDependencies {
 }
 
 /** Runs the CLI. Exported with injectable dependencies for tests. */
-export const run = async (
+export const run = (
   argv: ReadonlyArray<string> = process.argv,
   dependencies: CliDependencies = {},
-): Promise<void> => {
-  dotenv.config({ path: path.resolve(process.cwd(), ".env") });
+): Effect.Effect<void, CliError> =>
+  Effect.gen(function* () {
+    yield* Effect.sync(() => {
+      dotenv.config({ path: path.resolve(process.cwd(), ".env") });
+    });
 
-  const command = parseArgs(argv);
-  const log = dependencies.log ?? console.log;
-  const error = dependencies.error ?? console.error;
-  const exit = dependencies.exit ?? ((code: number) => process.exit(code));
+    const command = parseArgs(argv);
+    const log = dependencies.log ?? console.log;
+    const error = dependencies.error ?? console.error;
+    const exit = dependencies.exit ?? ((code: number) => process.exit(code));
 
-  await CliCommand.$match(command, {
-    Help: async () => {
-      log(usage);
-    },
-    Error: async (command) => {
-      error(command.message);
-      exit(1);
-    },
-    Build: async (command) => {
-      await (dependencies.build ?? build)(command.entry);
-    },
-    Dev: async (command) => {
-      await (dependencies.dev ?? dev)(command.entry);
-    },
+    return yield* CliCommand.$match(command, {
+      Help: () => Effect.sync(() => log(usage)),
+      Error: (command) =>
+        Effect.sync(() => {
+          error(command.message);
+          exit(1);
+        }),
+      Build: (command) => (dependencies.build ?? build)(command.entry),
+      Dev: (command) => (dependencies.dev ?? dev)(command.entry).pipe(Effect.asVoid),
+    });
   });
-};

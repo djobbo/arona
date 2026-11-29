@@ -1,13 +1,11 @@
 import {
   Cause,
   Config,
-  Data,
+  Match,
+  Duration,
   Effect,
   Exit,
-  Fiber,
   Layer,
-  ManagedRuntime,
-  Match,
   Metric,
   Option,
   Tracer,
@@ -34,6 +32,7 @@ export const TelemetrySpans = {
   messageInteraction: "arona.message.interaction",
   interaction: "arona.interaction",
   command: "arona.command",
+  commandAutocomplete: "arona.command.autocomplete",
   commandsReload: "arona.commands.reload",
   clientLogin: "arona.client.login",
   clientStart: "arona.client.start",
@@ -56,6 +55,22 @@ export const TelemetryMetrics = {
   commandsReloaded: "arona.commands.reloaded",
   commandErrors: "arona.commands.errors",
 } as const;
+
+const asTelemetryLayer = (layer: unknown): TelemetryLayer => {
+  if (typeof layer !== "object" || layer === null) {
+    throw new Error("Invalid telemetry layer");
+  }
+  return layer as TelemetryLayer;
+};
+
+type ExportLayer = Layer.Layer<any, never, any>;
+
+const asExportLayer = (layer: unknown): ExportLayer => {
+  if (typeof layer !== "object" || layer === null) {
+    throw new Error("Invalid exporter layer");
+  }
+  return layer as ExportLayer;
+};
 
 export interface TelemetrySpanOptions {
   readonly attributes?: Readonly<Record<string, unknown>> | undefined;
@@ -103,59 +118,8 @@ export interface TelemetryConfig {
   readonly shutdownTimeout?: number | undefined;
 }
 
-export type TelemetryLayer = Layer.Layer<any, never, never>;
-
-const asTelemetryLayer = (layer: unknown): TelemetryLayer => {
-  if (typeof layer !== "object" || layer === null) {
-    throw new Error("Invalid telemetry layer");
-  }
-  return layer as TelemetryLayer;
-};
-
-const asFlusherLayer = (layer: unknown): Layer.Layer<OtlpExporter.Flusher, never, never> => {
-  if (typeof layer !== "object" || layer === null) {
-    throw new Error("Invalid telemetry flusher layer");
-  }
-  return layer as Layer.Layer<OtlpExporter.Flusher, never, never>;
-};
-
-const asSpanHandler = (handler: unknown): TelemetryHandle["span"] => {
-  if (typeof handler !== "function") {
-    throw new Error("Invalid telemetry span handler");
-  }
-  return handler as TelemetryHandle["span"];
-};
-
-/** Wraps an arbitrary rejection so the Effect failure channel stays tagged. */
-class TelemetryPromiseError extends Data.TaggedError("TelemetryPromiseError")<{
-  readonly cause: unknown;
-  readonly message: string;
-}> {}
-
-export interface TelemetryHandle {
-  readonly enabled: boolean;
-  readonly config: TelemetryConfig;
-  readonly layer: TelemetryLayer;
-  /** Runs a self-contained Effect on the telemetry runtime. */
-  run<A, E>(effect: Effect.Effect<A, E, never>): Promise<A>;
-  /** Forks a long-lived Effect on the telemetry runtime, such as a message renderer. */
-  runFork<A, E>(effect: Effect.Effect<A, E, never>): Fiber.Fiber<A, E>;
-  /** Adds a span to an Effect. Use this inside command and query Layers. */
-  withSpan<A, E, R>(
-    effect: Effect.Effect<A, E, R>,
-    name: string,
-    options?: TelemetrySpanOptions,
-  ): Effect.Effect<A, E, R>;
-  /** Traces a Promise-based integration call and records operation metrics. */
-  span<A>(name: string, fn: () => Promise<A>): Promise<A>;
-  span<A>(name: string, options: TelemetrySpanOptions, fn: () => Promise<A>): Promise<A>;
-  counter(name: string, value?: number, attributes?: Readonly<Record<string, unknown>>): void;
-  histogram(name: string, value: number, attributes?: Readonly<Record<string, unknown>>): void;
-  /** Exports any buffered telemetry. */
-  flush(): Promise<void>;
-  /** Flushes and releases the telemetry runtime. */
-  shutdown(): Promise<void>;
-}
+/** The Layer produced by {@link layer}. */
+export type TelemetryLayer = Layer.Layer<never, never, never>;
 
 const metricDescriptions: Readonly<Record<string, string>> = {
   [TelemetryMetrics.operations]: "Completed traced operations",
@@ -206,12 +170,13 @@ const histogramMetric = (name: string, attributes: Readonly<Record<string, unkno
     boundaries: durationBoundaries,
   });
 
-const recordOperation = (
+/** Records one operation's duration and outcome. */
+export const recordOperation = (
   exit: Exit.Exit<unknown, unknown>,
   name: string,
   attributes: Readonly<Record<string, unknown>>,
   durationMs: number,
-) =>
+): Effect.Effect<void> =>
   Effect.gen(function* () {
     const metricAttributes = { "arona.operation": name, ...attributes };
     yield* Metric.update(
@@ -234,7 +199,53 @@ const recordOperation = (
     );
   });
 
-const describeError = (error: unknown): string =>
+/**
+ * Traces an Effect, records its duration and outcome, and preserves its error
+ * channel. This is the Effect-native replacement for the old telemetry handle.
+ */
+export const withSpan = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  name: string,
+  options: TelemetrySpanOptions = {},
+): Effect.Effect<A, E, R> =>
+  Effect.suspend(() => {
+    const attributes = cleanAttributes(options.attributes);
+    return Effect.timed(
+      Effect.exit(
+        effect.pipe(
+          Effect.withSpan(name, {
+            attributes,
+            kind: options.kind ?? "internal",
+          }),
+        ),
+      ),
+    ).pipe(
+      Effect.flatMap(([duration, exit]) =>
+        recordOperation(exit, name, attributes, Duration.toMillis(duration)).pipe(
+          Effect.andThen(
+            Exit.isFailure(exit) ? Effect.failCause(exit.cause) : Effect.succeed(exit.value),
+          ),
+        ),
+      ),
+    );
+  });
+
+/** Records a counter metric. */
+export const count = (
+  name: string,
+  value = 1,
+  attributes?: Readonly<Record<string, unknown>>,
+): Effect.Effect<void> => Metric.update(counterMetric(name, attributes), value);
+
+/** Records a histogram value. */
+export const histogram = (
+  name: string,
+  value: number,
+  attributes?: Readonly<Record<string, unknown>>,
+): Effect.Effect<void> => Metric.update(histogramMetric(name, attributes), value);
+
+/** A descriptive name for an unknown error, used as a metric attribute. */
+export const describeError = (error: unknown): string =>
   error instanceof Error ? error.name : typeof error;
 
 const readBoolean = (value: string | undefined): boolean | undefined => {
@@ -324,14 +335,18 @@ const processEnvConfig = Config.all({
   OTEL_METRIC_EXPORT_INTERVAL: optionalEnv("OTEL_METRIC_EXPORT_INTERVAL"),
 });
 
-const processEnv = (): Readonly<Record<string, string | undefined>> => {
-  const values = Effect.runSync(processEnvConfig);
-  const out: Record<string, string | undefined> = {};
-  for (const [key, value] of Object.entries(values)) {
-    if (Option.isSome(value)) out[key] = value.value;
-  }
-  return out;
-};
+/** Reads the OTLP environment as a plain record, inside Effect. */
+export const envFromProcess: Effect.Effect<Readonly<Record<string, string | undefined>>> =
+  processEnvConfig.pipe(
+    Effect.map((values) => {
+      const out: Record<string, string | undefined> = {};
+      for (const [key, value] of Object.entries(values)) {
+        if (Option.isSome(value)) out[key] = value.value;
+      }
+      return out;
+    }),
+    Effect.orDie,
+  );
 
 /**
  * Reads OTLP configuration from environment variables.
@@ -344,7 +359,7 @@ const processEnv = (): Readonly<Record<string, string | undefined>> => {
  * print finished spans to the console instead of exporting them over OTLP.
  */
 export const configFromEnv = (
-  env: Readonly<Record<string, string | undefined>> = processEnv(),
+  env: Readonly<Record<string, string | undefined>>,
 ): TelemetryConfig => {
   const endpoint = trimEndpoint(env.OTEL_EXPORTER_OTLP_ENDPOINT);
   const tracesEndpoint = trimEndpoint(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT);
@@ -392,7 +407,7 @@ const spanDepth = (span: Tracer.NativeSpan): number => {
   while (parent) {
     depth++;
     parent = Match.value(parent).pipe(
-      Match.tag("Span", (parent) => Option.getOrUndefined(parent.parent)),
+      Match.tag("Span", (span) => Option.getOrUndefined(span.parent)),
       Match.orElse(() => undefined),
     );
   }
@@ -473,13 +488,12 @@ const endpointFor = (
 /**
  * Builds an OTLP observability Layer using Effect's built-in exporters.
  *
- * Provide the result to your own Effect runtime, or let
- * {@link createTelemetry} manage one for the Promise-based Discord and Slack
- * clients.
+ * Provide the result at the root of your application runtime. Arona itself
+ * only uses native `Effect.withSpan` and `Metric` operations.
  */
-export const layer = (config: TelemetryConfig = configFromEnv()): TelemetryLayer => {
+export const layer = (config: TelemetryConfig): TelemetryLayer => {
   const enabled = config.enabled ?? config.console === true;
-  if (!enabled) return asTelemetryLayer(Layer.empty);
+  if (!enabled) return Layer.empty;
 
   const resource = {
     ...(config.serviceName === undefined ? {} : { serviceName: config.serviceName }),
@@ -493,11 +507,11 @@ export const layer = (config: TelemetryConfig = configFromEnv()): TelemetryLayer
     ...(config.shutdownTimeout === undefined ? {} : { shutdownTimeout: config.shutdownTimeout }),
   };
 
-  const exporters: Array<Layer.Layer<any, never, any>> = [];
+  const exporters: Array<ExportLayer> = [];
 
   if (config.traces !== false) {
     if (config.console === true) {
-      exporters.push(consoleTracerLayer);
+      exporters.push(asExportLayer(consoleTracerLayer));
     } else {
       const url = endpointFor(config, "traces");
       if (url) {
@@ -552,7 +566,7 @@ export const layer = (config: TelemetryConfig = configFromEnv()): TelemetryLayer
 
   const combined = exporters.reduce(
     (all, exporter) => Layer.merge(all, exporter),
-    asTelemetryLayer(Layer.empty),
+    asExportLayer(Layer.empty),
   );
 
   return asTelemetryLayer(
@@ -563,176 +577,16 @@ export const layer = (config: TelemetryConfig = configFromEnv()): TelemetryLayer
   );
 };
 
-const disabledTelemetry: TelemetryHandle = {
-  enabled: false,
-  config: { enabled: false },
-  layer: asTelemetryLayer(Layer.empty),
-  run: (effect) => Effect.runPromise(effect),
-  runFork: (effect) => Effect.runFork(effect),
-  withSpan: (effect) => effect,
-  span: asSpanHandler((name: string, optionsOrFn: unknown, maybeFn?: () => Promise<unknown>) => {
-    const fn = typeof optionsOrFn === "function" ? optionsOrFn : maybeFn;
-    if (!fn) return Promise.reject(new Error(`Missing telemetry span function for ${name}`));
-    return fn();
-  }),
-  counter: () => {},
-  histogram: () => {},
-  flush: async () => {},
-  shutdown: async () => {},
-};
+/** Flushes buffered telemetry. Requires the exporter layer. */
+export const flush: Effect.Effect<void, never, OtlpExporter.Flusher> = Effect.flatMap(
+  OtlpExporter.Flusher,
+  (flusher) => flusher.flush,
+);
 
-export { disabledTelemetry as disabled };
-
-interface RuntimeTelemetryOptions {
-  readonly runtime: ManagedRuntime.ManagedRuntime<OtlpExporter.Flusher, never>;
-  readonly config: TelemetryConfig;
-}
-
-const makeRuntimeTelemetry = ({ runtime, config }: RuntimeTelemetryOptions): TelemetryHandle => {
-  let disposed = false;
-
-  const run: TelemetryHandle["run"] = (effect) =>
-    disposed ? Effect.runPromise(effect) : runtime.runPromise(effect);
-  const runFork: TelemetryHandle["runFork"] = (effect) =>
-    disposed ? Effect.runFork(effect) : runtime.runFork(effect);
-
-  const withSpan: TelemetryHandle["withSpan"] = (effect, name, options = {}) =>
-    Effect.suspend(() => {
-      const start = Date.now();
-      const attributes = cleanAttributes(options.attributes);
-      return effect.pipe(
-        Effect.withSpan(name, {
-          attributes,
-          kind: options.kind ?? "internal",
-        }),
-        Effect.onExit((exit) => recordOperation(exit, name, attributes, Date.now() - start)),
-      );
-    });
-
-  const span: TelemetryHandle["span"] = (
-    name: string,
-    optionsOrFn: TelemetrySpanOptions | (() => Promise<unknown>),
-    maybeFn?: () => Promise<unknown>,
-  ) => {
-    const fn = typeof optionsOrFn === "function" ? optionsOrFn : maybeFn;
-    if (!fn) return Promise.reject(new Error(`Missing telemetry span function for ${name}`));
-    const options = typeof optionsOrFn === "function" ? {} : optionsOrFn;
-    const attributes = cleanAttributes(options.attributes);
-
-    return run(
-      Effect.suspend(() => {
-        const start = Date.now();
-        return Effect.exit(
-          Effect.tryPromise({
-            try: fn,
-            catch: (cause) =>
-              new TelemetryPromiseError({
-                cause,
-                message: cause instanceof Error ? cause.message : String(cause),
-              }),
-          }),
-        ).pipe(
-          Effect.flatMap((exit) =>
-            recordOperation(exit, name, attributes, Date.now() - start).pipe(
-              Effect.andThen(
-                Exit.isFailure(exit) ? Effect.failCause(exit.cause) : Effect.succeed(exit.value),
-              ),
-            ),
-          ),
-          Effect.withSpan(name, {
-            attributes,
-            kind: options.kind ?? "internal",
-          }),
-        );
-      }),
-    );
-  };
-
-  const counter: TelemetryHandle["counter"] = (name, value = 1, attributes) => {
-    if (disposed) return;
-    void runFork(Metric.update(counterMetric(name, attributes), value));
-  };
-
-  const histogram: TelemetryHandle["histogram"] = (name, value, attributes) => {
-    if (disposed) return;
-    void runFork(Metric.update(histogramMetric(name, attributes), value));
-  };
-
-  const flush = async (): Promise<void> => {
-    if (disposed) return;
-    await runtime.runPromise(Effect.flatMap(OtlpExporter.Flusher, (flusher) => flusher.flush));
-  };
-
-  const shutdown = async (): Promise<void> => {
-    if (disposed) return;
-    disposed = true;
-    await runtime.dispose();
-  };
-
-  return {
-    enabled: true,
-    config,
-    layer: layer(config),
-    run,
-    runFork,
-    withSpan,
-    span,
-    counter,
-    histogram,
-    flush,
-    shutdown,
-  };
-};
-
-/** Creates a telemetry runtime from an explicit configuration. */
-export const createTelemetry = (config: TelemetryConfig = configFromEnv()): TelemetryHandle => {
-  if (!(config.enabled ?? config.console === true)) return disabledTelemetry;
-  const telemetryLayer = layer(config);
-  return makeRuntimeTelemetry({
-    runtime: ManagedRuntime.make(asFlusherLayer(telemetryLayer)),
-    config,
-  });
-};
-
-let activeTelemetry: TelemetryHandle | undefined;
-
-/** Makes a telemetry runtime the process-wide default used by Arona. */
-export const install = (telemetry: TelemetryHandle): TelemetryHandle => {
-  activeTelemetry = telemetry;
-  return telemetry;
-};
-
-/** Removes the process-wide runtime. Primarily useful in tests. */
-export const uninstall = (telemetry?: TelemetryHandle): void => {
-  if (telemetry === undefined || activeTelemetry === telemetry) {
-    activeTelemetry = undefined;
-  }
-};
-
-/** The active telemetry runtime, or a no-op implementation. */
-export const current = (): TelemetryHandle => activeTelemetry ?? disabledTelemetry;
-
-/** Installs an environment-configured runtime once. Existing installs win. */
-export const installFromEnv = (config: TelemetryConfig = configFromEnv()): TelemetryHandle => {
-  if (activeTelemetry) return activeTelemetry;
-  const telemetry = createTelemetry(config);
-  return telemetry.enabled ? install(telemetry) : telemetry;
-};
-
-/**
- * Flushes all buffered telemetry from the active runtime.
- *
- * Call this before a process exits or a serverless instance is suspended.
- */
-export const flush = (): Promise<void> => current().flush();
-
-/** Flushes and disposes the active runtime. */
-export const shutdown = async (): Promise<void> => {
-  const telemetry = activeTelemetry;
-  if (!telemetry) return;
-  if (activeTelemetry === telemetry) activeTelemetry = undefined;
-  await telemetry.shutdown();
-};
+/** The environment-configured telemetry Layer. */
+export const layerFromEnv: TelemetryLayer = asTelemetryLayer(
+  Layer.unwrap(envFromProcess.pipe(Effect.map((env) => layer(configFromEnv(env))))),
+);
 
 /** The public telemetry namespace, also available through named exports. */
 export const Telemetry = {
@@ -740,14 +594,12 @@ export const Telemetry = {
   Metrics: TelemetryMetrics,
   configFromEnv,
   layer,
-  create: createTelemetry,
-  install,
-  installFromEnv,
-  uninstall,
-  current,
+  layerFromEnv,
+  consoleTracerLayer,
+  withSpan,
+  recordOperation,
+  count,
+  histogram,
   flush,
-  shutdown,
-  disabled: disabledTelemetry,
+  describeError,
 } as const;
-
-export { describeError };

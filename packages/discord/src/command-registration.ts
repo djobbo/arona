@@ -1,55 +1,34 @@
-import { credentials, Services } from "@distilled.cloud/discord";
-import { Layer, ManagedRuntime, Redacted } from "effect";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import type { WorkerCommandJson } from "./worker";
+import { Effect } from "effect";
+import { type DiscordRestError, DiscordRest } from "./rest";
+import type { SlashCommandJson } from "./commands/slash-command";
 
 export interface RegisterWorkerCommandsOptions {
   readonly applicationId: string;
-  readonly token: string;
   /** Register in one guild instead of globally. */
   readonly guildId?: string | undefined;
-  readonly commands: ReadonlyArray<WorkerCommandJson>;
-  /** Defaults to Discord's v10 API. */
-  readonly apiBase?: string | undefined;
+  readonly commands: ReadonlyArray<SlashCommandJson>;
 }
 
 /**
  * Replaces the application's command list with plain JSON command descriptors.
  *
- * This uses Distilled's bulk-set operation, so it works from a Worker, a
- * script, or a deploy hook without discord.js.
+ * This uses dfx's bulk-set operations, so it works from a Worker, a script,
+ * or a deploy hook without a gateway client.
  */
-export const registerWorkerCommands = async (
+export const registerWorkerCommands = (
   options: RegisterWorkerCommandsOptions,
-): Promise<void> => {
-  const layer = Layer.mergeAll(
-    FetchHttpClient.layer,
-    credentials({
-      token: Redacted.make(options.token),
-      tokenType: "Bot",
-      ...(options.apiBase === undefined ? {} : { apiBaseUrl: options.apiBase }),
-    }),
-  );
-  const runtime = ManagedRuntime.make(layer);
-  try {
+): Effect.Effect<void, DiscordRestError, DiscordRest> =>
+  Effect.gen(function* () {
+    const rest = yield* DiscordRest;
     const body = [...options.commands];
     if (options.guildId === undefined) {
-      await runtime.runPromise(
-        Services.discord.bulkSetApplicationCommands({
-          application_id: options.applicationId,
-          body,
-        }),
-      );
+      yield* rest.bulkSetApplicationCommands(options.applicationId, body).pipe(Effect.asVoid);
     } else {
-      await runtime.runPromise(
-        Services.discord.bulkSetGuildApplicationCommands({
-          application_id: options.applicationId,
-          guild_id: options.guildId,
-          body,
-        }),
-      );
+      yield* rest
+        .bulkSetGuildApplicationCommands(options.applicationId, options.guildId, body)
+        .pipe(Effect.asVoid);
     }
-  } finally {
-    await runtime.dispose();
-  }
-};
+  });
+
+/** Alias retained for callers that used the effect-named export. */
+export const registerWorkerCommandsEffect = registerWorkerCommands;

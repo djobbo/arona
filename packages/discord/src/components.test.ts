@@ -1,5 +1,5 @@
 import { UiSchema } from "@effect/ui";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import {
   ActionRow,
@@ -58,7 +58,7 @@ describe("Discord components", () => {
                 Select(h, {
                   placeholder: "Pick one",
                   onChange: (interaction) =>
-                    Message.Picked({ value: interaction.values[0] ?? "none" }),
+                    Message.Picked({ value: interaction.values?.[0] ?? "none" }),
                   children: [
                     Option(h, { value: "a", label: "A" }),
                     Option(h, { value: "b", label: "B", selected: true }),
@@ -71,7 +71,7 @@ describe("Discord components", () => {
     });
 
     const channel = new FakeChannel();
-    const { root } = await mountMessage(channel.asRef(), App, {});
+    const { root } = await Effect.runPromise(mountMessage(channel.asRef(), App, {}));
     const select = findComponent(channel.sent[0], (component) => component.type === 3);
     expect(select).toMatchObject({
       placeholder: "Pick one",
@@ -91,16 +91,16 @@ describe("Discord components", () => {
       isButton: () => false,
       isChatInputCommand: () => false,
       isStringSelectMenu: () => true,
-      reply: async () => undefined,
+      reply: () => Effect.undefined,
       isAnySelectMenu: () => true,
       isModalSubmit: () => false,
       isRepliable: () => true,
-      deferUpdate: async () => {},
+      deferUpdate: Effect.void,
     };
-    await root.interactionListener(asDiscordInteraction(interaction));
+    await Effect.runPromise(root.interactionListener(asDiscordInteraction(interaction)));
     const text = findComponent(channel.edits[0], (component) => component.type === 10);
     expect(text?.content).toBe("Picked b");
-    await root.unmount();
+    await Effect.runPromise(root.close);
   });
 
   it("renders a modal with text inputs", async () => {
@@ -133,15 +133,15 @@ describe("Discord components", () => {
     });
 
     const channel = new FakeChannel();
-    const { root } = await mountMessage(channel.asRef(), App, {});
+    const { root } = await Effect.runPromise(mountMessage(channel.asRef(), App, {}));
     const modalNode = [...root.host.container.descendants()].find((node) => node.tag === "modal");
     expect(modalNode).toBeDefined();
     if (!modalNode) return;
 
-    const modal = buildModal(modalNode).toJSON();
+    const modal = buildModal(modalNode);
     expect(modal).toMatchObject({ title: "Edit" });
     expect(modal.components).toHaveLength(2);
-    await root.unmount();
+    await Effect.runPromise(root.close);
   });
 
   it("renders galleries, files and canvas images", async () => {
@@ -170,7 +170,7 @@ describe("Discord components", () => {
     });
 
     const channel = new FakeChannel();
-    await mountMessage(channel.asRef(), App, {});
+    await Effect.runPromise(mountMessage(channel.asRef(), App, {}));
     const payload = channel.sent[0] as { files: unknown[] };
     expect(payload.files).toHaveLength(2);
     expect(findComponent(channel.sent[0], (component) => component.type === 12)).toBeDefined();
@@ -201,7 +201,7 @@ describe("Discord components", () => {
     });
 
     const channel = new FakeChannel();
-    await mountMessage(channel.asRef(), App, {});
+    await Effect.runPromise(mountMessage(channel.asRef(), App, {}));
     expect(findComponent(channel.sent[0], (component) => component.type === 14)).toMatchObject({
       divider: false,
       spacing: 1,
@@ -249,7 +249,7 @@ describe("new component helpers", () => {
     });
 
     const channel = new FakeChannel();
-    await mountMessage(channel.asRef(), App, {});
+    await Effect.runPromise(mountMessage(channel.asRef(), App, {}));
     const payload = channel.sent[0] as {
       components: Array<{ components: Array<Record<string, unknown>> }>;
     };
@@ -280,7 +280,7 @@ describe("new component helpers", () => {
                 UserSelect(h, {
                   onChange: (interaction) =>
                     Message.Picked({
-                      id: interaction.users.firstKey() ?? "none",
+                      id: interaction.users?.firstKey() ?? "none",
                     }),
                 }),
               ],
@@ -290,33 +290,35 @@ describe("new component helpers", () => {
     });
 
     const channel = new FakeChannel();
-    const { root } = await mountMessage(channel.asRef(), App, {});
+    const { root } = await Effect.runPromise(mountMessage(channel.asRef(), App, {}));
     const select = findComponent(channel.sent[0], (component) => component.type === 5);
     expect(select).toBeDefined();
 
-    await root.interactionListener(
-      asDiscordInteraction({
+    await Effect.runPromise(
+      root.interactionListener(
+        asDiscordInteraction({
         customId: select?.custom_id,
         replied: false,
         deferred: false,
         isButton: () => false,
         isChatInputCommand: () => false,
         isStringSelectMenu: () => false,
-        reply: async () => undefined,
+        reply: () => Effect.undefined,
         isAnySelectMenu: () => true,
         isUserSelectMenu: () => true,
         isModalSubmit: () => false,
         isRepliable: () => true,
-        deferUpdate: async () => {},
+        deferUpdate: Effect.void,
         users: Object.assign(new Map([["user-1", {}]]), {
           firstKey: () => "user-1",
         }),
-      }),
+        }),
+      ),
     );
 
     const text = findComponent(channel.edits[0], (component) => component.type === 10);
     expect(text?.content).toBe("Picked user-1");
-    await root.unmount();
+    await Effect.runPromise(root.close);
   });
 
   it("renders the new modal fields through the helpers", async () => {
@@ -386,12 +388,12 @@ describe("new component helpers", () => {
     });
 
     const channel = new FakeChannel();
-    const { root } = await mountMessage(channel.asRef(), App, {});
+    const { root } = await Effect.runPromise(mountMessage(channel.asRef(), App, {}));
     const modalNode = [...root.host.container.descendants()].find((node) => node.tag === "modal");
     expect(modalNode).toBeDefined();
     if (!modalNode) return;
 
-    const modal = buildModal(modalNode).toJSON();
+    const modal = buildModal(modalNode);
     expect(modal.components?.map((component) => component.type)).toEqual([10, 18, 18, 18, 18, 18]);
     const labels = (modal.components ?? []).slice(1).flatMap((component) => {
       if (!isRecord(component) || !isRecord(component["component"])) return [];
@@ -399,6 +401,6 @@ describe("new component helpers", () => {
       return typeof type === "number" ? [{ component: { type } }] : [];
     });
     expect(labels.map((label) => label.component.type)).toEqual([4, 23, 22, 21, 19]);
-    await root.unmount();
+    await Effect.runPromise(root.close);
   });
 });

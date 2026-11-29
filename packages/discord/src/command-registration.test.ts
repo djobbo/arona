@@ -1,6 +1,8 @@
 import { createServer } from "node:http";
+import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { registerWorkerCommands } from "./command-registration";
+import { DiscordRest } from "./rest";
 
 interface Call {
   readonly method: string;
@@ -38,14 +40,14 @@ const withServer = async (
 };
 
 describe("registerWorkerCommands", () => {
-  it("bulk-sets global commands through Distilled", async () => {
+  it("bulk-sets global commands through dfx", async () => {
     await withServer(async (apiBase, calls) => {
-      await registerWorkerCommands({
-        applicationId: "app",
-        token: "token",
-        apiBase,
-        commands: [{ name: "counter", description: "Count", type: 1 }],
-      });
+      await Effect.runPromise(
+        registerWorkerCommands({
+          applicationId: "app",
+          commands: [{ name: "counter", description: "Count", type: 1 }],
+        }).pipe(Effect.provide(DiscordRest.layer({ token: "token", apiBase }))),
+      );
       expect(calls[0]?.method).toBe("PUT");
       expect(calls[0]?.url).toBe("/applications/app/commands");
       expect(calls[0]?.body).toContain("counter");
@@ -54,13 +56,13 @@ describe("registerWorkerCommands", () => {
 
   it("bulk-sets guild commands when a guild is given", async () => {
     await withServer(async (apiBase, calls) => {
-      await registerWorkerCommands({
-        applicationId: "app",
-        token: "token",
-        guildId: "guild",
-        apiBase,
-        commands: [{ name: "counter", description: "Count", type: 1 }],
-      });
+      await Effect.runPromise(
+        registerWorkerCommands({
+          applicationId: "app",
+          guildId: "guild",
+          commands: [{ name: "counter", description: "Count", type: 1 }],
+        }).pipe(Effect.provide(DiscordRest.layer({ token: "token", apiBase }))),
+      );
       expect(calls[0]?.method).toBe("PUT");
       expect(calls[0]?.url).toBe("/applications/app/guilds/guild/commands");
     });

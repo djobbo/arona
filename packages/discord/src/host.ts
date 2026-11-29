@@ -1,32 +1,15 @@
-import {
-  BotHost as BaseBotHost,
-  Telemetry,
-  TelemetryMetrics,
-  TelemetrySpans,
-  type TelemetryHandle,
-} from "@arona/core";
+import { BotHost as BaseBotHost, TelemetrySpans, withSpan } from "@arona/core";
+import { Deferred, Duration, Effect, Match } from "effect";
 import { Renderer } from "@effect/ui";
-import { ModalBuilder, type Interaction, type MessageComponentInteraction } from "discord.js";
+import type { DiscordInteraction } from "./model";
 import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import type { DiscordMessageError } from "./errors";
 import { type DiscordNode } from "./node";
 import type { MessageSnapshot, ModalRequest } from "./types";
 import { DiscordMessageTarget, MessageTarget } from "./target";
 import { Host } from "./vocabulary";
 import type { DiscordWire } from "./wire";
-
-type ModalPayload = Parameters<MessageComponentInteraction["showModal"]>[0];
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-const isModalPayload = (value: unknown): value is ModalPayload =>
-  value instanceof ModalBuilder ||
-  (isRecord(value) &&
-    typeof value["custom_id"] === "string" &&
-    typeof value["title"] === "string" &&
-    Array.isArray(value["components"]));
 
 const interactiveTags = new Set([
   "button",
@@ -45,12 +28,10 @@ const interactiveTags = new Set([
 
 export interface DiscordHostOptions {
   /** Prefix for generated ids. Tests can pass a deterministic value. */
-  readonly prefix?: string;
+  readonly prefix?: string | undefined;
   /** Serializer/modal adapter for the target runtime. */
   readonly wire: DiscordWire;
-  readonly onCommit?: (snapshot: MessageSnapshot) => void;
-  readonly onShowModal?: (request: ModalRequest) => void;
-  readonly telemetry?: TelemetryHandle | undefined;
+  readonly onCommit?: ((snapshot: MessageSnapshot) => void) | undefined;
 }
 
 /**
@@ -59,14 +40,14 @@ export interface DiscordHostOptions {
  */
 export class DiscordHost extends BaseBotHost {
   readonly #onCommit: ((snapshot: MessageSnapshot) => void) | undefined;
-  readonly #onShowModal: ((request: ModalRequest) => void) | undefined;
-  readonly #telemetry: TelemetryHandle;
   readonly #wire: DiscordWire;
   #nodesByCustomId = new Map<string, DiscordNode>();
-  #waiters: Array<() => void> = [];
+  #waiters: Array<Deferred.Deferred<void>> = [];
+  #pendingModals: Array<{ readonly interaction: DiscordInteraction; readonly request: ModalRequest }> =
+    [];
 
-  interaction: Interaction | null = null;
-  modalShownFor: Interaction | null = null;
+  interaction: DiscordInteraction | null = null;
+  modalShownFor: DiscordInteraction | null = null;
   commits = 0;
 
   constructor(options: DiscordHostOptions) {
@@ -76,16 +57,11 @@ export class DiscordHost extends BaseBotHost {
       interactiveTags,
     });
     this.#onCommit = options.onCommit;
-    this.#onShowModal = options.onShowModal;
-    this.#telemetry = options.telemetry ?? Telemetry.current();
     this.#wire = options.wire;
   }
 
   commit(): void {
     this.commits++;
-    this.#telemetry.counter(TelemetryMetrics.renders, 1, {
-      "messaging.system": "discord",
-    });
 
     this.prepareInteractionIds();
     this.#nodesByCustomId.clear();
@@ -95,154 +71,180 @@ export class DiscordHost extends BaseBotHost {
       }
     }
 
+    let openingModal = false;
     for (const node of this.#wire.collectModals(this.container)) {
       if (node.modalShown) continue;
       node.modalShown = true;
+      const interaction = this.interaction;
+      if (interaction !== null) {
+        openingModal = true;
+        this.#pendingModals.push({
+          interaction,
+          request: { node, builder: this.#wire.buildModal(node) },
+        });
+      }
       this.modalShownFor = this.interaction;
-      this.#onShowModal?.({ node, builder: this.#wire.buildModal(node) });
     }
 
-    this.#onCommit?.(this.#wire.serializeMessage(this.container));
+    // A modal is the interaction response. Do not also edit the message, or
+    // Discord will have already acknowledged the interaction when showModal
+    // runs.
+    if (!openingModal) this.#onCommit?.(this.#wire.serializeMessage(this.container));
 
     const waiters = this.#waiters;
     this.#waiters = [];
-    for (const resolve of waiters) resolve();
+    for (const waiter of waiters) Deferred.doneUnsafe(waiter, Effect.void);
   }
 
   /** Waits until a commit after `after` has run, or the timeout elapses. */
-  waitForCommit(after: number, timeoutMs = 100): Promise<void> {
-    if (this.commits > after) return Promise.resolve();
-    return new Promise((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-      const timer = setTimeout(() => {
-        this.#waiters = this.#waiters.filter((waiter) => waiter !== done);
-        resolve();
-      }, timeoutMs);
-      this.#waiters.push(done);
+  waitForCommit(after: number, timeoutMs = 100): Effect.Effect<void> {
+    return Effect.suspend(() => {
+      if (this.commits > after) return Effect.void;
+      const waiter = Deferred.makeUnsafe<void>();
+      this.#waiters.push(waiter);
+      return Deferred.await(waiter).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(timeoutMs),
+          orElse: () => Effect.void,
+        }),
+        Effect.ensuring(
+          Effect.sync(() => {
+            this.#waiters = this.#waiters.filter((candidate) => candidate !== waiter);
+          }),
+        ),
+      );
     });
   }
 
-  async dispatchInteraction(interaction: Interaction): Promise<boolean> {
-    const type = interaction.isButton()
-      ? "button"
-      : interaction.isAnySelectMenu()
-        ? "select"
-        : interaction.isModalSubmit()
-          ? "modal"
-          : "unknown";
-
-    return this.#telemetry.span(
-      TelemetrySpans.messageInteraction,
-      {
-        kind: "consumer",
-        attributes: {
-          "messaging.system": "discord",
-          "arona.interaction.type": type,
-        },
-      },
-      () => this.#dispatchInteraction(interaction),
+  /** Routes an interaction to the rendered node that owns it. */
+  dispatchInteraction(interaction: DiscordInteraction): Effect.Effect<boolean, DiscordMessageError> {
+    const type = Match.value(interaction).pipe(
+      Match.when(
+        (current) => current.isButton(),
+        () => "button",
+      ),
+      Match.when(
+        (current) => current.isAnySelectMenu(),
+        () => "select",
+      ),
+      Match.when(
+        (current) => current.isModalSubmit(),
+        () => "modal",
+      ),
+      Match.orElse(() => "unknown"),
     );
+
+    return withSpan(this.#dispatchInteraction(interaction), TelemetrySpans.messageInteraction, {
+      kind: "consumer",
+      attributes: {
+        "messaging.system": "discord",
+        "arona.interaction.type": type,
+      },
+    });
   }
 
-  async #dispatchInteraction(interaction: Interaction): Promise<boolean> {
-    if (!("customId" in interaction)) return false;
+  #dispatchInteraction(
+    interaction: DiscordInteraction,
+  ): Effect.Effect<boolean, DiscordMessageError> {
+    return Effect.suspend(() => {
+      if (!("customId" in interaction)) return Effect.succeed(false);
 
-    const event = interaction.isButton()
-      ? "click"
-      : interaction.isAnySelectMenu()
-        ? "change"
-        : interaction.isModalSubmit()
-          ? "submit"
-          : undefined;
-    if (!event) return false;
+      const event = interaction.isButton()
+        ? "click"
+        : interaction.isAnySelectMenu()
+          ? "change"
+          : interaction.isModalSubmit()
+            ? "submit"
+            : undefined;
+      if (event === undefined) return Effect.succeed(false);
 
-    const node = this.#nodesByCustomId.get(interaction.customId);
-    if (!node) return false;
+      const customId = interaction.customId;
+      if (customId === undefined) return Effect.succeed(false);
+      const node = this.#nodesByCustomId.get(customId);
+      if (!node) return Effect.succeed(false);
 
-    const handler = node.handlers[event];
-    if (!handler || !node.dispatch) {
-      if (interaction.isModalSubmit() && interaction.isRepliable()) {
-        if (!interaction.replied && !interaction.deferred) {
-          await interaction.deferUpdate().catch((error) => {
-            console.error("Failed to acknowledge interaction", error);
-          });
+      const handler = node.handlers[event];
+      if (!handler || !node.dispatch) {
+        if (interaction.isModalSubmit() && interaction.isRepliable()) {
+          return this.#acknowledge(interaction).pipe(Effect.as(false));
         }
+        return Effect.succeed(false);
       }
-      return false;
-    }
 
-    const payload =
-      interaction.isModalSubmit() && node.tag === "modal"
-        ? { interaction, ...this.#wire.modalValues(node, interaction) }
-        : interaction;
+      const payload =
+        interaction.isModalSubmit() && node.tag === "modal"
+          ? { interaction, ...this.#wire.modalValues(node, interaction) }
+          : interaction;
 
-    this.interaction = interaction;
-    const before = this.commits;
-    const handled = node.dispatch(event, handler, payload);
-    if (!handled) {
-      this.interaction = null;
-      return false;
-    }
+      this.interaction = interaction;
+      const before = this.commits;
+      const handled = node.dispatch(event, handler, payload);
+      if (!handled) {
+        this.interaction = null;
+        return Effect.succeed(false);
+      }
 
-    await this.waitForCommit(before);
-    this.interaction = null;
+      return Effect.gen({ self: this }, function* () {
+        yield* this.waitForCommit(before);
+        this.interaction = null;
 
-    if (this.modalShownFor === interaction) {
-      this.modalShownFor = null;
-      return true;
-    }
+        if (this.modalShownFor === interaction) {
+          this.modalShownFor = null;
+          yield* this.#flushModals;
+          return true;
+        }
 
-    if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
-      await interaction.deferUpdate().catch((error) => {
-        console.error("Failed to acknowledge interaction", error);
+        yield* this.#acknowledge(interaction);
+        return true;
       });
-    }
+    });
+  }
 
-    return true;
+  readonly #flushModals: Effect.Effect<void, DiscordMessageError> = Effect.suspend(() => {
+      const pending = this.#pendingModals;
+      this.#pendingModals = [];
+      return Effect.forEach(
+        pending,
+        ({ interaction, request }) => {
+          if (
+            !interaction.isRepliable() ||
+            interaction.isModalSubmit() ||
+            (typeof interaction.isAutocomplete === "function" && interaction.isAutocomplete())
+          ) {
+            return Effect.void;
+          }
+          return interaction.showModal(request.builder).pipe(Effect.asVoid);
+        },
+        { discard: true },
+      );
+    });
+
+  #acknowledge(interaction: DiscordInteraction): Effect.Effect<void, DiscordMessageError> {
+    return Effect.suspend(() => {
+      if (!interaction.isRepliable() || interaction.replied || interaction.deferred) {
+        return Effect.void;
+      }
+      return interaction.deferUpdate.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logError("Failed to acknowledge interaction", cause),
+        ),
+      );
+    });
   }
 }
 
 export interface DiscordHostLayerOptions {
-  readonly prefix?: string;
+  readonly prefix?: string | undefined;
   readonly wire: DiscordWire;
-  readonly telemetry?: TelemetryHandle | undefined;
 }
 
 /** Creates a host wired to a message target. */
-export const create = (
-  target: DiscordMessageTarget,
-  options: DiscordHostLayerOptions,
-): DiscordHost => {
-  let host: DiscordHost;
-  host = new DiscordHost({
+export const create = (target: DiscordMessageTarget, options: DiscordHostLayerOptions): DiscordHost =>
+  new DiscordHost({
     ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
     wire: options.wire,
-    ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
     onCommit: (snapshot) => target.queue(snapshot),
-    onShowModal: ({ builder }) => {
-      const interaction = host.interaction;
-      if (
-        !interaction ||
-        !interaction.isRepliable() ||
-        interaction.isModalSubmit() ||
-        typeof interaction.showModal !== "function"
-      ) {
-        return;
-      }
-      if (!isModalPayload(builder)) {
-        console.error("Failed to show modal", new Error("Invalid modal payload"));
-        return;
-      }
-      interaction.showModal(builder).catch((error: unknown) => {
-        console.error("Failed to show modal", error);
-      });
-    },
   });
-  return host;
-};
 
 export const layer = (
   options: DiscordHostLayerOptions,

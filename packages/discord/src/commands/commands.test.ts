@@ -3,18 +3,20 @@ import { UiSchema } from "@effect/ui";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { ActionRow, Button, Container, Text } from "../components";
-import { AronaDiscordClient } from "../client";
+import { DiscordGatewayClient } from "../gateway-client";
+import { RestOptions } from "../http";
 import {
   asChatInputCommandInteraction,
   asDiscordInteraction,
-  asSlashCommandInteraction,
   FakeChannel,
   findButtonCustomId,
   findComponent,
 } from "../testing";
 import * as Discord from "../vocabulary";
+import { ApplicationCommandOptionType } from "../model";
 import { SlashCommandBuilder, getTypedInteraction } from "./command-builder";
-import { createSlashCommand } from "./create-slash-command";
+import { SlashCommand } from "./slash-command-api";
+import { DiscordRest } from "../rest";
 import {
   commandBodies,
   commandRoute,
@@ -55,7 +57,11 @@ describe("reload command helpers", () => {
       command,
       { command: new SlashCommandBuilder().setName("pong").setDescription("Pong") },
     ]);
-    expect(bodies.map((body) => (body as { name: string }).name)).toEqual(["ping", "pong"]);
+    const nameOf = (body: unknown): string | undefined => {
+      if (typeof body !== "object" || body === null || !("name" in body)) return undefined;
+      return typeof body["name"] === "string" ? body["name"] : undefined;
+    };
+    expect(bodies.map(nameOf)).toEqual(["ping", "pong"]);
   });
 
   it("summarizes command names and their arguments", () => {
@@ -74,11 +80,65 @@ describe("reload command helpers", () => {
   });
 
   it("does not fetch a guild name without a dev guild", async () => {
-    await expect(fetchGuildName({ token: "token" })).resolves.toBeUndefined();
+    await expect(
+      Effect.runPromise(fetchGuildName({}).pipe(Effect.provide(DiscordRest.layer({ token: "t" })))),
+    ).resolves.toBeUndefined();
   });
 });
 
-describe("createSlashCommand", () => {
+describe("SlashCommand", () => {
+  it("declares registration JSON and parses typed params", () => {
+    const SearchView = Discord.component({
+      name: "SearchView",
+      props: Schema.Struct({ query: Schema.String, limit: Schema.optional(Schema.Finite) }),
+      model: Schema.Struct({}),
+      message: Schema.Never,
+    }).make({
+      init: () => ({}),
+      update: ($) => $.model,
+      view: (h) => Text(h, `Searching ${h.props.query}`),
+    });
+
+    const Search = SlashCommand.make("search", {
+      description: "Search characters",
+      options: {
+        query: SlashCommand.string({ description: "Search query", required: true }),
+        limit: SlashCommand.integer({ description: "Page size", minValue: 1 }),
+      },
+      component: SearchView,
+    });
+
+    expect(Search.contract.toJSON()).toEqual({
+      type: 1,
+      name: "search",
+      description: "Search characters",
+      options: [
+        {
+          type: ApplicationCommandOptionType.String,
+          name: "query",
+          description: "Search query",
+          required: true,
+        },
+        {
+          type: ApplicationCommandOptionType.Integer,
+          name: "limit",
+          description: "Page size",
+          min_value: 1,
+        },
+      ],
+    });
+
+    const options = new RestOptions({
+      options: [
+        { name: "query", type: ApplicationCommandOptionType.String, value: "Rick" },
+        { name: "limit", type: ApplicationCommandOptionType.Integer, value: 5 },
+      ],
+    });
+    const params: { readonly query: string; readonly limit?: number | undefined } =
+      Search.contract.parse(options);
+    expect(params).toEqual({ query: "Rick", limit: 5 });
+  });
+
   it("renders the component with the command params as props", async () => {
     const CommandView = Discord.component({
       name: "CommandView",
@@ -91,33 +151,37 @@ describe("createSlashCommand", () => {
       view: (h) => Text(h, `Hello ${h.props.name}`),
     });
 
-    const command = createSlashCommand<{ name: string }>("hello", {
-      command: (builder) => builder.setDescription("Say hello"),
+    const command = SlashCommand.make("hello", {
+      description: "Say hello",
+      options: {
+        name: SlashCommand.string({ description: "Who to greet", required: true }),
+      },
       component: CommandView,
     });
 
     const channel = new FakeChannel();
+    const client = new DiscordGatewayClient({
+      token: "token",
+      clientId: "client",
+      intents: [],
+    });
     const interaction = {
       commandName: "hello",
-      params: { name: "world" },
+      isChatInputCommand: () => true,
+      client,
+      options: new RestOptions({
+        options: [{ name: "name", type: ApplicationCommandOptionType.String, value: "world" }],
+      }),
       send: (payload: unknown) => channel.send(payload),
     };
 
-    await command.handler(asSlashCommandInteraction(interaction));
+    await Effect.runPromise(command.handler(asDiscordInteraction(interaction), client));
 
     expect(command.name).toBe("hello");
-    expect((command.command as { name?: string }).name).toBe("hello");
+    expect(command.json).toMatchObject({ name: "hello" });
     const text = findComponent(channel.sent[0], (component) => component.type === 10);
     expect(text?.content).toBe("Hello world");
-  });
-
-  it("ignores other command names", async () => {
-    const command = createSlashCommand("hello", {
-      command: (builder) => builder.setDescription("Say hello"),
-    });
-    await expect(
-      command.handler(asSlashCommandInteraction({ commandName: "other", params: {} })),
-    ).resolves.toBeUndefined();
+    await Effect.runPromise(client.destroy());
   });
 
   it("creates a resumable session when the client has a store", async () => {
@@ -134,34 +198,34 @@ describe("createSlashCommand", () => {
       view: (h) => Text(h, `Hello ${h.props.name}`),
     });
 
-    const command = createSlashCommand<{ name: string }>("hello", {
-      command: (builder) =>
-        builder
-          .setDescription("Say hello")
-          .addTypedStringOption((option) => option.setName("name").setRequired(true)),
+    const command = SlashCommand.make("hello", {
+      description: "Say hello",
+      options: {
+        name: SlashCommand.string({ description: "Who to greet", required: true }),
+      },
       component: CommandView,
     });
-
-    const roots: Array<{ unmount(): Promise<void> }> = [];
-    const client = {
+    const client = new DiscordGatewayClient({
+      token: "token",
+      clientId: "client",
+      intents: [],
       sessions: store,
-      build: "",
-      addRoot(root: { unmount(): Promise<void> }) {
-        roots.push(root);
-        return root;
-      },
-      removeInteractionListener() {},
-      registerComponent() {},
-    };
+    }).addCommands([command]);
 
     const channel = new FakeChannel();
-    await command.handler(
-      asSlashCommandInteraction({
+    await Effect.runPromise(
+      command.handler(
+        asDiscordInteraction({
         commandName: "hello",
-        params: { name: "world" },
+        isChatInputCommand: () => true,
         client,
+        options: new RestOptions({
+          options: [{ name: "name", type: ApplicationCommandOptionType.String, value: "world" }],
+        }),
         send: (payload: unknown) => channel.send(payload),
-      }),
+        }),
+        client,
+      ),
     );
 
     const active = await Effect.runPromise(store.listActive);
@@ -169,9 +233,7 @@ describe("createSlashCommand", () => {
     expect(active[0]?.component).toBe("hello");
     expect(active[0]?.props).toEqual({ params: { name: "world" } });
     expect(active[0]?.state).toBeDefined();
-    expect(roots).toHaveLength(1);
-
-    await roots[0]?.unmount();
+    await Effect.runPromise(client.destroy());
   });
 
   it("resumes a command message after the client restarts", async () => {
@@ -199,13 +261,13 @@ describe("createSlashCommand", () => {
         }),
     });
 
-    const command = createSlashCommand("counter", {
-      command: (builder) => builder.setDescription("Count"),
+    const command = SlashCommand.make("counter", {
+      description: "Count",
       component: View,
     });
 
     const makeClient = () =>
-      new AronaDiscordClient({
+      new DiscordGatewayClient({
         token: "token",
         clientId: "client",
         intents: [],
@@ -214,26 +276,31 @@ describe("createSlashCommand", () => {
 
     const first = makeClient();
     const channel = new FakeChannel();
-    await command.handler(
-      asSlashCommandInteraction({
-        commandName: "counter",
-        params: {},
-        client: first,
-        send: (payload: unknown) => channel.send(payload),
-      }),
+    await Effect.runPromise(
+      command.handler(
+        asDiscordInteraction({
+          commandName: "counter",
+          isChatInputCommand: () => true,
+          client: first,
+          options: new RestOptions({ options: [] }),
+          send: (payload: unknown) => channel.send(payload),
+        }),
+        first,
+      ),
     );
     const customId = findButtonCustomId(channel.sent[0]);
-    await first.destroy();
+    await Effect.runPromise(first.destroy());
 
     const second = makeClient();
     const edits: unknown[] = [];
     const message = {
       id: "message",
       channelId: "channel",
-      edit: async (payload: unknown) => {
-        edits.push(payload);
-        return message;
-      },
+      edit: (payload: unknown) =>
+        Effect.sync(() => {
+          edits.push(payload);
+          return message;
+        }),
     };
     const interaction = {
       customId,
@@ -247,16 +314,16 @@ describe("createSlashCommand", () => {
       isModalSubmit: () => false,
       isAutocomplete: () => false,
       isRepliable: () => true,
-      reply: async () => undefined,
-      deferUpdate: async () => {
-        interaction.deferred = true;
-      },
+      reply: () => Effect.undefined,
+      deferUpdate: Effect.sync(() => {
+          interaction.deferred = true;
+        }),
     };
 
-    await second.handleInteraction(asDiscordInteraction(interaction));
+    await Effect.runPromise(second.handleInteraction(asDiscordInteraction(interaction)));
 
     const text = findComponent(edits[0], (component) => component.type === 10);
     expect(text?.content).toBe("# Count: 1");
-    await second.destroy();
+    await Effect.runPromise(second.destroy());
   });
 });

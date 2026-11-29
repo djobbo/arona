@@ -4,10 +4,10 @@ import { Effect, Schema } from "effect";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { AronaDiscordClient } from "./client";
+import { DiscordGatewayClient } from "./gateway-client";
 import { ActionRow, Button, Container, Label, Modal, Text, TextInput } from "./components";
-import { createSlashCommand } from "./commands/create-slash-command";
-import type { AnyComponent } from "./interactions";
+import { SlashCommand } from "./commands/slash-command-api";
+import type { AnyComponent } from "./core";
 import {
   createInteractionsHandler,
   RestModalFields,
@@ -15,6 +15,7 @@ import {
   verifyDiscordSignature,
 } from "./http";
 import { mountSessionMessage } from "./render";
+import { DiscordRest } from "./rest";
 import { FakeChannel, findButtonCustomId, findComponent } from "./testing";
 import * as Discord from "./vocabulary";
 
@@ -40,6 +41,22 @@ const signedRequest = (body: string): Request => {
 
 const memoryStore = (): Promise<MessageSessionStoreShape> =>
   Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
+
+const runHandler = (
+  handler: (request: Request) => Effect.Effect<Response, never, DiscordRest>,
+  request: Request,
+  apiBase?: string,
+): Promise<Response> =>
+  Effect.runPromise(
+    handler(request).pipe(
+      Effect.provide(
+        DiscordRest.layer({
+          token: "bot-token",
+          ...(apiBase === undefined ? {} : { apiBase }),
+        }),
+      ),
+    ),
+  );
 
 const CounterMessage = UiSchema.TaggedEnum({ Clicked: {} });
 
@@ -113,7 +130,7 @@ const startDiscordApi = async (): Promise<TestDiscordApi> => {
 };
 
 const makeClient = (store: MessageSessionStoreShape) =>
-  new AronaDiscordClient({
+  new DiscordGatewayClient({
     token: "bot-token",
     clientId: "app",
     intents: [],
@@ -137,28 +154,29 @@ describe("HTTP interactions", () => {
     const handler = createInteractionsHandler({
       client,
       publicKey: publicHex,
-      token: "bot-token",
     });
 
     const body = JSON.stringify({ id: "1", application_id: "app", type: 1, token: "t" });
-    const response = await handler(signedRequest(body));
+    const response = await runHandler(handler, signedRequest(body), api.apiBase);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ type: 1 });
 
-    const rejected = await handler(
+    const rejected = await runHandler(
+      handler,
       new Request("https://example.test/interactions", {
         method: "POST",
         body,
       }),
+      api.apiBase,
     );
     expect(rejected.status).toBe(401);
-    await client.destroy();
+    await Effect.runPromise(client.destroy());
   });
 
   it("resumes a component inline and returns the update as the response", async () => {
     const store = await memoryStore();
     const channel = new FakeChannel();
-    const first = await mountSessionMessage(
+    const first = await Effect.runPromise(mountSessionMessage(
       channel.asRef(),
       Counter,
       {},
@@ -167,16 +185,14 @@ describe("HTTP interactions", () => {
         componentKey: "HttpCounter",
         sessionProps: {},
       },
-    );
+    ));
     const customId = findButtonCustomId(channel.sent[0]);
-    await first.root.unmount();
+    await Effect.runPromise(first.root.close);
 
     const client = makeClient(store).registerComponent("HttpCounter", Counter as AnyComponent);
     const handler = createInteractionsHandler({
       client,
       publicKey: publicHex,
-      token: "bot-token",
-      apiBase: api.apiBase,
     });
 
     const body = JSON.stringify({
@@ -187,13 +203,13 @@ describe("HTTP interactions", () => {
       data: { custom_id: customId, component_type: 2 },
       message: { id: "message", channel_id: "channel", flags: 0 },
     });
-    const response = await handler(signedRequest(body));
+    const response = await runHandler(handler, signedRequest(body), api.apiBase);
     expect(response.status).toBe(200);
     const payload = (await response.json()) as { type: number; data: unknown };
     expect(payload.type).toBe(7);
     expect(textOf(payload.data)).toBe("# Count: 1");
     expect(api.calls).toHaveLength(0);
-    await client.destroy();
+    await Effect.runPromise(client.destroy());
   });
 
   it("returns an inline command message as the initial response", async () => {
@@ -208,16 +224,14 @@ describe("HTTP interactions", () => {
       update: ($) => $.model,
       view: (h) => Text(h, "Inline hello"),
     });
-    const command = createSlashCommand("hello", {
-      command: (builder) => builder.setDescription("Say hello"),
+    const command = SlashCommand.make("hello", {
+      description: "Say hello",
       component: CommandView,
     });
     const client = makeClient(store).addCommands([command]);
     const handler = createInteractionsHandler({
       client,
       publicKey: publicHex,
-      token: "bot-token",
-      apiBase: api.apiBase,
     });
 
     const body = JSON.stringify({
@@ -228,14 +242,14 @@ describe("HTTP interactions", () => {
       channel_id: "channel",
       data: { name: "hello", options: [], resolved: {} },
     });
-    const response = await handler(signedRequest(body));
+    const response = await runHandler(handler, signedRequest(body), api.apiBase);
     const payload = (await response.json()) as { type: number; data: unknown };
     expect(payload.type).toBe(4);
     expect(textOf(payload.data)).toBe("Inline hello");
 
     const active = await Effect.runPromise(store.listActive);
     expect(active).toHaveLength(1);
-    await client.destroy();
+    await Effect.runPromise(client.destroy());
   });
 
   it("supports an inline modal from a component and resumes the modal submit", async () => {
@@ -285,7 +299,7 @@ describe("HTTP interactions", () => {
 
     const store = await memoryStore();
     const channel = new FakeChannel();
-    const first = await mountSessionMessage(
+    const first = await Effect.runPromise(mountSessionMessage(
       channel.asRef(),
       Form,
       {},
@@ -294,16 +308,14 @@ describe("HTTP interactions", () => {
         componentKey: "HttpForm",
         sessionProps: {},
       },
-    );
+    ));
     const customId = findButtonCustomId(channel.sent[0]);
-    await first.root.unmount();
+    await Effect.runPromise(first.root.close);
 
     const client = makeClient(store).registerComponent("HttpForm", Form as AnyComponent);
     const handler = createInteractionsHandler({
       client,
       publicKey: publicHex,
-      token: "bot-token",
-      apiBase: api.apiBase,
     });
 
     const openBody = JSON.stringify({
@@ -314,7 +326,7 @@ describe("HTTP interactions", () => {
       data: { custom_id: customId, component_type: 2 },
       message: { id: "message", channel_id: "channel", flags: 0 },
     });
-    const opened = (await (await handler(signedRequest(openBody))).json()) as {
+    const opened = (await (await runHandler(handler, signedRequest(openBody), api.apiBase)).json()) as {
       type: number;
       data: any;
     };
@@ -341,13 +353,13 @@ describe("HTTP interactions", () => {
       },
       message: { id: "message", channel_id: "channel", flags: 0 },
     });
-    const submitted = (await (await handler(signedRequest(submitBody))).json()) as {
+    const submitted = (await (await runHandler(handler, signedRequest(submitBody), api.apiBase)).json()) as {
       type: number;
       data: unknown;
     };
     expect(submitted.type).toBe(7);
     expect(textOf(submitted.data)).toBe("Submitted Ada");
-    await client.destroy();
+    await Effect.runPromise(client.destroy());
   });
 
   it("answers autocomplete from the focused option", async () => {
@@ -357,11 +369,11 @@ describe("HTTP interactions", () => {
     const handler = createInteractionsHandler({
       client,
       publicKey: publicHex,
-      token: "bot-token",
-      autocomplete: async (interaction) => {
+      autocomplete: (interaction) =>
+        Effect.sync(() => {
         focused = interaction.options.getFocused()?.name;
         return [{ name: "Ada", value: "ada" }];
-      },
+        }),
     });
 
     const body = JSON.stringify({
@@ -374,13 +386,13 @@ describe("HTTP interactions", () => {
         options: [{ name: "query", type: 3, value: "a", focused: true }],
       },
     });
-    const response = await handler(signedRequest(body));
+    const response = await runHandler(handler, signedRequest(body), api.apiBase);
     expect(await response.json()).toEqual({
       type: 8,
       data: { choices: [{ name: "Ada", value: "ada" }] },
     });
     expect(focused).toBe("query");
-    await client.destroy();
+    await Effect.runPromise(client.destroy());
   });
 
   it("defers a command and finishes through the REST original response", async () => {
@@ -397,22 +409,21 @@ describe("HTTP interactions", () => {
       view: (h) => Text(h, "Hello from HTTP"),
     });
 
-    const command = createSlashCommand("hello", {
-      command: (builder) => builder.setDescription("Say hello"),
+    const command = SlashCommand.make("hello", {
+      description: "Say hello",
       component: CommandView,
     });
 
     const client = makeClient(store).addCommands([command]);
-    let pending: Promise<void> = Promise.resolve();
+    let pending: Effect.Effect<void> = Effect.void;
     const handler = createInteractionsHandler({
       client,
       publicKey: publicHex,
-      token: "bot-token",
-      apiBase: api.apiBase,
       defer: true,
-      background: (work) => {
-        pending = work;
-      },
+      background: (work) =>
+        Effect.sync(() => {
+          pending = work;
+        }),
     });
 
     const body = JSON.stringify({
@@ -423,10 +434,10 @@ describe("HTTP interactions", () => {
       channel_id: "channel",
       data: { name: "hello", options: [], resolved: {} },
     });
-    const response = await handler(signedRequest(body));
+    const response = await runHandler(handler, signedRequest(body), api.apiBase);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ type: 5 });
-    await pending;
+    await Effect.runPromise(pending);
 
     expect(api.calls).toHaveLength(1);
     expect(api.calls[0]?.method).toBe("PATCH");
@@ -436,7 +447,7 @@ describe("HTTP interactions", () => {
     const active = await Effect.runPromise(store.listActive);
     expect(active).toHaveLength(1);
     expect(active[0]?.component).toBe("hello");
-    await client.destroy();
+    await Effect.runPromise(client.destroy());
   });
 
   it("reads modal fields and command options from raw payloads", () => {
@@ -484,20 +495,20 @@ describe("HTTP interactions", () => {
     const body = JSON.stringify({ type: 1 });
     const signature = sign(null, Buffer.from(timestamp + body), privateKey).toString("hex");
     expect(
-      await verifyDiscordSignature({
+      await Effect.runPromise(verifyDiscordSignature({
         publicKey: publicHex,
         signature,
         timestamp,
         body,
-      }),
+      })),
     ).toBe(true);
     expect(
-      await verifyDiscordSignature({
+      await Effect.runPromise(verifyDiscordSignature({
         publicKey: publicHex,
         signature,
         timestamp: "1",
         body,
-      }),
+      })),
     ).toBe(false);
   });
 });

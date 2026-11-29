@@ -1,4 +1,4 @@
-import type { Attachment } from "discord.js";
+import type { DiscordAttachment, DiscordInteraction } from "./model";
 import type { DiscordNode } from "./node";
 import type { ModalSubmitValues } from "./types";
 
@@ -29,41 +29,9 @@ const stringValue = (node: DiscordNode, name: string): string | undefined => {
   return undefined;
 };
 
-interface Keyed {
-  keys(): IterableIterator<string>;
-}
-
-/** The modal field methods the renderer reads from an interaction. */
-export interface ModalSubmitFieldsLike {
-  getTextInputValue(customId: string): string;
-  getStringSelectValues(customId: string): ReadonlyArray<string>;
-  getSelectedUsers(customId: string, required?: boolean): Keyed | null | undefined;
-  getSelectedRoles(customId: string, required?: boolean): Keyed | null | undefined;
-  getSelectedChannels(customId: string, required?: boolean): Keyed | null | undefined;
-  getSelectedMentionables(
-    customId: string,
-    required?: boolean,
-  ):
-    | {
-        readonly users?: Keyed | null | undefined;
-        readonly members?: Keyed | null | undefined;
-        readonly roles?: Keyed | null | undefined;
-      }
-    | null
-    | undefined;
-  getCheckbox(customId: string): boolean;
-  getCheckboxGroup(customId: string): ReadonlyArray<string>;
-  getRadioGroup(customId: string, required?: boolean): string | null;
-  getUploadedFiles(
-    customId: string,
-    required?: boolean,
-  ): { values(): IterableIterator<Attachment> } | null | undefined;
-}
-
-/** A modal submit interaction, from discord.js or the HTTP shim. */
-export interface ModalSubmitInteractionLike {
-  readonly fields: ModalSubmitFieldsLike;
-}
+const collectionKeys = (
+  collection: { keys(): IterableIterator<string> } | null | undefined,
+): string[] => (collection ? [...collection.keys()] : []);
 
 const collectModalFields = (node: DiscordNode): DiscordNode[] => {
   const fields: DiscordNode[] = [];
@@ -75,13 +43,10 @@ const collectModalFields = (node: DiscordNode): DiscordNode[] => {
   return fields;
 };
 
-const collectionKeys = (collection: Keyed | null | undefined): string[] =>
-  collection ? [...collection.keys()] : [];
-
 /** Reads the submitted values of a modal by the names its fields declared. */
 export const modalValues = (
   node: DiscordNode,
-  interaction: ModalSubmitInteractionLike,
+  interaction: DiscordInteraction,
 ): ModalSubmitValues => {
   const values: Record<string, string> = {};
   const selections: Record<string, ReadonlyArray<string>> = {};
@@ -95,7 +60,7 @@ export const modalValues = (
   > = {};
   const checkboxes: Record<string, boolean> = {};
   const radioGroups: Record<string, string> = {};
-  const files: Record<string, ReadonlyArray<Attachment>> = {};
+  const files: Record<string, ReadonlyArray<DiscordAttachment>> = {};
 
   for (const field of collectModalFields(node)) {
     const key = fieldName(field);

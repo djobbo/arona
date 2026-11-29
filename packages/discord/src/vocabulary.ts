@@ -7,7 +7,7 @@ import type {
   RoleSelectMenuInteraction,
   StringSelectMenuInteraction,
   UserSelectMenuInteraction,
-} from "discord.js";
+} from "./model";
 import type { DiscordHost } from "./host";
 import type { DiscordNode } from "./node";
 import type { ModalSubmitPayload } from "./types";

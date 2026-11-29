@@ -1,47 +1,56 @@
-import { BotMessageTarget } from "@arona/core";
+import { BotMessageTarget, MessageTargetError } from "@arona/core";
+import { Effect } from "effect";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import type {
-  APIMessageTopLevelComponent,
-  AttachmentBuilder,
-  Interaction,
-  Message,
-} from "discord.js";
+  DiscordComponent,
+  DiscordInteraction,
+  DiscordMessage,
+  MessageAttachment,
+} from "./model";
 import { EMPTY_STRING } from "./constants";
+import type { DiscordMessageError } from "./errors";
+import { MessageFlags } from "dfx/types";
 import type { InteractionRef, MessageRenderOptions, MessageSnapshot } from "./types";
 
-const MESSAGE_FLAGS = 1 << 15;
-const EPHEMERAL_FLAG = 1 << 6;
+const MESSAGE_FLAGS = MessageFlags.IsComponentsV2;
+const EPHEMERAL_FLAG = MessageFlags.Ephemeral;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-const isInteraction = (ref: unknown): ref is Interaction =>
-  isRecord(ref) && typeof ref["isRepliable"] === "function" && typeof ref["reply"] === "function";
+const isInteraction = (ref: unknown): ref is DiscordInteraction =>
+  isRecord(ref) && typeof ref["isRepliable"] === "function" && "reply" in ref;
 
-const isMessage = (ref: unknown): ref is Message =>
-  !isInteraction(ref) &&
-  isRecord(ref) &&
-  typeof ref["edit"] === "function" &&
-  typeof ref["reply"] === "function";
+const isMessage = (ref: unknown): ref is DiscordMessage =>
+  !isInteraction(ref) && isRecord(ref) && "edit" in ref && "reply" in ref;
 
-const isSendable = (ref: unknown): ref is { send(payload: ReplyPayload): Promise<Message> } =>
-  isRecord(ref) && typeof ref["send"] === "function";
+const isSendable = (
+  ref: unknown,
+): ref is {
+  send(payload: ReplyPayload): Effect.Effect<DiscordMessage, DiscordMessageError>;
+} => isRecord(ref) && "send" in ref;
 
-const messageOfResponse = (response: unknown): Message | undefined => {
+const messageOfResponse = (response: unknown): DiscordMessage | undefined => {
   if (!isRecord(response)) return undefined;
   const resource = response["resource"];
   if (!isRecord(resource)) return undefined;
   const message = resource["message"];
-  return isMessage(message) ? message : undefined;
+  if (isMessage(message)) return message;
+  return isMessage(response) ? response : undefined;
 };
 
 type ReplyPayload = {
-  components: ReadonlyArray<APIMessageTopLevelComponent>;
-  files: ReadonlyArray<AttachmentBuilder>;
+  components: ReadonlyArray<DiscordComponent>;
+  files: ReadonlyArray<MessageAttachment>;
   content?: string;
   flags?: number;
 };
+
+const targetError =
+  (message: string) =>
+  (error: DiscordMessageError): MessageTargetError =>
+    new MessageTargetError({ message, cause: error });
 
 /**
  * Sends the first payload and edits the message after that.
@@ -49,12 +58,12 @@ type ReplyPayload = {
  * The shared target keeps only the newest snapshot, so edits that arrive
  * while Discord is still handling one are coalesced.
  */
-export class DiscordMessageTarget extends BotMessageTarget<Message, MessageSnapshot> {
+export class DiscordMessageTarget extends BotMessageTarget<DiscordMessage, MessageSnapshot> {
   readonly #ref: InteractionRef;
   readonly #options: MessageRenderOptions;
 
   constructor(ref: InteractionRef, options: MessageRenderOptions = {}) {
-    super("discord", options.telemetry);
+    super("discord");
     this.#ref = ref;
     this.#options = options;
     if (options.resume !== undefined) {
@@ -85,37 +94,59 @@ export class DiscordMessageTarget extends BotMessageTarget<Message, MessageSnaps
     });
   }
 
-  protected async send(snapshot: MessageSnapshot): Promise<Message> {
-    const current = this.currentMessage;
-    if (!current) {
-      const payload = this.#payload(snapshot, true);
+  protected send(snapshot: MessageSnapshot): Effect.Effect<DiscordMessage, MessageTargetError> {
+    return Effect.suspend(() => {
+      const current = this.currentMessage;
+      if (!current) {
+        const payload = this.#payload(snapshot, true);
 
-      if (isMessage(this.#ref)) {
-        return this.#ref.reply(payload);
+        if (isMessage(this.#ref)) {
+          return this.#ref.reply(payload).pipe(
+            Effect.mapError(targetError("Discord did not return a message")),
+          );
+        }
+
+        if (isSendable(this.#ref)) {
+          return this.#ref.send(payload).pipe(
+            Effect.mapError(targetError("Discord did not return a message")),
+          );
+        }
+
+        if (isInteraction(this.#ref)) {
+          return this.#ref.reply({ ...payload, withResponse: true }).pipe(
+            Effect.mapError(targetError("Discord did not return a message")),
+            Effect.flatMap((response) => {
+              const message = messageOfResponse(response);
+              return message === undefined
+                ? Effect.fail(
+                    new MessageTargetError({
+                      message: "Discord did not return a message",
+                      cause: new Error("Missing response message"),
+                    }),
+                  )
+                : Effect.succeed(message);
+            }),
+          );
+        }
+
+        return Effect.fail(
+          new MessageTargetError({
+            message: "Unsupported Discord message reference",
+            cause: new Error("Unsupported reference"),
+          }),
+        );
       }
 
-      if (isSendable(this.#ref)) return this.#ref.send(payload);
-
-      if (isInteraction(this.#ref)) {
-        const response = await this.#ref.reply({
-          ...payload,
-          withResponse: true,
-        });
-        const message = messageOfResponse(response);
-        if (!message) throw new Error("Discord did not return a message");
-        return message;
+      if (this.#options.ephemeral && isInteraction(this.#ref) && this.#ref.editReply !== undefined) {
+        return this.#ref
+          .editReply(this.#payload(snapshot, false))
+          .pipe(Effect.as(current), Effect.mapError(targetError("Discord edit failed")));
       }
 
-      throw new Error("Unsupported Discord message reference");
-    }
-
-    if (this.#options.ephemeral && isInteraction(this.#ref) && this.#ref.editReply !== undefined) {
-      await this.#ref.editReply(this.#payload(snapshot, false));
-      return current;
-    }
-
-    await current.edit(this.#payload(snapshot, false));
-    return current;
+      return current
+        .edit(this.#payload(snapshot, false))
+        .pipe(Effect.mapError(targetError("Discord edit failed")));
+    });
   }
 }
 

@@ -1,8 +1,9 @@
 import fc from "fast-check";
+import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
-import { BotMessageTarget } from "./target";
+import { BotMessageTarget, MessageTargetError } from "./target";
 
-/** A target whose requests resolve on the microtask queue and can fail. */
+/** A target whose requests run in the Effect runtime and can fail. */
 class Recorder extends BotMessageTarget<number, number> {
   constructor() {
     super("test");
@@ -14,21 +15,31 @@ class Recorder extends BotMessageTarget<number, number> {
   active = 0;
   maxActive = 0;
 
-  protected async send(snapshot: number): Promise<number> {
-    this.active++;
-    this.maxActive = Math.max(this.maxActive, this.active);
-    this.attempts.push(snapshot);
-    try {
-      await Promise.resolve();
-      if (this.failNext > 0) {
-        this.failNext--;
-        throw new Error("platform failure");
-      }
-      this.sent.push(snapshot);
-      return snapshot;
-    } finally {
-      this.active--;
-    }
+  protected send(snapshot: number): Effect.Effect<number, MessageTargetError> {
+    return Effect.suspend(() => {
+      this.active++;
+      this.maxActive = Math.max(this.maxActive, this.active);
+      this.attempts.push(snapshot);
+      const failed = this.failNext > 0;
+      if (failed) this.failNext--;
+      return Effect.sync(() => {
+        this.active--;
+      }).pipe(
+        Effect.andThen(
+          failed
+            ? Effect.fail(
+                new MessageTargetError({
+                  message: "platform failure",
+                  cause: new Error("platform failure"),
+                }),
+              )
+            : Effect.sync(() => {
+                this.sent.push(snapshot);
+                return snapshot;
+              }),
+        ),
+      );
+    });
   }
 
   protected fingerprint(snapshot: number): string {
@@ -40,9 +51,20 @@ class Recorder extends BotMessageTarget<number, number> {
   }
 }
 
+const withTarget = <A, E>(
+  run: (target: Recorder) => Effect.Effect<A, E>,
+): Effect.Effect<A, E> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const target = new Recorder();
+      yield* Effect.forkScoped(target.run);
+      return yield* run(target);
+    }),
+  );
+
 describe("message target machine", () => {
-  it("never overlaps platform requests and never sends after close", async () => {
-    await fc.assert(
+  it("never overlaps platform requests and never sends after close", () =>
+    fc.assert(
       fc.asyncProperty(
         fc.array(
           fc.record({
@@ -52,101 +74,122 @@ describe("message target machine", () => {
           }),
           { maxLength: 40 },
         ),
-        async (actions) => {
-          const target = new Recorder();
-          target.ready.catch(() => {});
-          let closed = false;
-          const queued = new Set<number>();
+        (actions) =>
+          Effect.runPromise(
+            withTarget((target) =>
+              Effect.gen(function* () {
+                let closed = false;
+                const queued = new Set<number>();
 
-          for (const action of actions) {
-            if (closed) break;
-            if (action.fail) target.failNext++;
-            target.queue(action.value);
-            queued.add(action.value);
-            await target.whenIdle();
-            if (action.close) {
-              target.close();
-              closed = true;
-            }
-          }
+                for (const action of actions) {
+                  if (closed) break;
+                  if (action.fail) target.failNext++;
+                  target.queue(action.value);
+                  queued.add(action.value);
+                  yield* target.whenIdle;
+                  if (action.close) {
+                    target.close();
+                    closed = true;
+                  }
+                }
 
-          expect(target.maxActive).toBeLessThanOrEqual(1);
-          for (const value of target.sent) expect(queued.has(value)).toBe(true);
-          if (closed) {
-            expect(target.state).toBe("closed");
-            const before = target.sent.length;
-            target.queue(999);
-            await target.whenIdle();
-            expect(target.sent.length).toBe(before);
-          }
-        },
+                expect(target.maxActive).toBeLessThanOrEqual(1);
+                for (const value of target.sent) expect(queued.has(value)).toBe(true);
+                if (closed) {
+                  expect(target.state).toBe("closed");
+                  const before = target.sent.length;
+                  target.queue(999);
+                  yield* target.whenIdle;
+                  expect(target.sent.length).toBe(before);
+                }
+              }),
+            ),
+          ),
       ),
       { numRuns: 100, endOnFailure: true },
-    );
-  });
+    ));
 
-  it("sends the newest snapshot and skips an unchanged one", async () => {
-    const target = new Recorder();
-    target.queue(1);
-    await target.whenIdle();
-    expect(await target.ready).toBe(1);
-    expect(target.sent).toEqual([1]);
+  it("sends the newest snapshot and skips an unchanged one", () =>
+    Effect.runPromise(
+      withTarget((target) =>
+        Effect.gen(function* () {
+          target.queue(1);
+          yield* target.whenIdle;
+          expect(yield* target.ready).toBe(1);
+          expect(target.sent).toEqual([1]);
 
-    target.queue(1);
-    await target.whenIdle();
-    expect(target.sent).toEqual([1]);
+          target.queue(1);
+          yield* target.whenIdle;
+          expect(target.sent).toEqual([1]);
 
-    target.queue(2);
-    target.queue(3);
-    await target.whenIdle();
-    expect(target.sent.at(-1)).toBe(3);
-  });
+          target.queue(2);
+          target.queue(3);
+          yield* target.whenIdle;
+          expect(target.sent.at(-1)).toBe(3);
+        }),
+      ),
+    ));
 
-  it("retries an identical snapshot after a failed send", async () => {
-    const target = new Recorder();
-    target.queue(1);
-    await target.whenIdle();
-    expect(await target.ready).toBe(1);
+  it("retries an identical snapshot after a failed send", () =>
+    Effect.runPromise(
+      withTarget((target) =>
+        Effect.gen(function* () {
+          target.queue(1);
+          yield* target.whenIdle;
+          expect(yield* target.ready).toBe(1);
 
-    target.failNext = 1;
-    target.queue(2);
-    await target.whenIdle();
-    expect(target.attempts.filter((value) => value === 2)).toHaveLength(1);
-    expect(target.sent).toEqual([1]);
+          target.failNext = 1;
+          target.queue(2);
+          yield* target.whenIdle;
+          expect(target.attempts.filter((value) => value === 2)).toHaveLength(1);
+          expect(target.sent).toEqual([1]);
 
-    // The old implementation advanced `lastSent` before the request, so this
-    // retry was silently skipped and the message stayed stale forever.
-    target.queue(2);
-    await target.whenIdle();
-    expect(target.attempts.filter((value) => value === 2)).toHaveLength(2);
-    expect(target.sent).toEqual([1, 2]);
-  });
+          // The old implementation advanced `lastSent` before the request, so
+          // this retry was silently skipped and the message stayed stale.
+          target.queue(2);
+          yield* target.whenIdle;
+          expect(target.attempts.filter((value) => value === 2)).toHaveLength(2);
+          expect(target.sent).toEqual([1, 2]);
+        }),
+      ),
+    ));
 
-  it("rejects ready when closed before the first message", async () => {
-    const target = new Recorder();
-    target.close();
-    await expect(target.ready).rejects.toThrow("closed before");
-    expect(target.state).toBe("closed");
-  });
+  it("rejects ready when closed before the first message", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const target = new Recorder();
+        target.close();
+        const error = yield* Effect.flip(target.ready);
+        expect(error).toBeInstanceOf(MessageTargetError);
+        expect(error.message).toContain("closed before");
+        expect(target.state).toBe("closed");
+      }),
+    ));
 
-  it("drops the restored state on resume without sending it again", async () => {
-    const target = new Recorder();
-    target.resume(41);
-    target.queue(41);
-    await target.whenIdle();
-    expect(target.sent).toEqual([]);
-    expect(await target.ready).toBe(41);
+  it("drops the restored state on resume without sending it again", () =>
+    Effect.runPromise(
+      withTarget((target) =>
+        Effect.gen(function* () {
+          target.resume(41);
+          target.queue(41);
+          yield* target.whenIdle;
+          expect(target.sent).toEqual([]);
+          expect(yield* target.ready).toBe(41);
 
-    target.queue(42);
-    await target.whenIdle();
-    expect(target.sent).toEqual([42]);
-  });
+          target.queue(42);
+          yield* target.whenIdle;
+          expect(target.sent).toEqual([42]);
+        }),
+      ),
+    ));
 
-  it("is idempotent when closed twice", () => {
-    const target = new Recorder();
-    target.ready.catch(() => {});
-    target.close();
-    target.close();
-    expect(target.state).toBe("closed");
-  });
+  it("is idempotent when closed twice", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const target = new Recorder();
+        target.close();
+        target.close();
+        expect(target.state).toBe("closed");
+      }),
+    ));
 });

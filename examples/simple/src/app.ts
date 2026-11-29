@@ -16,8 +16,7 @@ import {
   TextInput,
 } from "@arona/discord";
 import * as Discord from "@arona/discord";
-import type { Message } from "discord.js";
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 
 const AppMessage = UiSchema.TaggedEnum({
   ClickedIncrement: {},
@@ -30,7 +29,7 @@ const AppMessage = UiSchema.TaggedEnum({
   ChangedSelection: { values: Schema.Array(Schema.String) },
 });
 
-const AppProps = Schema.Struct({ message: Schema.Unknown });
+const AppProps = Schema.Struct({ message: Schema.Struct({ content: Schema.String }) });
 
 export const App = Discord.component({
   name: "App",
@@ -66,11 +65,9 @@ export const App = Discord.component({
     ChangedSelection: ($, message) => $.evolve({ selection: message.values }),
   },
   view: (h, model) => {
-    const message = h.props.message as Message;
-
     return Container(h, {
       children: [
-        Text(h, `-# Original Message: \`${message.content}\``),
+        Text(h, `-# Original Message: \`${h.props.message.content}\``),
         Section(h, {
           accessory: Button(h, {
             onClick: AppMessage.ClickedIncrement(),
@@ -136,7 +133,7 @@ export const App = Discord.component({
             })
           : false,
         Separator(h),
-        Text(h, `-# Updated At \`${new Date().toISOString()}\``),
+        Text(h, `-# Updated At \`${DateTime.formatIso(DateTime.nowUnsafe())}\``),
         model.submitted
           ? Text(
               h,

@@ -8,7 +8,7 @@ import { UiSchema } from "@effect/ui";
 import { Effect, Option, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { ActionRow, Button, Container, Text } from "./components";
-import { AronaDiscordClient } from "./client";
+import { DiscordGatewayClient } from "./gateway-client";
 import { mountSessionMessage } from "./render";
 import {
   asDiscordInteraction,
@@ -18,7 +18,7 @@ import {
   findButtonCustomId,
   findComponent,
 } from "./testing";
-import type { AnyComponent } from "./interactions";
+import type { AnyComponent } from "./core";
 import * as Discord from "./vocabulary";
 
 const CounterMessage = UiSchema.TaggedEnum({ ClickedIncrement: {} });
@@ -62,17 +62,19 @@ const recordOf = async (store: MessageSessionStoreShape, id: string): Promise<Me
 const fakeMessage = (edits: unknown[]) => ({
   id: "message",
   channelId: "channel",
-  edit: async (payload: unknown) => {
-    edits.push(payload);
-    return fakeMessage(edits);
-  },
-  reply: async (payload: unknown) => {
-    edits.push(payload);
-    return fakeMessage(edits);
-  },
+  edit: (payload: unknown) =>
+    Effect.sync(() => {
+      edits.push(payload);
+      return fakeMessage(edits);
+    }),
+  reply: (payload: unknown) =>
+    Effect.sync(() => {
+      edits.push(payload);
+      return fakeMessage(edits);
+    }),
 });
 
-const fakeInteraction = (client: AronaDiscordClient, customId: string, message: unknown) => {
+const fakeInteraction = (client: DiscordGatewayClient, customId: string, message: unknown) => {
   const interaction = {
     customId,
     replied: false,
@@ -85,10 +87,10 @@ const fakeInteraction = (client: AronaDiscordClient, customId: string, message: 
     isModalSubmit: () => false,
     isAutocomplete: () => false,
     isRepliable: () => true,
-    reply: async () => undefined,
-    deferUpdate: async () => {
-      interaction.deferred = true;
-    },
+    reply: () => Effect.undefined,
+    deferUpdate: Effect.sync(() => {
+        interaction.deferred = true;
+      }),
   };
   return asDiscordInteraction(interaction);
 };
@@ -97,12 +99,12 @@ describe("resumable messages", () => {
   it("persists state after mount and after each interaction", async () => {
     const store = await memoryStore();
     const channel = new FakeChannel();
-    const { message, root, session } = await mountSessionMessage(
+    const { message, root, session } = await Effect.runPromise(mountSessionMessage(
       channel.asRef(),
       Counter,
       {},
       { store, componentKey: "SessionCounter", sessionProps: {} },
-    );
+    ));
 
     expect(message.id).toBe("message");
     const initial = await recordOf(store, session.id);
@@ -114,20 +116,20 @@ describe("resumable messages", () => {
     const customId = findButtonCustomId(channel.sent[0]);
     expect(customId).toBe(`ar1.${session.id}.0.a0`);
 
-    await root.interactionListener(fakeButtonInteraction(customId));
+    await Effect.runPromise(root.interactionListener(fakeButtonInteraction(customId)));
     expect(textOf(channel.edits[0])).toBe("# Step: 1");
 
     const updated = await recordOf(store, session.id);
     expect(updated.version).toBe(1);
     expect(updated.state).toBeDefined();
 
-    await root.unmount();
+    await Effect.runPromise(root.close);
   });
 
   it("resumes a message in a fresh mount and continues from its state", async () => {
     const store = await memoryStore();
     const channel = new FakeChannel();
-    const first = await mountSessionMessage(
+    const first = await Effect.runPromise(mountSessionMessage(
       channel.asRef(),
       Counter,
       {},
@@ -136,16 +138,16 @@ describe("resumable messages", () => {
         componentKey: "SessionCounter",
         sessionProps: {},
       },
-    );
+    ));
 
     const firstId = findButtonCustomId(channel.sent[0]);
-    await first.root.interactionListener(fakeButtonInteraction(firstId));
+    await Effect.runPromise(first.root.interactionListener(fakeButtonInteraction(firstId)));
     expect(textOf(channel.edits[0])).toBe("# Step: 1");
     const record = await recordOf(store, first.session.id);
-    await first.root.unmount();
+    await Effect.runPromise(first.root.close);
 
     const edits: unknown[] = [];
-    const resumed = await mountSessionMessage(
+    const resumed = await Effect.runPromise(mountSessionMessage(
       channel.asRef(),
       Counter,
       {},
@@ -156,22 +158,22 @@ describe("resumable messages", () => {
         resume: asDiscordMessage(fakeMessage(edits)),
         skipInitial: true,
       },
-    );
+    ));
 
     expect(edits).toHaveLength(0);
     const resumedId = findButtonCustomId(channel.edits[0]);
-    await resumed.root.interactionListener(fakeButtonInteraction(resumedId));
+    await Effect.runPromise(resumed.root.interactionListener(fakeButtonInteraction(resumedId)));
     expect(textOf(edits[0])).toBe("# Step: 2");
 
     const after = await recordOf(store, record.id);
     expect(after.version).toBe(2);
-    await resumed.root.unmount();
+    await Effect.runPromise(resumed.root.close);
   });
 
   it("resumes from a restarted client and heals a stale interaction", async () => {
     const store = await memoryStore();
     const channel = new FakeChannel();
-    const initial = await mountSessionMessage(
+    const initial = await Effect.runPromise(mountSessionMessage(
       channel.asRef(),
       Counter,
       {},
@@ -180,12 +182,12 @@ describe("resumable messages", () => {
         componentKey: "SessionCounter",
         sessionProps: {},
       },
-    );
+    ));
     const initialId = findButtonCustomId(channel.sent[0]);
-    await initial.root.unmount();
+    await Effect.runPromise(initial.root.close);
 
     const makeClient = () =>
-      new AronaDiscordClient({
+      new DiscordGatewayClient({
         token: "token",
         clientId: "client",
         intents: [],
@@ -194,34 +196,36 @@ describe("resumable messages", () => {
 
     const firstClient = makeClient();
     const firstEdits: unknown[] = [];
-    await firstClient.handleInteraction(
+    await Effect.runPromise(firstClient.handleInteraction(
       fakeInteraction(firstClient, initialId, fakeMessage(firstEdits)),
-    );
+    ));
     expect(textOf(firstEdits[0])).toBe("# Step: 1");
 
     const afterFirst = await recordOf(store, initial.session.id);
     expect(afterFirst.version).toBe(1);
-    await firstClient.destroy();
+    await Effect.runPromise(firstClient.destroy());
 
     const secondClient = makeClient();
     const secondEdits: unknown[] = [];
     const versionOneId = findButtonCustomId(firstEdits[0]);
-    await secondClient.handleInteraction(
+    await Effect.runPromise(secondClient.handleInteraction(
       fakeInteraction(secondClient, versionOneId, fakeMessage(secondEdits)),
-    );
+    ));
     expect(textOf(secondEdits[0])).toBe("# Step: 2");
 
     const afterSecond = await recordOf(store, initial.session.id);
     expect(afterSecond.version).toBe(2);
-    await secondClient.destroy();
+    await Effect.runPromise(secondClient.destroy());
 
     const healer = makeClient();
     const healedEdits: unknown[] = [];
-    await healer.handleInteraction(fakeInteraction(healer, initialId, fakeMessage(healedEdits)));
+    await Effect.runPromise(
+      healer.handleInteraction(fakeInteraction(healer, initialId, fakeMessage(healedEdits))),
+    );
     expect(textOf(healedEdits[0])).toBe("# Step: 2");
 
     const afterHeal = await recordOf(store, initial.session.id);
     expect(afterHeal.version).toBe(2);
-    await healer.destroy();
+    await Effect.runPromise(healer.destroy());
   });
 });

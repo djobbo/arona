@@ -50,7 +50,7 @@ The property tests found real divergence while being written:
 | D1/KV `close`                   | Closing a closed session bumped the version; KV also deleted the message index early.                         | Idempotent close; keep the index until sweep    |
 | D1/KV mutations                 | Closed/expired records still accepted `update`/`setState`/`attachMessage`/`acquire`.                          | `checkSessionMutable` guard in every store      |
 | Both Discord wires              | A gallery silently dropped or mislabelled non-media children.                                                 | Reject non-Media/Canvas children                |
-| JSON wire                       | An empty modal was accepted; `discord.js` rejected it.                                                        | Require at least one modal component            |
+| JSON wire                       | An empty modal was accepted; the builder path rejected it.                                                    | Require at least one modal component            |
 | Both Discord wires              | Checkbox/radio groups with no options passed in JSON but threw in builders.                                   | Require 1–25 options                            |
 | Both Discord wires              | Arbitrary numeric `style` values were passed through (e.g. `0`).                                              | Only accept 1–4, default to `Secondary`         |
 | `BotMessageTarget`              | `lastSent` advanced before the send, so a failed edit was never retried.                                      | Advance only after success; regression property |

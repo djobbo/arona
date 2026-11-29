@@ -3,6 +3,7 @@ import { d1SessionStore, type D1DatabaseLike, type KVNamespaceLike } from "@aron
 import {
   createInteractionsHandler,
   DiscordWorkerClient,
+  DiscordRest,
   type WorkerCommand,
 } from "@arona/discord/worker";
 import { Effect, Redacted } from "effect";
@@ -133,10 +134,10 @@ export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
           ...(runtime.BUILD_ID === undefined ? {} : { build: runtime.BUILD_ID }),
         }).addCommands(options.commands ?? []);
 
+      const rest = yield* DiscordRest;
       const handler = createInteractionsHandler({
         client,
         publicKey: runtime.DISCORD_PUBLIC_KEY,
-        token: runtime.DISCORD_APP_TOKEN,
       });
 
       return {
@@ -148,9 +149,18 @@ export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
               new Response("The Worker request has no Web source", { status: 500 }),
             );
           }
-          const response = yield* Effect.promise(() => handler(source));
+          const response = yield* handler(source).pipe(Effect.provideService(DiscordRest, rest));
           return HttpServerResponse.fromWeb(response);
         }),
       };
-    }),
+    }).pipe(
+      Effect.provide(
+        DiscordRest.layer({
+          token:
+            typeof options.env.DISCORD_APP_TOKEN === "string"
+              ? options.env.DISCORD_APP_TOKEN
+              : Redacted.value(options.env.DISCORD_APP_TOKEN),
+        }),
+      ),
+    ),
   );

@@ -1,5 +1,5 @@
 import { UiSchema } from "@effect/ui";
-import { ActionRow, Button, Container, createWorkerCommand, Text } from "@arona/discord/worker";
+import { ActionRow, Button, Container, SlashCommand, Text } from "@arona/discord/worker";
 import * as Discord from "@arona/discord/worker";
 import { Schema } from "effect";
 
@@ -32,11 +32,7 @@ export const Counter = Discord.component({
     }),
 });
 
-export const counter = createWorkerCommand("counter", {
-  command: {
-    name: "counter",
-    description: "A resumable counter",
-    type: 1,
-  },
+export const counter = SlashCommand.make("counter", {
+  description: "A resumable counter",
   component: Counter,
 });

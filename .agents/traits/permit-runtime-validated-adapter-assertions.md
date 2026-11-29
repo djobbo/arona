@@ -13,6 +13,7 @@ applicability: Applies to project-owned TypeScript source, tests, examples,
 purpose: Allows a narrow, auditable adapter at external boundaries while keeping
   runtime values checked before they receive the target static type.
 ---
+
 ## Runtime-validated adapter
 
 Concrete assertions are allowed only behind a structural runtime check.
@@ -20,10 +21,10 @@ Concrete assertions are allowed only behind a structural runtime check.
 ```ts
 const asSdkPayload = (value: unknown): SdkPayload => {
   if (!isRecord(value) || typeof value["type"] !== "number") {
-    throw new Error("Invalid SDK payload")
+    throw new Error("Invalid SDK payload");
   }
-  return value as SdkPayload
-}
+  return value as SdkPayload;
+};
 
-sdk.send(asSdkPayload(payload))
+sdk.send(asSdkPayload(payload));
 ```

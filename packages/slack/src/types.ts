@@ -1,5 +1,5 @@
 import type { BlockAction, SlackActionMiddlewareArgs, SlackEventMiddlewareArgs } from "@slack/bolt";
-import type { TelemetryHandle } from "@arona/core";
+import type { Duration, Effect } from "effect";
 import type { KnownBlock } from "@slack/types";
 import type { ChatPostMessageResponse, ChatUpdateResponse } from "@slack/web-api";
 import type { AronaSlackClient } from "./client";
@@ -17,7 +17,7 @@ export interface SlackMessageRef {
 }
 
 /** The payload a Slack button handler receives. */
-export type SlackActionPayload = SlackActionMiddlewareArgs<BlockAction>;
+export type SlackActionPayload = SlackActionMiddlewareArgs;
 
 /** A Slack Block Kit block. */
 export type SlackBlock = KnownBlock;
@@ -32,8 +32,8 @@ export interface SlackMessage {
 /** The minimal Web API surface the Slack target uses. */
 export interface SlackWebClient {
   readonly chat: {
-    postMessage(request: SlackPostMessageRequest): Promise<ChatPostMessageResponse>;
-    update(request: SlackUpdateRequest): Promise<ChatUpdateResponse>;
+    postMessage(request: SlackPostMessageRequest): Effect.Effect<ChatPostMessageResponse, unknown>;
+    update(request: SlackUpdateRequest): Effect.Effect<ChatUpdateResponse, unknown>;
   };
 }
 
@@ -54,7 +54,5 @@ export interface SlackUpdateRequest {
 export interface MessageRenderOptions {
   /** Post the rendered message as a thread reply. Defaults to true. */
   readonly replyInThread?: boolean;
-  readonly unmountAfter?: number;
-  /** Telemetry runtime for this message. Defaults to the process-wide runtime. */
-  readonly telemetry?: TelemetryHandle | undefined;
+  readonly unmountAfter?: Duration.Input | undefined;
 }

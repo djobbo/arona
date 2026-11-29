@@ -1,7 +1,7 @@
 import { UiSchema } from "@effect/ui";
 import { ActionRow, Button, Container, Text } from "@arona/discord";
 import * as Discord from "@arona/discord";
-import { createSlashCommand } from "@arona/discord";
+import { SlashCommand } from "@arona/discord";
 import { Schema } from "effect";
 
 const CounterMessage = UiSchema.TaggedEnum({ Clicked: {} });
@@ -33,7 +33,7 @@ export const Counter = Discord.component({
     }),
 });
 
-export const counter = createSlashCommand("counter", {
-  command: (builder) => builder.setDescription("A resumable counter"),
+export const counter = SlashCommand.make("counter", {
+  description: "A resumable counter",
   component: Counter,
 });

@@ -14,7 +14,6 @@
     "@arona/core": "workspace:*",
     "@arona/discord": "workspace:*",
     "@effect/ui": "catalog:",
-    "discord.js": "^14.28.1",
     "effect": "catalog:"
   },
   "devDependencies": {

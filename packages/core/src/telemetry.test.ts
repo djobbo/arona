@@ -1,17 +1,13 @@
-import { Effect } from "effect";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-  Telemetry,
-  configFromEnv,
-  createTelemetry,
-  current,
-  install,
-  uninstall,
-} from "./telemetry";
+import { Effect, Schema } from "effect";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { Telemetry, configFromEnv, layer, withSpan } from "./telemetry";
 
-afterEach(() => {
-  uninstall();
-});
+class TestFailure extends Schema.TaggedError<
+  TestFailure,
+  { readonly brand: unique symbol }
+>()("TestFailure", {
+  message: Schema.String,
+}) {}
 
 describe("configFromEnv", () => {
   it("is disabled without an endpoint", () => {
@@ -89,137 +85,61 @@ describe("configFromEnv", () => {
   });
 });
 
-describe("telemetry handles", () => {
-  it("runs spans and effects through a disabled handle", async () => {
-    const telemetry = createTelemetry({ enabled: false });
-    expect(telemetry.enabled).toBe(false);
-    await expect(telemetry.span("test", async () => 42)).resolves.toBe(42);
-    await expect(
-      telemetry.span("test", { attributes: { platform: "test" } }, async () => "ok"),
-    ).resolves.toBe("ok");
-    await expect(telemetry.run(Effect.succeed("effect"))).resolves.toBe("effect");
-    await expect(
-      telemetry.withSpan(Effect.succeed("span"), "test").pipe(Effect.runPromise),
-    ).resolves.toBe("span");
-    expect(() => telemetry.counter("test")).not.toThrow();
-    expect(() => telemetry.histogram("test", 1)).not.toThrow();
-    await expect(telemetry.flush()).resolves.toBeUndefined();
-    await expect(telemetry.shutdown()).resolves.toBeUndefined();
-  });
+describe("telemetry layers", () => {
+  it("runs spans and effects when exporters are disabled", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const value = yield* withSpan(Effect.succeed(42), "test.operation", {
+          attributes: { "messaging.system": "test" },
+        });
+        expect(value).toBe(42);
+        yield* Telemetry.count("test.counter", 1, { result: "ok" });
+        yield* Telemetry.histogram("test.histogram", 5, { result: "ok" });
+      }).pipe(Effect.provide(layer({ enabled: false }))),
+    ));
 
-  it("runs operations when exporters are disabled", async () => {
-    const telemetry = createTelemetry({
-      enabled: true,
-      traces: false,
-      metrics: false,
-      logs: false,
-    });
-
-    await expect(
-      telemetry.span("test.operation", { attributes: { "messaging.system": "test" } }, async () => {
-        telemetry.counter("test.counter", 1, { result: "ok" });
-        telemetry.histogram("test.histogram", 5, { result: "ok" });
-        return "done";
+  it("propagates span failures", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(
+          withSpan(Effect.fail(new TestFailure({ message: "boom" })), "test.failure"),
+        );
+        expect(error.message).toBe("boom");
       }),
-    ).resolves.toBe("done");
+    ));
 
-    await expect(telemetry.run(telemetry.withSpan(Effect.succeed(1), "test.effect"))).resolves.toBe(
-      1,
-    );
-    telemetry.counter("test.counter");
-    telemetry.histogram("test.histogram", 1);
-    await telemetry.flush();
-    await telemetry.shutdown();
-  });
-
-  it("prints finished spans to the console", async () => {
+  it("prints finished spans to the console", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    const telemetry = createTelemetry({
-      console: true,
-      metrics: false,
-      logs: false,
-    });
-
-    expect(telemetry.enabled).toBe(true);
-    await telemetry.span(
-      "console.operation",
-      { attributes: { "messaging.system": "test" } },
-      async () => 42,
-    );
-    await telemetry.run(
-      telemetry.withSpan(telemetry.withSpan(Effect.succeed(1), "console.child"), "console.parent"),
-    );
-    await telemetry.flush();
-    await telemetry.shutdown();
-
-    const lines = log.mock.calls.map((call) => String(call[0]));
-    expect(
-      lines.some(
-        (line) => line.includes("console.operation") && line.includes("messaging.system=test"),
+    return Effect.runPromise(
+      withSpan(
+        withSpan(Effect.succeed(1), "console.child", {
+          attributes: { "messaging.system": "test" },
+        }),
+        "console.parent",
+      ).pipe(
+        Effect.provide(
+          layer({
+            console: true,
+            traces: true,
+            metrics: false,
+            logs: false,
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            const lines = log.mock.calls.map((call) => String(call[0]));
+            expect(
+              lines.some(
+                (line) =>
+                  line.includes("console.child") && line.includes("messaging.system=test"),
+              ),
+            ).toBe(true);
+            expect(lines.some((line) => line.includes("console.parent"))).toBe(true);
+            expect(lines.some((line) => line.includes("  ✔ console.child"))).toBe(true);
+            log.mockRestore();
+          }),
+        ),
       ),
-    ).toBe(true);
-    expect(lines.some((line) => line.includes("console.parent"))).toBe(true);
-    expect(lines.some((line) => line.includes("  ✔ console.child"))).toBe(true);
-    log.mockRestore();
-  });
-
-  it("propagates span failures", async () => {
-    const telemetry = createTelemetry({
-      enabled: true,
-      traces: false,
-      metrics: false,
-      logs: false,
-    });
-
-    await expect(
-      telemetry.span("test.failure", async () => {
-        throw new Error("boom");
-      }),
-    ).rejects.toThrow("boom");
-
-    await telemetry.shutdown();
-  });
-});
-
-describe("process-wide telemetry", () => {
-  it("installs, returns, and uninstalls the active handle", () => {
-    const telemetry = createTelemetry({ enabled: false });
-    expect(current()).toBe(Telemetry.disabled);
-
-    install(telemetry);
-    expect(current()).toBe(telemetry);
-
-    uninstall(telemetry);
-    expect(current()).toBe(Telemetry.disabled);
-  });
-
-  it("does not replace an explicit install from the environment", () => {
-    const telemetry = createTelemetry({
-      enabled: true,
-      traces: false,
-      metrics: false,
-      logs: false,
-    });
-    install(telemetry);
-
-    const fromEnv = Telemetry.installFromEnv({ enabled: true });
-    expect(fromEnv).toBe(telemetry);
-  });
-
-  it("flushes and shuts down the active runtime", async () => {
-    const telemetry = createTelemetry({
-      enabled: true,
-      traces: false,
-      metrics: false,
-      logs: false,
-    });
-    const flush = vi.spyOn(telemetry, "flush");
-    install(telemetry);
-
-    await Telemetry.flush();
-    await Telemetry.shutdown();
-
-    expect(flush).toHaveBeenCalledOnce();
-    expect(current()).toBe(Telemetry.disabled);
+    );
   });
 });

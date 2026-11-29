@@ -1,8 +1,11 @@
-import { credentials, Services } from "@distilled.cloud/discord";
-import { Effect, Layer, ManagedRuntime, Redacted } from "effect";
+import { DiscordConfig, DiscordREST, DiscordRESTMemoryLive } from "dfx";
+import type { DiscordRESTError } from "dfx/DiscordREST";
+import * as Discord from "dfx/types";
+import { Context, Effect, Layer, Redacted, Schema } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import type { DiscordComponent, MessageAttachment } from "./model";
 
-/** The subset of the Discord REST API Arona needs for HTTP interactions. */
+/** The subset of the Discord REST API Arona needs. */
 export interface DiscordRestOptions {
   readonly token: string;
   /** Defaults to `https://discord.com/api/v10`. */
@@ -11,169 +14,264 @@ export interface DiscordRestOptions {
 
 /** A message or interaction response payload from the renderer. */
 export interface DiscordPayload {
-  readonly content?: string | undefined;
-  readonly components?: ReadonlyArray<unknown> | undefined;
-  readonly files?: ReadonlyArray<unknown> | undefined;
-  readonly flags?: number | undefined;
-  readonly [key: string]: unknown;
+  readonly content?: string | null | undefined;
+  readonly components?: ReadonlyArray<DiscordComponent> | null | undefined;
+  readonly flags?: number | null | undefined;
+  readonly allowed_mentions?: Discord.MessageAllowedMentionsRequest | null | undefined;
+  readonly attachments?: ReadonlyArray<Discord.MessageAttachmentRequest> | null | undefined;
+  readonly files?: ReadonlyArray<MessageAttachment> | undefined;
+  readonly message_reference?: Discord.MessageReferenceRequest | null | undefined;
+  /** Return the created message from an interaction callback. */
+  readonly withResponse?: boolean | undefined;
 }
 
-/** Throws when a payload needs multipart upload, which HTTP mode lacks. */
-export const assertJsonPayload = (payload: DiscordPayload): void => {
-  if (payload.files !== undefined && payload.files.length > 0) {
-    throw new Error(
-      "HTTP interaction messages with file attachments are not supported yet; use multiple components or a URL",
-    );
-  }
+/** A REST operation failed. */
+export class DiscordRestError extends Schema.TaggedError<DiscordRestError, { readonly brand: unique symbol }>()("DiscordRestError", {
+  operation: Schema.String,
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
+const attachmentBody = (
+  payload: DiscordPayload,
+): Omit<DiscordPayload, "files" | "withResponse"> => {
+  const { files, withResponse: _withResponse, ...rest } = payload;
+  if (files === undefined || files.length === 0) return rest;
+  return {
+    ...rest,
+    attachments: files.map((file, index) => ({
+      id: String(index),
+      filename: file.name,
+      ...(file.description === undefined ? {} : { description: file.description }),
+    })),
+  };
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-const toUpdateMessageRequest = (value: unknown): Services.discord.UpdateMessageRequest =>
-  value as Services.discord.UpdateMessageRequest;
-
-const asUpdateMessageRequest = (value: unknown): Services.discord.UpdateMessageRequest => {
-  if (!isRecord(value)) throw new Error("Invalid Discord message update request");
-  return toUpdateMessageRequest(value);
+const toFile = (attachment: MessageAttachment): File => {
+  const data = attachment.data;
+  const bytes =
+    typeof data === "string"
+      ? new TextEncoder().encode(data)
+      : data instanceof Blob
+        ? data
+        : data instanceof ArrayBuffer
+          ? new Uint8Array(data)
+          : Uint8Array.from(data);
+  return new File([bytes], attachment.name);
 };
 
-const toUpdateOriginalWebhookMessageRequest = (
-  value: unknown,
-): Services.discord.UpdateOriginalWebhookMessageRequest =>
-  value as Services.discord.UpdateOriginalWebhookMessageRequest;
+const restLayer = (options: DiscordRestOptions): Layer.Layer<DiscordREST> =>
+  DiscordRESTMemoryLive.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        DiscordConfig.layer({
+          token: Redacted.make(options.token),
+          ...(options.apiBase === undefined ? {} : { rest: { baseUrl: options.apiBase } }),
+        }),
+        FetchHttpClient.layer,
+      ),
+    ),
+  );
 
-const asUpdateOriginalWebhookMessageRequest = (
-  value: unknown,
-): Services.discord.UpdateOriginalWebhookMessageRequest => {
-  if (!isRecord(value)) throw new Error("Invalid Discord webhook update request");
-  return toUpdateOriginalWebhookMessageRequest(value);
-};
-
-const toExecuteWebhookRequestBody = (value: unknown): Services.discord.ExecuteWebhookRequestBody =>
-  value as Services.discord.ExecuteWebhookRequestBody;
-
-const asExecuteWebhookRequestBody = (
-  value: unknown,
-): Services.discord.ExecuteWebhookRequestBody => {
-  if (!isRecord(value)) throw new Error("Invalid Discord webhook body");
-  return toExecuteWebhookRequestBody(value);
-};
-
-const toCreateInteractionResponseRequestBody = (
-  value: unknown,
-): Services.discord.CreateInteractionResponseRequestBody =>
-  value as Services.discord.CreateInteractionResponseRequestBody;
-
-const asCreateInteractionResponseRequestBody = (
-  value: unknown,
-): Services.discord.CreateInteractionResponseRequestBody => {
-  if (!isRecord(value)) throw new Error("Invalid Discord interaction response body");
-  return toCreateInteractionResponseRequestBody(value);
-};
-
-const bodyOf = (payload: DiscordPayload): DiscordPayload => {
-  assertJsonPayload(payload);
-  const { files: _files, ...rest } = payload;
-  return rest;
-};
-
-/**
- * Discord REST over `@distilled.cloud/discord`.
- *
- * Distilled supplies the generated request/response types, auth, retries,
- * rate-limit handling, and Discord's error envelope. Arona keeps the payload
- * conversion and the Worker-safe JSON rules.
- */
-export class DiscordRest {
-  readonly #runtime: ManagedRuntime.ManagedRuntime<any, never>;
-  #closed = false;
-
-  constructor(options: DiscordRestOptions) {
-    const layer = Layer.mergeAll(
-      FetchHttpClient.layer,
-      credentials({
-        token: Redacted.make(options.token),
-        tokenType: "Bot",
-        ...(options.apiBase === undefined ? {} : { apiBaseUrl: options.apiBase }),
-      }),
-    );
-    this.#runtime = ManagedRuntime.make(layer);
-  }
-
-  async #request<A, E, R>(effect: Effect.Effect<A, E, R>): Promise<A> {
-    if (this.#closed) throw new Error("DiscordRest is closed");
-    return this.#runtime.runPromise(effect);
-  }
-
+/** The Effect-native Discord REST surface used by Arona. */
+export interface DiscordRestShape {
   editChannelMessage(
     channelId: string,
     messageId: string,
     payload: DiscordPayload,
-  ): Promise<unknown> {
-    return this.#request(
-      Services.discord.updateMessage(
-        asUpdateMessageRequest({
-          channel_id: channelId,
-          message_id: messageId,
-          ...bodyOf(payload),
-        }),
-      ),
-    );
-  }
-
+  ): Effect.Effect<unknown, DiscordRestError>;
   editOriginal(
     applicationId: string,
     interactionToken: string,
     payload: DiscordPayload,
-  ): Promise<unknown> {
-    return this.#request(
-      Services.discord.updateOriginalWebhookMessage(
-        asUpdateOriginalWebhookMessageRequest({
-          webhook_id: applicationId,
-          webhook_token: interactionToken,
-          with_components: true,
-          ...bodyOf(payload),
-        }),
-      ),
-    );
-  }
-
+  ): Effect.Effect<unknown, DiscordRestError>;
   followUp(
     applicationId: string,
     interactionToken: string,
     payload: DiscordPayload,
-  ): Promise<unknown> {
-    return this.#request(
-      Services.discord.executeWebhook({
-        webhook_id: applicationId,
-        webhook_token: interactionToken,
-        wait: true,
-        with_components: true,
-        body: asExecuteWebhookRequestBody(bodyOf(payload)),
-      }),
-    );
-  }
-
+  ): Effect.Effect<unknown, DiscordRestError>;
+  createMessage(
+    channelId: string,
+    payload: DiscordPayload,
+  ): Effect.Effect<unknown, DiscordRestError>;
+  updateMessage(
+    channelId: string,
+    messageId: string,
+    payload: DiscordPayload,
+  ): Effect.Effect<unknown, DiscordRestError>;
   createInteractionResponse(
     interactionId: string,
     interactionToken: string,
     body: unknown,
-    withResponse = false,
-  ): Promise<unknown> {
-    return this.#request(
-      Services.discord.createInteractionResponse({
-        interaction_id: interactionId,
-        interaction_token: interactionToken,
-        with_response: withResponse,
-        body: asCreateInteractionResponseRequestBody(body),
-      }),
-    );
-  }
-
-  close(): Promise<void> {
-    if (this.#closed) return Promise.resolve();
-    this.#closed = true;
-    return this.#runtime.dispose();
-  }
+    withResponse?: boolean,
+  ): Effect.Effect<unknown, DiscordRestError>;
+  bulkSetApplicationCommands(
+    applicationId: string,
+    commands: ReadonlyArray<unknown>,
+  ): Effect.Effect<Discord.BulkSetApplicationCommands200, DiscordRestError>;
+  bulkSetGuildApplicationCommands(
+    applicationId: string,
+    guildId: string,
+    commands: ReadonlyArray<unknown>,
+  ): Effect.Effect<Discord.BulkSetGuildApplicationCommands200, DiscordRestError>;
+  getGuild(guildId: string): Effect.Effect<Discord.GuildWithCountsResponse, DiscordRestError>;
+  readonly getGatewayUrl: Effect.Effect<string, DiscordRestError>;
+  readonly getBotGateway: Effect.Effect<Discord.GatewayBotResponse, DiscordRestError>;
+  getChannel(channelId: string): Effect.Effect<Discord.GetChannel200, DiscordRestError>;
+  getUser(userId: string): Effect.Effect<Discord.UserResponse, DiscordRestError>;
 }
+
+const makeRest = (): Effect.Effect<DiscordRestShape, never, DiscordREST> =>
+  Effect.gen(function* () {
+    const rest = yield* DiscordREST;
+
+    const run = <A>(
+      operation: string,
+      effect: Effect.Effect<A, DiscordRESTError>,
+    ): Effect.Effect<A, DiscordRestError> =>
+      effect.pipe(
+        Effect.mapError(
+          (cause) =>
+            new DiscordRestError({
+              operation,
+              message: `Discord REST operation ${operation} failed`,
+              cause,
+            }),
+        ),
+      );
+
+    const withFiles = <A>(
+      files: ReadonlyArray<MessageAttachment> | undefined,
+      effect: Effect.Effect<A, DiscordRESTError>,
+    ): Effect.Effect<A, DiscordRESTError> =>
+      files === undefined || files.length === 0
+        ? effect
+        : rest.withFiles(files.map(toFile))(effect);
+
+    return {
+      editChannelMessage: (channelId, messageId, payload) =>
+        run(
+          "editChannelMessage",
+          withFiles(
+            payload.files,
+            rest.updateMessage(
+              channelId,
+              messageId,
+              attachmentBody(payload) as Discord.MessageEditRequestPartial,
+            ),
+          ),
+        ),
+      editOriginal: (applicationId, interactionToken, payload) =>
+        run(
+          "editOriginal",
+          withFiles(
+            payload.files,
+            rest.updateOriginalWebhookMessage(applicationId, interactionToken, {
+              params: { with_components: true },
+              payload: attachmentBody(payload) as Discord.IncomingWebhookUpdateRequestPartial,
+            }),
+          ),
+        ),
+      followUp: (applicationId, interactionToken, payload) =>
+        run(
+          "followUp",
+          withFiles(
+            payload.files,
+            rest.executeWebhook(applicationId, interactionToken, {
+              params: { wait: true, with_components: true },
+              payload: attachmentBody(payload) as Discord.ExecuteWebhookRequest,
+            }),
+          ),
+        ),
+      createMessage: (channelId, payload) =>
+        run(
+          "createMessage",
+          withFiles(
+            payload.files,
+            rest.createMessage(
+              channelId,
+              attachmentBody(payload) as Discord.MessageCreateRequest,
+            ),
+          ),
+        ),
+      updateMessage: (channelId, messageId, payload) =>
+        run(
+          "updateMessage",
+          withFiles(
+            payload.files,
+            rest.updateMessage(
+              channelId,
+              messageId,
+              attachmentBody(payload) as Discord.MessageEditRequestPartial,
+            ),
+          ),
+        ),
+      createInteractionResponse: (interactionId, interactionToken, body, withResponse = false) =>
+        Effect.suspend(() => {
+          const callback = body as {
+            readonly data?: DiscordPayload;
+            readonly [key: string]: unknown;
+          };
+          const files = callback.data?.files ?? [];
+          const data = callback.data === undefined ? undefined : attachmentBody(callback.data);
+          const payload = {
+            ...callback,
+            ...(data === undefined ? {} : { data }),
+          } as Discord.CreateInteractionResponseRequest;
+          return run(
+            "createInteractionResponse",
+            withFiles(
+              files,
+              rest.createInteractionResponse(interactionId, interactionToken, {
+                params: { with_response: withResponse },
+                payload,
+              }),
+            ),
+          );
+        }),
+      bulkSetApplicationCommands: (applicationId, commands) =>
+        run(
+          "bulkSetApplicationCommands",
+          rest.bulkSetApplicationCommands(
+            applicationId,
+            commands as Discord.BulkSetApplicationCommandsRequest,
+          ),
+        ),
+      bulkSetGuildApplicationCommands: (applicationId, guildId, commands) =>
+        run(
+          "bulkSetGuildApplicationCommands",
+          rest.bulkSetGuildApplicationCommands(
+            applicationId,
+            guildId,
+            commands as Discord.BulkSetGuildApplicationCommandsRequest,
+          ),
+        ),
+      getGuild: (guildId) => run("getGuild", rest.getGuild(guildId)),
+      getGatewayUrl: run("getGatewayUrl", rest.getGateway()).pipe(
+        Effect.map((gateway) => gateway.url),
+      ),
+      getBotGateway: run("getBotGateway", rest.getBotGateway()),
+      getChannel: (channelId) => run("getChannel", rest.getChannel(channelId)),
+      getUser: (userId) => run("getUser", rest.getUser(userId)),
+    };
+  });
+
+/**
+ * The Discord REST client as an Effect service.
+ *
+ * The layer owns the dfx rate-limit buckets and HTTP client; callers only see
+ * Effect-returning methods.
+ */
+export class DiscordRest extends Context.Service<DiscordRest, DiscordRestShape>()(
+  "@arona/discord/DiscordRest",
+) {
+  /** Provides a REST client for the lifetime of the layer's Scope. */
+  static readonly layer = (options: DiscordRestOptions): Layer.Layer<DiscordRest> =>
+    Layer.effect(DiscordRest, makeRest()).pipe(Layer.provide(restLayer(options)));
+}
+
+/** Alias for {@link DiscordRest.layer}. */
+export const discordRestLayer = DiscordRest.layer;
+
+/** Backwards-compatible service name. */
+export const DiscordRestService = DiscordRest;

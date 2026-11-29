@@ -14,5 +14,5 @@ writes a production bundle to `dist/index.js`.
 
 In development the example installs a console telemetry runtime, so message,
 event, and interaction spans are printed to the terminal. Swap
-`Telemetry.create({ console: true })` for an OTLP configuration to send traces
+`Telemetry.layer({ console: true })` for an OTLP configuration to send traces
 to a collector instead.

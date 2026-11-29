@@ -35,7 +35,7 @@ const Counter = Discord.component({
 describe("mountMessage", () => {
   it("sends a Components V2 message and re-renders on interaction", async () => {
     const channel = new FakeChannel();
-    const { message, root } = await mountMessage(channel.asRef(), Counter, {});
+    const { message, root } = await Effect.runPromise(mountMessage(channel.asRef(), Counter, {}));
 
     expect(message.id).toBe("message");
     expect(channel.sent).toHaveLength(1);
@@ -47,14 +47,14 @@ describe("mountMessage", () => {
 
     const customId = findButtonCustomId(payload);
     const interaction = fakeButtonInteraction(customId);
-    await root.interactionListener(interaction);
+    await Effect.runPromise(root.interactionListener(interaction));
 
     expect(interaction.deferred).toBe(true);
     expect(channel.edits).toHaveLength(1);
     const edited = findComponent(channel.edits[0], (component) => component.type === 10);
     expect(edited?.content).toBe("# Step: 1");
 
-    await root.unmount();
+    await Effect.runPromise(root.close);
   });
 
   it("closes a scoped message when its Scope ends", async () => {
@@ -76,11 +76,11 @@ describe("mountMessage", () => {
 
   it("closes explicitly and idempotently", async () => {
     const channel = new FakeChannel();
-    const { root } = await mountMessage(channel.asRef(), Counter, {});
+    const { root } = await Effect.runPromise(mountMessage(channel.asRef(), Counter, {}));
 
     expect(root.closed).toBe(false);
-    await Effect.runPromise(root.close());
-    await Effect.runPromise(root.close());
+    await Effect.runPromise(root.close);
+    await Effect.runPromise(root.close);
     expect(root.closed).toBe(true);
   });
 
@@ -104,7 +104,7 @@ describe("mountMessage", () => {
     });
 
     const channel = new FakeChannel();
-    await mountMessage(channel.asRef(), App, {});
+    await Effect.runPromise(mountMessage(channel.asRef(), App, {}));
     const section = findComponent(channel.sent[0], (component) => component.type === 9);
     expect(section).toBeDefined();
     expect(section?.accessory).toMatchObject({ type: 2, label: "Open" });
@@ -122,7 +122,7 @@ describe("mountMessage", () => {
     });
 
     const channel = new FakeChannel();
-    await mountMessage(channel.asRef(), Empty, {});
+    await Effect.runPromise(mountMessage(channel.asRef(), Empty, {}));
     const payload = channel.sent[0] as { content?: string; components: unknown[] };
     expect(payload.components).toEqual([]);
     expect(payload.content).toBe("​");
@@ -151,7 +151,7 @@ describe("mountMessage", () => {
     });
 
     const channel = new FakeChannel();
-    await mountMessage(channel.asRef(), App, {});
+    await Effect.runPromise(mountMessage(channel.asRef(), App, {}));
     const payload = channel.sent[0] as { files: unknown[] };
     expect(payload.files).toHaveLength(1);
   });
@@ -192,16 +192,20 @@ describe("Effect services", () => {
     });
 
     const channel = new FakeChannel();
-    await mountMessage(
-      channel.asRef(),
-      App,
-      {},
-      {
-        layer: LoadGreeting.layer.pipe(Layer.provide(Layer.succeed(Greeting, { value: "hello" }))),
-      },
+    await Effect.runPromise(
+      mountMessage(
+        channel.asRef(),
+        App,
+        {},
+        {
+          layer: LoadGreeting.layer.pipe(
+            Layer.provide(Layer.succeed(Greeting, { value: "hello" })),
+          ),
+        },
+      ),
     );
 
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await Effect.runPromise(Effect.sleep("10 millis"));
     const text = findComponent(channel.edits[0] ?? channel.sent[0], (c) => c.type === 10);
     expect(text?.content).toBe("hello");
   });

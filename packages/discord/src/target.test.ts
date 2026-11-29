@@ -1,11 +1,11 @@
-import { TextDisplayBuilder } from "discord.js";
+import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { DiscordMessageTarget } from "./target";
 import type { MessageSnapshot, WorkerInteractionRef } from "./types";
 
 const snapshot: MessageSnapshot = { components: [], files: [] };
 const nextSnapshot: MessageSnapshot = {
-  components: [new TextDisplayBuilder({ content: "next" }).toJSON()],
+  components: [{ type: 10, content: "next" }],
   files: [],
 };
 
@@ -14,64 +14,101 @@ const interaction = () => {
   const message = {
     id: "message",
     channelId: "channel",
-    edit: async () => {
-      calls.edits++;
-      return message;
-    },
-    reply: async () => message,
+    edit: () =>
+      Effect.sync(() => {
+        calls.edits++;
+        return message;
+      }),
+    reply: () => Effect.succeed(message),
   };
   const ref = {
     isRepliable: () => true,
-    reply: async () => {
-      calls.replies++;
-      return { resource: { message } };
-    },
-    editReply: async () => {
-      calls.edits++;
-      return message;
-    },
+    reply: () =>
+      Effect.sync(() => {
+        calls.replies++;
+        return { resource: { message } };
+      }),
+    editReply: () =>
+      Effect.sync(() => {
+        calls.edits++;
+        return message;
+      }),
   } satisfies WorkerInteractionRef;
   return { ref, calls, message };
 };
 
+const run = <A>(effect: Effect.Effect<A, unknown>): Promise<A> => Effect.runPromise(effect);
+
+const withTarget = <A>(target: DiscordMessageTarget, effect: Effect.Effect<A, unknown>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* Effect.forkScoped(target.run);
+      return yield* effect;
+    }),
+  );
+
 describe("DiscordMessageTarget", () => {
-  it("edits an ephemeral interaction reply with editReply", async () => {
-    const { ref, calls } = interaction();
-    const target = new DiscordMessageTarget(ref, { ephemeral: true });
-    target.queue(snapshot);
-    expect(await target.ready).toBeDefined();
-    await target.whenIdle();
-    expect(calls.replies).toBe(1);
+  it("edits an ephemeral interaction reply with editReply", () =>
+    run(
+      Effect.gen(function* () {
+        const { ref, calls } = interaction();
+        const target = new DiscordMessageTarget(ref, { ephemeral: true });
+        yield* withTarget(
+          target,
+          Effect.gen(function* () {
+            target.queue(snapshot);
+            expect(yield* target.ready).toBeDefined();
+            yield* target.whenIdle;
+            expect(calls.replies).toBe(1);
 
-    target.queue(nextSnapshot);
-    await target.whenIdle();
-    // An ephemeral message cannot be fetched/edited as a channel message.
-    expect(calls.edits).toBe(1);
-  });
+            target.queue(nextSnapshot);
+            yield* target.whenIdle;
+            // An ephemeral message cannot be fetched/edited as a channel message.
+            expect(calls.edits).toBe(1);
+          }),
+        );
+      }),
+    ));
 
-  it("edits a normal interaction reply through the message", async () => {
-    const { ref, calls, message } = interaction();
-    const target = new DiscordMessageTarget(ref);
-    target.queue(snapshot);
-    await target.ready;
-    await target.whenIdle();
-    expect(calls.replies).toBe(1);
+  it("edits a normal interaction reply through the message", () =>
+    run(
+      Effect.gen(function* () {
+        const { ref, calls, message } = interaction();
+        const target = new DiscordMessageTarget(ref);
+        yield* withTarget(
+          target,
+          Effect.gen(function* () {
+            target.queue(snapshot);
+            yield* target.ready;
+            yield* target.whenIdle;
+            expect(calls.replies).toBe(1);
 
-    target.queue(nextSnapshot);
-    await target.whenIdle();
-    expect(calls.edits).toBe(1);
-    expect(target.message).toBe(message);
-  });
+            target.queue(nextSnapshot);
+            yield* target.whenIdle;
+            expect(calls.edits).toBe(1);
+            expect(target.message).toBe(message);
+          }),
+        );
+      }),
+    ));
 
-  it("does not send the same snapshot twice", async () => {
-    const { ref, calls } = interaction();
-    const target = new DiscordMessageTarget(ref);
-    target.queue(snapshot);
-    await target.ready;
-    await target.whenIdle();
-    target.queue(snapshot);
-    await target.whenIdle();
-    expect(calls.replies).toBe(1);
-    expect(calls.edits).toBe(0);
-  });
+  it("does not send the same snapshot twice", () =>
+    run(
+      Effect.gen(function* () {
+        const { ref, calls } = interaction();
+        const target = new DiscordMessageTarget(ref);
+        yield* withTarget(
+          target,
+          Effect.gen(function* () {
+            target.queue(snapshot);
+            yield* target.ready;
+            yield* target.whenIdle;
+            target.queue(snapshot);
+            yield* target.whenIdle;
+            expect(calls.replies).toBe(1);
+            expect(calls.edits).toBe(0);
+          }),
+        );
+      }),
+    ));
 });

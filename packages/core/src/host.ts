@@ -1,4 +1,5 @@
 import type { Renderer, View } from "@effect/ui";
+import { SecureRandom } from "effect/crypto";
 import { BotNode } from "./node";
 import { encodeInteractionId, MAX_INTERACTION_ID_LENGTH } from "./session";
 
@@ -38,7 +39,7 @@ export class BotHost implements Renderer.Host<BotNode> {
 
   constructor(options: BotHostOptions) {
     this.platform = options.name;
-    this.prefix = options.prefix ?? crypto.randomUUID().slice(0, 8);
+    this.prefix = options.prefix ?? SecureRandom.uuidV4Unsafe().slice(0, 8);
     this.elements = [options.name];
     this.container = new BotNode("#root", `${this.prefix}-root`);
     this.#interactiveTags = options.interactiveTags ?? new Set();

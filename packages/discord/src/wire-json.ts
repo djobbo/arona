@@ -1,28 +1,47 @@
 import { EMPTY_STRING } from "./constants";
 import { collectModals, inputCustomId, isModalField, modalValues } from "./modal";
+import type { AttachmentData, DiscordComponent, MessageAttachment } from "./model";
 import type { DiscordNode } from "./node";
-import type { APIMessageTopLevelComponent } from "discord.js";
 import type { MessageSnapshot } from "./types";
 import type { DiscordWire } from "./wire";
 
 type Json = Record<string, unknown>;
+
+/** Encodes local files and SVG canvases into Discord upload descriptors. */
+export interface AttachmentEncoder {
+  readonly file: (data: AttachmentData, name: string) => MessageAttachment;
+  readonly canvas: (
+    svg: string,
+    options: {
+      readonly width: number;
+      readonly name: string;
+    },
+  ) => MessageAttachment;
+}
+
+interface Emit {
+  readonly files: MessageAttachment[];
+  readonly encoder: AttachmentEncoder | undefined;
+}
 
 const value = (node: DiscordNode, name: string): unknown => node.props[name] ?? node.attrs[name];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-const isMessageComponent = (value: unknown): value is APIMessageTopLevelComponent =>
+const isMessageComponent = (value: unknown): value is DiscordComponent =>
   isRecord(value) && typeof value["type"] === "number";
 
-const messageComponents = (values: Json[]): ReadonlyArray<APIMessageTopLevelComponent> => {
-  const out: APIMessageTopLevelComponent[] = [];
+const messageComponents = (values: Json[]): ReadonlyArray<DiscordComponent> => {
+  const out: DiscordComponent[] = [];
   for (const value of values) {
     if (!isMessageComponent(value)) throw new Error("Invalid Discord message component");
     out.push(value);
   }
   return out;
 };
+
+const uploadedUrl = (attachment: MessageAttachment): string => `attachment://${attachment.name}`;
 
 const stringValue = (node: DiscordNode, name: string): string | undefined => {
   const found = value(node, name);
@@ -57,6 +76,12 @@ const stringArrayValue = (node: DiscordNode, name: string): ReadonlyArray<string
 
 const labelOf = (node: DiscordNode): string => node.textContent();
 
+const emojiValue = (node: DiscordNode): unknown => {
+  const emoji = value(node, "emoji");
+  if (typeof emoji === "string") return { name: emoji };
+  return emoji;
+};
+
 const buttonStyles: Record<string, number> = {
   Primary: 1,
   Secondary: 2,
@@ -69,7 +94,8 @@ const buttonStyle = (node: DiscordNode): number => {
   if (typeof found === "number" && (found === 1 || found === 2 || found === 3 || found === 4)) {
     return found;
   }
-  if (typeof found === "string" && found in buttonStyles) return buttonStyles[found] as number;
+  if (typeof found === "string" && Object.hasOwn(buttonStyles, found))
+    return buttonStyles[found] as number;
   return 2;
 };
 
@@ -78,57 +104,104 @@ const textInputStyle = (node: DiscordNode): number => {
   return found === "Paragraph" || found === 2 ? 2 : 1;
 };
 
+const colorNames: Record<string, number> = {
+  Red: 0xed4245,
+  Green: 0x57f287,
+  Blue: 0x3498db,
+  Yellow: 0xfee75c,
+  Purple: 0x9b59b6,
+  Orange: 0xe67e22,
+  Pink: 0xeb459e,
+  White: 0xffffff,
+  Black: 0x000000,
+  Default: 0x000000,
+};
+
 const resolveColor = (input: string): number | undefined => {
   if (/^#[0-9a-f]{6}$/i.test(input)) return Number.parseInt(input.slice(1), 16);
   if (/^[0-9a-f]{6}$/i.test(input)) return Number.parseInt(input, 16);
-  return undefined;
+  return colorNames[input];
 };
 
-const mediaItem = (node: DiscordNode): Json | null => {
+const mediaItem = (node: DiscordNode, emit: Emit): Json | null => {
   const description = stringValue(node, "description");
   const spoiler = booleanValue(node, "spoiler");
   const url = stringValue(node, "url");
-  if (!url) {
-    throw new Error(
-      `Media ${node.id} uses an uploaded file, which the Worker profile does not support; use a URL`,
-    );
+  if (url) {
+    return {
+      media: { url },
+      ...(description ? { description } : {}),
+      ...(spoiler !== undefined ? { spoiler } : {}),
+    };
   }
-  return {
-    media: { url },
-    ...(description ? { description } : {}),
-    ...(spoiler !== undefined ? { spoiler } : {}),
-  };
+  const file = value(node, "file") as AttachmentData | undefined;
+  if (file !== undefined) {
+    if (emit.encoder === undefined) {
+      throw new Error(
+        `Media ${node.id} uses an uploaded file, which the Worker profile does not support; use a URL`,
+      );
+    }
+    const attachment = emit.encoder.file(file, stringValue(node, "name") ?? `${node.id}.png`);
+    emit.files.push(attachment);
+    return {
+      media: { url: uploadedUrl(attachment) },
+      ...(description ? { description } : {}),
+      ...(spoiler !== undefined ? { spoiler } : {}),
+    };
+  }
+  return null;
 };
 
-const thumbnailItem = (node: DiscordNode): Json | null => {
+const thumbnailItem = (node: DiscordNode, emit: Emit): Json | null => {
   const description = stringValue(node, "description");
   const spoiler = booleanValue(node, "spoiler");
   const url = stringValue(node, "url");
-  if (!url) {
+  if (url) {
+    return {
+      type: 11,
+      media: { url },
+      ...(description ? { description } : {}),
+      ...(spoiler !== undefined ? { spoiler } : {}),
+    };
+  }
+  const file = value(node, "file") as AttachmentData | undefined;
+  if (file === undefined) return null;
+  if (emit.encoder === undefined) {
     throw new Error(
       `Thumbnail ${node.id} uses an uploaded file, which the Worker profile does not support; use a URL`,
     );
   }
+  const attachment = emit.encoder.file(file, stringValue(node, "name") ?? `${node.id}.png`);
+  emit.files.push(attachment);
   return {
-    media: { url },
+    type: 11,
+    media: { url: uploadedUrl(attachment) },
     ...(description ? { description } : {}),
     ...(spoiler !== undefined ? { spoiler } : {}),
   };
 };
 
-const canvasItem = (node: DiscordNode): Json | null => {
+const canvasItem = (node: DiscordNode, emit: Emit): Json | null => {
   const url = stringValue(node, "url");
-  if (!url) {
+  if (url) return { media: { url } };
+  const svg = stringValue(node, "svg");
+  if (svg === undefined) return null;
+  if (emit.encoder === undefined) {
     throw new Error(
       `Canvas ${node.id} needs a pre-rendered url in the Worker profile; SVG rendering requires Resvg`,
     );
   }
-  return { media: { url } };
+  const attachment = emit.encoder.canvas(svg, {
+    width: numberValue(node, "width") ?? 800,
+    name: stringValue(node, "name") ?? `${node.id}.png`,
+  });
+  emit.files.push(attachment);
+  return { media: { url: uploadedUrl(attachment) } };
 };
 
 const serializeButton = (node: DiscordNode): Json | null => {
   const label = stringValue(node, "label") ?? labelOf(node);
-  const emoji = value(node, "emoji");
+  const emoji = emojiValue(node);
   const customId = node.customId ?? stringValue(node, "customId") ?? node.id;
   const labelValue = label || (emoji === undefined ? EMPTY_STRING : undefined);
   return {
@@ -157,7 +230,7 @@ const serializeOption = (node: DiscordNode): Json | null => {
   const optionValue = stringValue(node, "value");
   if (!optionValue) return null;
   const description = stringValue(node, "description");
-  const emoji = value(node, "emoji");
+  const emoji = emojiValue(node);
   return {
     value: optionValue,
     label: stringValue(node, "label") ?? labelOf(node) ?? optionValue,
@@ -284,25 +357,25 @@ const serializeAction = (node: DiscordNode): Json | null => {
   }
 };
 
-const serializeAccessory = (node: DiscordNode): Json | null => {
+const serializeAccessory = (node: DiscordNode, emit: Emit): Json | null => {
   switch (node.tag) {
     case "button":
       return serializeButton(node);
     case "linkButton":
       return serializeLinkButton(node);
     case "thumbnail":
-      return thumbnailItem(node);
+      return thumbnailItem(node, emit);
     default:
       return null;
   }
 };
 
-const serializeSection = (node: DiscordNode): Json[] => {
+const serializeSection = (node: DiscordNode, emit: Emit): Json[] => {
   const textComponents = node.children
     .filter((child) => child.tag === "text")
     .map((child) => ({ type: 10, content: labelOf(child) || EMPTY_STRING }));
   const accessoryNode = node.children.find((child) => child.attrs.role === "accessory");
-  const accessory = accessoryNode ? serializeAccessory(accessoryNode) : null;
+  const accessory = accessoryNode ? serializeAccessory(accessoryNode, emit) : null;
   if (!accessory) throw new Error(`Section ${node.id} has no accessory`);
   return [
     {
@@ -336,8 +409,8 @@ const serializeActionRow = (node: DiscordNode): Json | null => {
   return { type: 1, components };
 };
 
-const serializeContainer = (node: DiscordNode): Json | null => {
-  const components = serializeTopLevelChildren(node.children);
+const serializeContainer = (node: DiscordNode, emit: Emit): Json | null => {
+  const components = serializeTopLevelChildren(node.children, emit);
   if (components.length === 0) return null;
   const accentColor = stringValue(node, "accentColor");
   const spoiler = booleanValue(node, "spoiler");
@@ -350,25 +423,41 @@ const serializeContainer = (node: DiscordNode): Json | null => {
   };
 };
 
-const serializeFile = (node: DiscordNode): Json | null => {
+const serializeFile = (node: DiscordNode, emit: Emit): Json | null => {
   const url = stringValue(node, "url");
-  if (!url) {
+  if (url) {
+    const spoiler = booleanValue(node, "spoiler");
+    return { type: 13, file: { url }, ...(spoiler === undefined ? {} : { spoiler }) };
+  }
+  const file = value(node, "file") as AttachmentData | undefined;
+  if (file === undefined) {
     throw new Error(
       `File ${node.id} requires a url in the Worker profile; uploaded buffers are not supported`,
     );
   }
+  if (emit.encoder === undefined) {
+    throw new Error(
+      `File ${node.id} uses an uploaded file, which the Worker profile does not support; use a URL`,
+    );
+  }
+  const attachment = emit.encoder.file(file, stringValue(node, "name") ?? `${node.id}.bin`);
+  emit.files.push(attachment);
   const spoiler = booleanValue(node, "spoiler");
-  return { type: 13, file: { url }, ...(spoiler === undefined ? {} : { spoiler }) };
+  return {
+    type: 13,
+    file: { url: uploadedUrl(attachment) },
+    ...(spoiler === undefined ? {} : { spoiler }),
+  };
 };
 
-const serializeGallery = (node: DiscordNode): Json | null => {
+const serializeGallery = (node: DiscordNode, emit: Emit): Json | null => {
   for (const child of node.children) {
     if (child.tag !== "media" && child.tag !== "canvas") {
       throw new Error(`Gallery ${node.id} can contain only Media or Canvas, not <${child.tag}>`);
     }
   }
   const items = node.children
-    .map((child) => (child.tag === "canvas" ? canvasItem(child) : mediaItem(child)))
+    .map((child) => (child.tag === "canvas" ? canvasItem(child, emit) : mediaItem(child, emit)))
     .filter((item): item is Json => item !== null);
   if (items.length === 0) return null;
   return { type: 12, items };
@@ -393,15 +482,15 @@ const modalOnlyTags = new Set([
   "fileUpload",
 ]);
 
-const serializeTopLevelChildren = (nodes: ReadonlyArray<DiscordNode>): Json[] => {
+const serializeTopLevelChildren = (nodes: ReadonlyArray<DiscordNode>, emit: Emit): Json[] => {
   const out: Json[] = [];
   for (const node of nodes) {
     switch (node.tag) {
       case "fragment":
-        out.push(...serializeTopLevelChildren(node.children));
+        out.push(...serializeTopLevelChildren(node.children, emit));
         break;
       case "container": {
-        const container = serializeContainer(node);
+        const container = serializeContainer(node, emit);
         if (container) out.push(container);
         break;
       }
@@ -418,7 +507,7 @@ const serializeTopLevelChildren = (nodes: ReadonlyArray<DiscordNode>): Json[] =>
         break;
       }
       case "section":
-        out.push(...serializeSection(node));
+        out.push(...serializeSection(node, emit));
         break;
       case "actionRow": {
         const row = serializeActionRow(node);
@@ -426,14 +515,14 @@ const serializeTopLevelChildren = (nodes: ReadonlyArray<DiscordNode>): Json[] =>
         break;
       }
       case "gallery": {
-        const gallery = serializeGallery(node);
+        const gallery = serializeGallery(node, emit);
         if (gallery) out.push(gallery);
         break;
       }
       case "thumbnail":
         throw new Error("thumbnail must be a Section accessory");
       case "file": {
-        const file = serializeFile(node);
+        const file = serializeFile(node, emit);
         if (file) out.push(file);
         break;
       }
@@ -450,16 +539,22 @@ const serializeTopLevelChildren = (nodes: ReadonlyArray<DiscordNode>): Json[] =>
         if (modalOnlyTags.has(node.tag)) {
           throw new Error(`${node.tag} must be inside a Modal`);
         }
-        out.push(...serializeTopLevelChildren(node.children));
+        out.push(...serializeTopLevelChildren(node.children, emit));
     }
   }
   return out;
 };
 
-export const serializeJsonMessage = (root: DiscordNode): MessageSnapshot => ({
-  components: messageComponents(serializeTopLevelChildren(root.children)),
-  files: [],
-});
+export const serializeJsonMessage = (
+  root: DiscordNode,
+  encoder?: AttachmentEncoder,
+): MessageSnapshot => {
+  const emit: Emit = { files: [], encoder };
+  return {
+    components: messageComponents(serializeTopLevelChildren(root.children, emit)),
+    files: emit.files,
+  };
+};
 
 const groupOptions = (node: DiscordNode): Json[] =>
   node.children
@@ -584,7 +679,13 @@ const buildLabel = (labelNode: DiscordNode, field: DiscordNode): Json => {
   };
 };
 
-export const buildJsonModal = (node: DiscordNode): Json => {
+export interface ModalJson {
+  readonly custom_id: string;
+  readonly title: string;
+  readonly components: ReadonlyArray<Json>;
+}
+
+export const buildJsonModal = (node: DiscordNode): ModalJson => {
   const components: Json[] = [];
   let labelCount = 0;
   for (const child of node.children) {
@@ -617,10 +718,13 @@ export const buildJsonModal = (node: DiscordNode): Json => {
   };
 };
 
-/** The Worker serializer: plain Components V2 JSON, no discord.js or Resvg. */
-export const jsonWire: DiscordWire = {
-  serializeMessage: serializeJsonMessage,
+/** Creates a wire. The default wire is URL-only for Worker safety. */
+export const createJsonWire = (encoder?: AttachmentEncoder): DiscordWire => ({
+  serializeMessage: (root) => serializeJsonMessage(root, encoder),
   buildModal: buildJsonModal,
   modalValues,
   collectModals,
-};
+});
+
+/** The Worker serializer: plain Components V2 JSON, no Node-only rendering. */
+export const jsonWire: DiscordWire = createJsonWire();

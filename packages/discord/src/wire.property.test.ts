@@ -5,10 +5,9 @@ import { buildModal, serializeMessage } from "./serialize";
 import { buildJsonModal, serializeJsonMessage } from "./wire-json";
 
 /**
- * The gateway serializer (`discord.js` builders) and the Worker serializer
- * (plain JSON) implement the same Components V2 rules twice. This property
- * checks rule parity: for a random tree, both must accept it or both must
- * reject it, and accepted trees must have the same component shape.
+ * The Node and Worker wires implement the same Components V2 rules. This
+ * property checks rule parity: for a random tree, both must accept it or both
+ * must reject it, and accepted trees must have the same component shape.
  */
 
 type LeafKind =
@@ -252,7 +251,7 @@ const buildModalTree = (spec: ModalSpec): DiscordNode => {
 const modalOutcome = (spec: ModalSpec, worker: boolean) => {
   const modal = buildModalTree(spec);
   try {
-    const value = worker ? buildJsonModal(modal) : buildModal(modal).toJSON();
+    const value = worker ? buildJsonModal(modal) : buildModal(modal);
     return { ok: true as const, shape: shape(value) };
   } catch (error) {
     return { ok: false as const, error: String(error) };

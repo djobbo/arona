@@ -95,27 +95,26 @@ DiscordWorkerClient(...)` instead of `commands`.
 
 `@arona/discord/worker` is the Worker-safe renderer and runtime:
 
-- `DiscordWorkerClient` — commands, component registry, and session resume
-  without extending discord.js `Client`.
-- `createWorkerCommand` — a command descriptor with Distilled-typed JSON for
-  registration and an optional component mount.
+- `DiscordWorkerClient` — the shared command/component/session core with an
+  HTTP interaction transport.
+- `SlashCommand` — the same contract/implementation API as the gateway entry,
+  producing dfx-compatible registration JSON.
 - `mountJsonMessage` / `mountJsonSessionMessage` — render through `jsonWire`.
-- `jsonWire` — plain Components V2 JSON, no discord.js builders and no Resvg.
+- `jsonWire` — plain Components V2 JSON, no Node-only rendering.
 
-The Node/gateway entry (`@arona/discord`) still uses discord.js builders and
-Resvg. Choose the entry per runtime; do not import the Node barrel from a
-Worker.
+The Node/gateway entry (`@arona/discord`) uses the same JSON wire plus Resvg
+for local file and Canvas uploads. Choose the entry per runtime; do not import
+the Node barrel from a Worker.
 
-Register commands from typed JSON with `registerWorkerCommands` (Distilled's
+Register commands from typed JSON with `registerWorkerCommands` (dfx's
 bulk-set endpoint):
 
 ```ts
-await registerWorkerCommands({
+yield* registerWorkerCommands({
   applicationId,
-  token,
   guildId, // optional
   commands: [counter.json],
-});
+}).pipe(Effect.provide(DiscordRest.layer({ token })));
 ```
 
 Worker limitations:
@@ -132,8 +131,8 @@ Worker limitations:
 // src/worker.ts
 import {
   createInteractionsHandler,
-  createWorkerCommand,
   DiscordWorkerClient,
+  SlashCommand,
 } from "@arona/discord/worker";
 import { d1SessionStore } from "@arona/cloudflare";
 import type { ApiEnv } from "../alchemy.run.ts";
@@ -144,16 +143,13 @@ export default {
     const client = new DiscordWorkerClient({
       sessions: d1SessionStore(env.DB),
       build: env.BUILD_ID,
-    }).addCommands([
-      createWorkerCommand("counter", {
-        command: {
-          name: "counter",
+      commands: [
+        SlashCommand.make("counter", {
           description: "A resumable counter",
-          type: 1,
-        },
-        component: Counter,
-      }),
-    ]);
+          component: Counter,
+        }),
+      ],
+    });
 
     return createInteractionsHandler({
       client,
@@ -167,27 +163,22 @@ export default {
 };
 ```
 
-## Distilled Discord
+## dfx
 
-[`@distilled.cloud/discord`](https://github.com/alchemy-run/distilled/tree/main/packages/discord)
-is an Effect-native Discord REST SDK generated from Discord's OpenAPI model.
-It is a good fit for the Worker profile:
+[`dfx`](https://github.com/tim-smart/dfx) is an Effect-native Discord SDK
+generated from Discord's OpenAPI model. Arona uses it for both transports:
 
-- it exports a `worker` condition and has no gateway/Node dependencies;
-- it provides `createInteractionResponse`, `updateOriginalWebhookMessage`,
-  `createMessage`, `updateMessage`, `executeWebhook`, and the rest of the REST
-  surface as Effect operations over `effect/http/HttpClient`;
-- its generated request types include Components V2, modal callbacks, and
-  interaction responses, so they can type a plain-JSON serializer without
-  `discord.js`;
-- `Credentials` / `DiscordProtocol` handle the bot token, rate limits, and
-  Discord's error envelope.
+- the generated REST client handles auth, rate-limit buckets, retries and
+  Discord's error envelope, and includes Components V2 request types;
+- `withFiles` adds the multipart upload path;
+- `DiscordGateway` owns sharding, identify/resume, heartbeat and reconnect,
+  with a raw dispatch stream;
+- the Worker profile uses the REST client over `FetchHttpClient` and keeps
+  Arona's Fetch interactions handler and Ed25519 verification.
 
-It does **not** provide inbound interaction object types, Ed25519 request
-verification, component routing, or the gateway. Arona should keep its raw
-interaction shim and verification, and use Distilled for the Worker's REST
-calls and JSON component types. The Node/gateway renderer keeps discord.js; the Worker profile is the
-split between Distilled and Arona.
+Arona's remaining interaction classes (`RestInteraction`, `RestOptions`,
+`RestModalFields`) translate raw payloads into the method-shaped surface the
+renderer uses. They are transport adapters, not a second REST client.
 
 A runnable Worker example lives in `examples/alchemy`.
 

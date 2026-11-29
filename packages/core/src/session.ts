@@ -2,6 +2,7 @@ import type { Renderer } from "@effect/ui";
 import {
   Context,
   Data,
+  DateTime,
   Effect,
   FileSystem,
   HashMap,
@@ -11,6 +12,7 @@ import {
   Path,
   PlatformError,
   Ref,
+  Schema,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import type { FileSystem as FileSystemService } from "effect/FileSystem";
@@ -34,11 +36,15 @@ export const INTERACTION_ID_PREFIX = "ar1";
 export const MAX_INTERACTION_ID_LENGTH = 100;
 
 /** Where a resumed message lives on the platform. */
-export interface SessionMessageRef {
-  readonly id: string;
-  readonly channelId?: string | undefined;
-  readonly guildId?: string | undefined;
-}
+export const SessionMessageRef = Schema.Struct({
+  id: Schema.String,
+  channelId: Schema.optional(Schema.String),
+  guildId: Schema.optional(Schema.String),
+});
+export type SessionMessageRef = typeof SessionMessageRef.Type;
+
+/** The encoded Effect UI model tree persisted for one message. */
+export const MessageSessionState = Schema.Record(Schema.String, Schema.Unknown);
 
 /**
  * Everything needed to rebuild one rendered message in another process.
@@ -46,32 +52,34 @@ export interface SessionMessageRef {
  * `state` is the encoded Effect UI model tree from `Root.snapshot`. `props`
  * is caller-encoded and must be serialisable when the store is durable.
  */
-export interface MessageSession {
-  readonly id: string;
+export const MessageSessionSchema = Schema.Struct({
+  id: Schema.String,
   /** The state version the message on the platform shows. Bumped per interaction. */
-  readonly version: number;
-  readonly status: SessionStatus;
+  version: Schema.Int,
+  status: Schema.Literals(["pending", "active", "closed"]),
   /** Registered component key, resolved by the platform integration. */
-  readonly component: string;
+  component: Schema.String,
   /** Application build fingerprint. Empty means "do not check". */
-  readonly build: string;
-  readonly props: unknown;
-  readonly state: Renderer.State | undefined;
-  readonly message?: SessionMessageRef | undefined;
-  readonly ephemeral: boolean;
-  readonly createdAt: number;
-  readonly updatedAt: number;
-  readonly expiresAt?: number | undefined;
-  readonly lastInteractionId?: string | undefined;
-}
+  build: Schema.String,
+  props: Schema.Unknown,
+  state: Schema.optional(MessageSessionState),
+  message: Schema.optional(SessionMessageRef),
+  ephemeral: Schema.Boolean,
+  createdAt: Schema.Finite,
+  updatedAt: Schema.Finite,
+  expiresAt: Schema.optional(Schema.Finite),
+  lastInteractionId: Schema.optional(Schema.String),
+});
+export type MessageSession = typeof MessageSessionSchema.Type;
 
 /** The session pieces encoded in every generated interaction id. */
-export interface InteractionIdParts {
-  readonly sessionId: string;
-  readonly version: number;
+export const InteractionIdParts = Schema.Struct({
+  sessionId: Schema.String,
+  version: Schema.Int,
   /** The node's own key: an auto ordinal or the author's custom id. */
-  readonly key: string;
-}
+  key: Schema.String,
+});
+export type InteractionIdParts = typeof InteractionIdParts.Type;
 
 /** A store could not complete an operation. */
 export class SessionStoreError extends Data.TaggedError("SessionStoreError")<{
@@ -211,6 +219,9 @@ export const parseInteractionId = (
 
 const storeError = (message: string, cause: unknown): SessionStoreError =>
   new SessionStoreError({ message, cause });
+
+/** Uses Effect's DateTime module rather than the ambient `Date` clock. */
+const nowMillis = (): number => DateTime.toEpochMillis(DateTime.nowUnsafe());
 
 /** Effect 4's `HashMap.get` returns an Option; stores use `undefined` holes. */
 const hget = <K, V>(map: HashMap.HashMap<K, V>, key: K): V | undefined =>
@@ -410,7 +421,7 @@ const outcomeError = (
     expired: (outcome) => new SessionExpired({ id, expiresAt: outcome.expiresAt }),
   });
 
-const memoryStore = (clock: () => number = Date.now): Effect.Effect<MessageSessionStoreShape> =>
+const memoryStore = (clock: () => number = nowMillis): Effect.Effect<MessageSessionStoreShape> =>
   Effect.gen(function* () {
     const ref = yield* Ref.make<MemoryState>(emptyMemory());
 
@@ -622,13 +633,13 @@ const memoryStore = (clock: () => number = Date.now): Effect.Effect<MessageSessi
 
 const FORMAT = 1;
 
-interface StoredSession {
-  readonly format: number;
-  readonly session: MessageSession;
-}
+const StoredSessionSchema = Schema.Struct({
+  format: Schema.Int,
+  session: MessageSessionSchema,
+});
 
 const parseStored = (text: string): MessageSession => {
-  const parsed = JSON.parse(text) as StoredSession;
+  const parsed = Schema.decodeUnknownSync(StoredSessionSchema)(JSON.parse(text));
   if (parsed.format !== FORMAT) {
     throw new Error(`Unsupported session store format ${String(parsed.format)}`);
   }
@@ -644,7 +655,7 @@ const parseStored = (text: string): MessageSession => {
  */
 const fileStore = (
   directory: string,
-  clock: () => number = Date.now,
+  clock: () => number = nowMillis,
 ): Effect.Effect<MessageSessionStoreShape, SessionStoreError, FileSystemService | PathService> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -679,7 +690,7 @@ const fileStore = (
       );
 
     const bodyOf = (session: MessageSession): string =>
-      JSON.stringify({ format: FORMAT, session } satisfies StoredSession, null, 2);
+      JSON.stringify({ format: FORMAT, session }, null, 2);
 
     const write = (session: MessageSession): Effect.Effect<void, SessionStoreError> =>
       Effect.gen(function* () {
@@ -905,7 +916,7 @@ export const layerMemory: Layer.Layer<MessageSessionStore> = Layer.effect(
 
 /** A memory store with an injected clock, for deterministic tests. */
 export const makeMemoryStore = (
-  clock: () => number = Date.now,
+  clock: () => number = nowMillis,
 ): Effect.Effect<MessageSessionStoreShape> => memoryStore(clock);
 
 /** A directory of JSON session files. */
@@ -917,6 +928,6 @@ export const layerFile = (
 /** A file store with an injected clock, for deterministic tests. */
 export const makeFileStore = (
   directory: string,
-  clock: () => number = Date.now,
+  clock: () => number = nowMillis,
 ): Effect.Effect<MessageSessionStoreShape, SessionStoreError, FileSystemService | PathService> =>
   fileStore(directory, clock);

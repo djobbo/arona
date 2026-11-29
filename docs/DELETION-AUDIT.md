@@ -38,7 +38,7 @@ deliberate:
 - `MessageSessionStore` re-exported from `@arona/core/node` is the documented
   Node entry point.
 - `fieldName` is internal to `modal.ts` and is now non-exported.
-- `@arona/core` / `@arona/cloudflare` / `discord.js` in `examples/alchemy` are
+- `@arona/core` / `@arona/cloudflare` / the Discord transport packages in `examples/alchemy` are
   runtime peers of the Alchemy binding; removing them makes the example fail
   to resolve.
 - `ts-morph` is used by `src/commands/generators/command-builder.ts`.
@@ -46,12 +46,10 @@ deliberate:
 
 ## The remaining duplication
 
-The two Discord wires (`serialize.ts`, `wire-json.ts`) are ~1,300 lines and
-implement the same Components V2 rules twice. A full unification into a
-"plan then render" pipeline could remove roughly 300–400 lines, but the
-gateway profile uses `discord.js` builders and Resvg while the Worker profile
-must not import either. That refactor is a separate, riskier change; the
-parity property test (`wire.property.test.ts`) now fails if the rules drift.
+The two Discord wires (`serialize.ts`, `wire-json.ts`) now share one JSON
+implementation. The Node profile adds Resvg/file encoding; the Worker profile
+stays URL-only. The parity property test (`wire.property.test.ts`) still fails
+if the rules drift.
 
 ## What a 50% cut would require
 

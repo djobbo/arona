@@ -1,7 +1,14 @@
 import child from "node:child_process";
 import path from "node:path";
 import { build as viteBuild } from "vite";
+import { Duration, Effect, Exit, Queue, Schema, Scope, Semaphore } from "effect";
 import { createAronaViteConfig } from "./config";
+
+/** A CLI operation failed. */
+export class CliError extends Schema.TaggedError<CliError, { readonly brand: unique symbol }>()("CliError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
 export interface DevOptions {
   /** Arguments forwarded to the bot process. */
@@ -12,99 +19,146 @@ export interface DevOptions {
   readonly onRestart?: (outputFile: string) => void;
 }
 
+/** A running development watcher. */
+export interface DevHandle {
+  readonly process: child.ChildProcess | null;
+  /** Stops the bot process and closes the watcher. */
+  readonly stop: Effect.Effect<void>;
+  /** Resolves when the watcher closes. */
+  readonly wait: Effect.Effect<void>;
+}
+
+const isWatcher = (value: unknown): value is { close(): Promise<void> } =>
+  typeof value === "object" && value !== null && "close" in value;
+
+const stopProcess = (process: child.ChildProcess | null): Effect.Effect<void> =>
+  Effect.suspend(() => {
+    if (process === null || process.exitCode !== null || process.signalCode !== null) {
+      return Effect.void;
+    }
+    const exited = Effect.callback<void>((resume) => {
+      const done = () => resume(Effect.void);
+      process.once("exit", done);
+      process.kill("SIGTERM");
+      return Effect.sync(() => {
+        process.removeListener("exit", done);
+      });
+    });
+    return Effect.raceFirst(
+      exited,
+      Effect.sleep(Duration.millis(2_000)).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            process.kill("SIGKILL");
+          }),
+        ),
+        Effect.andThen(exited),
+      ),
+    );
+  });
+
 /**
  * Starts the file watcher and keeps a bot process running against the latest
  * build. Effect UI owns rendering, so there is no framework hot reload to
  * preserve: a rebuild restarts the process.
  */
-export const dev = async (
+export const dev = (
   entry: string,
   { argv = [], outDir, onRestart }: DevOptions = {},
-): Promise<child.ChildProcess | null> => {
-  const outputDir = outDir ?? path.resolve(process.cwd(), "node_modules", ".arona");
-  const outputFile = path.join(outputDir, "index.js");
+): Effect.Effect<DevHandle, CliError> =>
+  Effect.gen(function* () {
+    const outputDir = outDir ?? path.resolve(process.cwd(), "node_modules", ".arona");
+    const outputFile = path.join(outputDir, "index.js");
 
-  let botProcess: child.ChildProcess | null = null;
-  let built = false;
+    let botProcess: child.ChildProcess | null = null;
+    let built = false;
+    const gate = Semaphore.makeUnsafe(1);
+    let generation = 0;
+    const scope = yield* Scope.make();
+    const restarts = yield* Queue.unbounded<void>();
 
-  const stop = async (): Promise<void> => {
-    const previous = botProcess;
-    botProcess = null;
-    if (!previous || previous.exitCode !== null || previous.signalCode !== null) return;
-
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      let timer: ReturnType<typeof setTimeout>;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve();
-      };
-      timer = setTimeout(() => {
-        previous.kill("SIGKILL");
-        done();
-      }, 2_000);
-      previous.once("exit", done);
-      previous.kill("SIGTERM");
-    });
-  };
-
-  let restartQueue: Promise<void> = Promise.resolve();
-  let restartGeneration = 0;
-
-  const restart = (): Promise<void> => {
-    // Never overlap bot instances: two gateways for one token would both
-    // receive interactions, and the second reply fails with Unknown interaction.
-    const generation = ++restartGeneration;
-    const next = restartQueue.then(async () => {
-      // A newer build superseded this one while it was queued.
-      if (generation !== restartGeneration) return;
-
-      await stop();
-      if (generation !== restartGeneration) return;
-
-      botProcess = child.fork(outputFile, [...argv], {
-        env: { ...process.env, NODE_ENV: "development" },
-        stdio: "inherit",
+    const stop = () =>
+      Effect.gen(function* () {
+        const previous = botProcess;
+        botProcess = null;
+        yield* stopProcess(previous);
       });
-      onRestart?.(outputFile);
+
+    const restart = () =>
+      gate.withPermits(1)(
+        Effect.gen(function* () {
+          const current = ++generation;
+          if (current !== generation) return;
+          yield* stop();
+          if (current !== generation) return;
+          botProcess = child.fork(outputFile, [...argv], {
+            env: { ...process.env, NODE_ENV: "development" },
+            stdio: "inherit",
+          });
+          onRestart?.(outputFile);
+        }),
+      );
+
+    yield* Effect.forkIn(scope)(
+      Effect.forever(
+        Effect.gen(function* () {
+          yield* Queue.take(restarts);
+          built = true;
+          yield* restart();
+        }),
+      ),
+    );
+
+    const config = createAronaViteConfig({
+      entry,
+      mode: "development",
+      outDir: outputDir,
+      watch: true,
     });
-    restartQueue = next.catch(() => {});
-    return next;
-  };
-
-  const config = createAronaViteConfig({
-    entry,
-    mode: "development",
-    outDir: outputDir,
-    watch: true,
-  });
-  config.plugins = [
-    {
-      name: "arona-restart-bot",
-      async closeBundle() {
-        await restart();
-        built = true;
+    config.plugins = [
+      {
+        name: "arona-restart-bot",
+        closeBundle() {
+          Queue.offerUnsafe(restarts, void 0);
+        },
       },
-    },
-  ];
+    ];
 
-  const watcher = await viteBuild(config);
-  const cleanup = () => {
-    botProcess?.kill("SIGKILL");
-    botProcess = null;
-    if (typeof watcher === "object" && "close" in watcher) {
-      void watcher.close();
+    const watcher = yield* Effect.tryPromise({
+      try: () => viteBuild(config),
+      catch: (cause) =>
+        new CliError({
+          message: "Could not start the development watcher",
+          cause,
+        }),
+    });
+
+    const stopAll = Effect.gen(function* () {
+      yield* Queue.shutdown(restarts);
+      yield* Scope.close(scope, Exit.void);
+      yield* stop();
+      if (isWatcher(watcher)) {
+        yield* Effect.tryPromise({
+          try: () => watcher.close(),
+          catch: (cause) =>
+            new CliError({
+              message: "Could not close the development watcher",
+              cause,
+            }),
+        }).pipe(Effect.ignoreCause);
+      }
+    });
+
+    if (!built) {
+      yield* Effect.logInfo("⚙️ Watching for changes...");
     }
-    process.exit(0);
-  };
-  process.once("SIGINT", cleanup);
-  process.once("SIGTERM", cleanup);
 
-  if (!built) {
-    console.log("⚙️ Watching for changes...");
-  }
+    return {
+      process: botProcess,
+      stop: stopAll,
+      wait: Effect.never,
+    } satisfies DevHandle;
+  });
 
-  return botProcess;
-};
+/** Duration used by the dev watcher before it kills an unresponsive bot. */
+export const stopTimeout = Duration.seconds(2);

@@ -1,5 +1,5 @@
 import type { View } from "@effect/ui";
-import type { ButtonInteraction } from "discord.js";
+import type { ButtonInteraction } from "../model";
 import * as Discord from "../vocabulary";
 
 export type ButtonStyleName = "Primary" | "Secondary" | "Success" | "Danger";

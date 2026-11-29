@@ -1,6 +1,12 @@
 import { type View } from "@effect/ui";
 import { Schema } from "effect";
-import type { StringSelectMenuInteraction } from "discord.js";
+import type {
+  ChannelSelectMenuInteraction,
+  MentionableSelectMenuInteraction,
+  RoleSelectMenuInteraction,
+  StringSelectMenuInteraction,
+  UserSelectMenuInteraction,
+} from "../model";
 import * as Discord from "../vocabulary";
 
 export interface OptionProps {
@@ -107,7 +113,7 @@ export interface AutoSelectOptions<Msg, C extends View.Children<Msg>, Interactio
 export interface UserSelectOptions<Msg, C extends View.Children<Msg>> extends AutoSelectOptions<
   Msg,
   C,
-  import("discord.js").UserSelectMenuInteraction
+  UserSelectMenuInteraction
 > {
   readonly defaultUsers?: ReadonlyArray<string>;
 }
@@ -134,7 +140,7 @@ export const UserSelect = <Msg, C extends View.Children<Msg>>(
 export interface RoleSelectOptions<Msg, C extends View.Children<Msg>> extends AutoSelectOptions<
   Msg,
   C,
-  import("discord.js").RoleSelectMenuInteraction
+  RoleSelectMenuInteraction
 > {
   readonly defaultRoles?: ReadonlyArray<string>;
 }
@@ -161,7 +167,7 @@ export const RoleSelect = <Msg, C extends View.Children<Msg>>(
 export interface MentionableSelectOptions<
   Msg,
   C extends View.Children<Msg>,
-> extends AutoSelectOptions<Msg, C, import("discord.js").MentionableSelectMenuInteraction> {
+> extends AutoSelectOptions<Msg, C, MentionableSelectMenuInteraction> {
   readonly defaultUsers?: ReadonlyArray<string>;
   readonly defaultRoles?: ReadonlyArray<string>;
 }
@@ -189,7 +195,7 @@ export const MentionableSelect = <Msg, C extends View.Children<Msg>>(
 export interface ChannelSelectOptions<Msg, C extends View.Children<Msg>> extends AutoSelectOptions<
   Msg,
   C,
-  import("discord.js").ChannelSelectMenuInteraction
+  ChannelSelectMenuInteraction
 > {
   readonly channelTypes?: ReadonlyArray<number>;
   readonly defaultChannels?: ReadonlyArray<string>;

@@ -266,13 +266,11 @@ export const App = Discord.component({
   },
 });
 
-export const rickAndMortySearch = Discord.createSlashCommand<{ query?: string }>("search", {
-  command: (command) =>
-    command
-      .setDescription("Search Rick and Morty API")
-      .addTypedStringOption((option) =>
-        option.setName("query").setDescription("Search query").setRequired(false),
-      ),
+export const rickAndMortySearch = Discord.SlashCommand.make("search", {
+  description: "Search Rick and Morty API",
+  options: {
+    query: Discord.SlashCommand.string({ description: "Search query" }),
+  },
   component: App,
   layer: SearchCharacters.layer.pipe(Layer.provide(FetchHttpClient.layer)),
 });

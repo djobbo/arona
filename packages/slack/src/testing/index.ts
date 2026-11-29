@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import type { KnownBlock } from "@slack/types";
 import type { ChatPostMessageResponse, ChatUpdateResponse } from "@slack/web-api";
 import type {
@@ -15,19 +16,21 @@ export class FakeSlackClient implements SlackWebClient {
   #counter = 0;
 
   readonly chat = {
-    postMessage: async (request: SlackPostMessageRequest): Promise<ChatPostMessageResponse> => {
-      this.sent.push(request);
-      this.#counter++;
-      return {
-        ok: true,
-        channel: request.channel,
-        ts: `ts-${this.#counter}`,
-      };
-    },
-    update: async (request: SlackUpdateRequest): Promise<ChatUpdateResponse> => {
-      this.updated.push(request);
-      return { ok: true, channel: request.channel, ts: request.ts };
-    },
+    postMessage: (request: SlackPostMessageRequest): Effect.Effect<ChatPostMessageResponse> =>
+      Effect.sync(() => {
+        this.sent.push(request);
+        this.#counter++;
+        return {
+          ok: true,
+          channel: request.channel,
+          ts: `ts-${this.#counter}`,
+        };
+      }),
+    update: (request: SlackUpdateRequest): Effect.Effect<ChatUpdateResponse> =>
+      Effect.sync(() => {
+        this.updated.push(request);
+        return { ok: true, channel: request.channel, ts: request.ts };
+      }),
   };
 }
 

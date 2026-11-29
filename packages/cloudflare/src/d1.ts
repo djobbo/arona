@@ -2,6 +2,7 @@ import {
   advanceError,
   advanceSession,
   checkSessionMutable,
+  MessageSessionSchema,
   MessageSessionStore,
   type MessageSession,
   type MessageSessionStatus,
@@ -13,7 +14,7 @@ import {
   SessionNotFound,
   SessionStoreError,
 } from "@arona/core";
-import { Effect, Layer, Option } from "effect";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import type { D1DatabaseLike, D1ResultLike, D1StatementLike } from "./types";
 
 const TABLE = "arona_message_sessions";
@@ -77,7 +78,7 @@ const rowToSession = (row: Row): MessageSession => {
           ...(row.channel_id === null ? {} : { channelId: row.channel_id }),
           ...(row.guild_id === null ? {} : { guildId: row.guild_id }),
         };
-  return {
+  return Schema.decodeSync(MessageSessionSchema)({
     id: row.id,
     version: row.version,
     status: row.status,
@@ -87,15 +88,17 @@ const rowToSession = (row: Row): MessageSession => {
     state:
       row.state === null || row.state === ""
         ? undefined
-        : (JSON.parse(row.state) as MessageSession["state"]),
+        : JSON.parse(row.state),
     ...(message === undefined ? {} : { message }),
     ephemeral: row.ephemeral === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     ...(row.expires_at === null ? {} : { expiresAt: row.expires_at }),
     ...(row.last_interaction_id === null ? {} : { lastInteractionId: row.last_interaction_id }),
-  };
+  });
 };
+
+const nowMillis = (): number => DateTime.toEpochMillis(DateTime.nowUnsafe());
 
 const valuesOf = (session: MessageSession): ReadonlyArray<unknown> => [
   session.id,
@@ -170,11 +173,11 @@ const all = <T>(
   values: ReadonlyArray<unknown> = [],
 ): Effect.Effect<ReadonlyArray<T>, SessionStoreError> =>
   Effect.tryPromise({
-    try: async () => {
+    try: () => {
       const statement: D1StatementLike = db.prepare(query);
-      const result =
-        values.length === 0 ? await statement.all<T>() : await statement.bind(...values).all<T>();
-      return result.results ?? [];
+      return (values.length === 0 ? statement.all<T>() : statement.bind(...values).all<T>()).then(
+        (result) => result.results ?? [],
+      );
     },
     catch: (cause) => fail(`D1 all failed: ${query}`, cause),
   });
@@ -208,7 +211,7 @@ export const migrateD1 = (db: D1DatabaseLike): Effect.Effect<void, SessionStoreE
     discard: true,
   });
 
-const d1Store = (db: D1DatabaseLike, clock: () => number = Date.now): MessageSessionStoreShape => ({
+const d1Store = (db: D1DatabaseLike, clock: () => number = nowMillis): MessageSessionStoreShape => ({
   create: (session) =>
     runBound(
       db,
@@ -394,7 +397,7 @@ const d1Store = (db: D1DatabaseLike, clock: () => number = Date.now): MessageSes
 /** The D1-backed store for an existing database. */
 export const d1SessionStore = (
   db: D1DatabaseLike,
-  clock: () => number = Date.now,
+  clock: () => number = nowMillis,
 ): MessageSessionStoreShape => d1Store(db, clock);
 
 /** A Layer for the D1-backed store. */

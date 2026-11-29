@@ -13,6 +13,7 @@ applicability: Applies to project-owned TypeScript source, tests, examples,
 purpose: Permits a narrow, named workaround for TypeScript variance limitations
   without allowing assertions to spread into ordinary code.
 ---
+
 ## TypeScript variance bridges
 
 An assertion may bridge a variance limitation with no runtime effect, but isolate it in one named helper.
@@ -20,8 +21,8 @@ An assertion may bridge a variance limitation with no runtime effect, but isolat
 ```ts
 const asTelemetryLayer = (layer: unknown): TelemetryLayer => {
   if (typeof layer !== "object" || layer === null) {
-    throw new Error("Invalid telemetry layer")
+    throw new Error("Invalid telemetry layer");
   }
-  return layer as TelemetryLayer
-}
+  return layer as TelemetryLayer;
+};
 ```

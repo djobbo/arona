@@ -2,14 +2,18 @@
 
 ## Client
 
-- `AronaDiscordClient` and `AronaSlackClient`
+- one shared Discord core for commands, sessions, roots and interaction routing
+- `DiscordGatewayClient` gateway transport through dfx
+- `DiscordWorkerClient` HTTP transport for serverless and Workers
 - Discord command registry and automatic command refresh
 
 ## Commands
 
-- `createSlashCommand`
-- typed option helpers (`addTypedStringOption`, `addTypedIntegerOption`, ...)
-- command params passed to the component as props
+- single-definition `SlashCommand.make` commands (metadata, options, component, layer)
+- schema-backed option helpers (`SlashCommand.string`, `SlashCommand.integer`, ...)
+- command params inferred from the option schema and passed to the component as props
+- registration JSON derived from the same definition
+- commands provided through the client constructor or `DiscordGatewayClient.make`
 - `CommandProvider` for the interaction
 
 ## Data
@@ -88,27 +92,29 @@ Arona does not add structural components implicitly.
 - `decodeProps` hook reattaches live props on resume
 - `@arona/cloudflare` D1 store with SQL CAS and KV store with documented consistency limits
 - D1 migration SQL and Alchemy v2 D1/KV/Worker wiring guide
-- `@arona/discord/worker` profile with plain Components V2 JSON and no discord.js/Resvg
-- `DiscordWorkerClient`, `createWorkerCommand`, and `jsonWire`
-- Distilled Discord REST transport for both Node and Worker HTTP paths
+- `@arona/discord/worker` profile with plain Components V2 JSON and no gateway/Resvg
+- `DiscordWorkerClient`, `SlashCommand`, and `jsonWire`
+- dfx Discord REST transport for JSON operations and multipart uploads
 - runnable Alchemy v2 Cloudflare Worker example with D1 migrations, KV, and the Worker profile
 - `@arona/alchemy` `Discord.Cloudflare.Worker` binds D1/KV and builds a `DiscordWorkerClient` from stack config
 - per-session leases with TTL and renewal in memory, file, D1, and best-effort KV stores
-- HTTP autocomplete hook and Distilled-typed Worker command JSON
+- HTTP autocomplete hook and dfx-typed Worker command JSON
 - pre-rendered Canvas/File URL support in the Worker profile
-- `registerWorkerCommands` bulk registration through Distilled
+- `registerWorkerCommands` bulk registration through dfx
 - `createInteractionsHandler` for Discord's HTTP Interactions Endpoint URL
+- dfx gateway client with sharding, heartbeat, identify, resume, reconnect and typed dispatch events
+- `DiscordRestService` and `GatewayService` semantic layers for Effect-native consumers
 - Ed25519 signature verification and `PING`
 - inline mode (supports modals, must fit the 3s deadline) and deferred mode with a background hook
 - `DiscordRest` for raw channel, `@original`, and follow-up edits
-- `RestInteraction`, `RestOptions`, and `RestModalFields` shims over raw payloads
+- `RestInteraction`, `RestOptions`, and `RestModalFields` adapters over raw payloads
 
 ## Lifecycle
 
 - `mountMessage` returns a `DiscordMessageRoot` or `SlackMessageRoot`
-- `root.close()` is an idempotent `Effect` that clears timers, removes client routing, closes the target, and interrupts the renderer fiber
+- `root.close` is an idempotent `Effect` that closes the root Scope, removes client routing, closes the target, and interrupts the renderer fiber
 - `mountMessageScoped` closes the root automatically when its Scope ends
-- `root.unmount()` is the Promise convenience
+- all lifecycle, send, command, and session APIs return Effects; there is no Promise facade
 - renderer, target, and host are provided through semantic Layers
 
 ## Observability
@@ -117,8 +123,8 @@ Arona does not add structural components implicitly.
 - traces for message mount, send/edit, close, interactions, commands, Slack events, and command reloads
 - counters and duration histograms for messages, renders, interactions, and commands
 - environment configuration with `OTEL_*` variables and per-client/explicit runtimes
-- console trace output with `ARONA_TELEMETRY_CONSOLE=true`, `OTEL_TRACES_EXPORTER=console`, or `Telemetry.create({ console: true })`
-- `Telemetry.flush()` and `Telemetry.shutdown()` for orderly exporter shutdown
+- console trace output with `ARONA_TELEMETRY_CONSOLE=true`, `OTEL_TRACES_EXPORTER=console`, or `Telemetry.layer({ console: true })`
+- telemetry is a Layer; exporters flush and close when the application Scope closes
 
 ## Testing
 

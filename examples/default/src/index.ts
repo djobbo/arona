@@ -1,32 +1,29 @@
 import { Telemetry } from "@arona/core";
+import { DiscordGatewayClient, DiscordRest, Intent } from "@arona/discord";
+import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Option, Redacted } from "effect";
-import { AronaDiscordClient } from "@arona/discord";
-import { Events, GatewayIntentBits } from "discord.js";
 import { counter } from "./commands/counter";
 
-const config = Effect.runSync(
-  Config.all({
+const program = Effect.gen(function* () {
+  const config = yield* Config.all({
     token: Config.Redacted("DISCORD_APP_TOKEN"),
     clientId: Config.String("DISCORD_APP_ID"),
     devGuildId: Config.option(Config.String("DISCORD_DEV_GUILD_ID")),
-    nodeEnv: Config.String("NODE_ENV").pipe(Config.withDefault("development")),
-  }),
-);
+  });
 
-if (config.nodeEnv !== "production") {
-  Telemetry.install(Telemetry.create({ console: true }));
-}
+  return yield* Effect.gen(function* () {
+    const client = yield* DiscordGatewayClient.make({
+      token: Redacted.value(config.token),
+      clientId: config.clientId,
+      devGuildId: Option.getOrUndefined(config.devGuildId),
+      intents: [Intent.Guilds],
+      commands: [counter],
+    });
 
-const client = new AronaDiscordClient({
-  token: Redacted.value(config.token),
-  clientId: config.clientId,
-  devGuildId: Option.getOrUndefined(config.devGuildId),
-  intents: [GatewayIntentBits.Guilds],
+    const user = yield* client.login();
+    yield* Effect.log(`🚀 Logged in as ${user.username}`);
+    return yield* Effect.never;
+  }).pipe(Effect.provide(DiscordRest.layer({ token: Redacted.value(config.token) })));
 });
 
-client.once(Events.ClientReady, () => {
-  console.log(`🚀 Logged in as ${client.user?.tag}`);
-});
-
-client.addCommands([counter]);
-await client.login();
+NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));

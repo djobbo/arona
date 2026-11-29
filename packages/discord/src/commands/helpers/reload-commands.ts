@@ -1,14 +1,22 @@
-import { Telemetry, TelemetryMetrics } from "@arona/core";
-import { ApplicationCommandOptionType, REST, Routes, type SlashCommandBuilder } from "discord.js";
+import { TelemetryMetrics, count, withSpan, TelemetrySpans } from "@arona/core";
+import { Effect, Schema } from "effect";
+import { ApplicationCommandOptionType } from "../../model";
+import { DiscordRest } from "../../rest";
+import { SlashCommandBuilder } from "../command-builder";
 
 export interface ReloadCommandsOptions {
-  readonly token: string;
   readonly clientId: string;
   readonly devGuildId?: string | undefined;
   /** Resolved guild name, used for logs and span attributes when available. */
   readonly guildName?: string | undefined;
-  readonly commands: ReadonlyArray<SlashCommandBuilder | { readonly command: SlashCommandBuilder }>;
+  readonly commands: ReadonlyArray<CommandDefinition>;
 }
+
+/** A registered command, with either a builder or pre-built JSON. */
+export type CommandDefinition =
+  | SlashCommandBuilder<any>
+  | { readonly command: SlashCommandBuilder<any> }
+  | { readonly name: string; readonly json?: unknown };
 
 interface CommandOptionJson {
   readonly name: string;
@@ -22,18 +30,40 @@ interface CommandJson {
   readonly options?: ReadonlyArray<CommandOptionJson>;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const isCommandJson = (value: unknown): value is CommandJson =>
+  isRecord(value) &&
+  typeof value["name"] === "string" &&
+  (value["options"] === undefined || Array.isArray(value["options"]));
+
+const jsonOf = (command: CommandDefinition): unknown => {
+  if (command instanceof SlashCommandBuilder) return command.toJSON();
+  if ("command" in command) return command.command.toJSON();
+  return command.json;
+};
+
 /** The REST route application commands are registered on. */
 export const commandRoute = ({
   clientId,
   devGuildId,
 }: Pick<ReloadCommandsOptions, "clientId" | "devGuildId">): `/${string}` =>
   devGuildId
-    ? Routes.applicationGuildCommands(clientId, devGuildId)
-    : Routes.applicationCommands(clientId);
+    ? `/applications/${clientId}/guilds/${devGuildId}/commands`
+    : `/applications/${clientId}/commands`;
 
 /** The JSON bodies sent to Discord for the registered commands. */
-export const commandBodies = (commands: ReloadCommandsOptions["commands"]): unknown[] =>
-  commands.map((command) => ("command" in command ? command.command.toJSON() : command.toJSON()));
+export const commandBodies = (commands: ReadonlyArray<CommandDefinition>): unknown[] =>
+  commands.map(jsonOf);
+
+class CommandSummaryError extends Schema.TaggedError<
+  CommandSummaryError,
+  { readonly brand: unique symbol }
+>()("CommandSummaryError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
 const optionTypeName = (type: number): string => {
   switch (type) {
@@ -78,75 +108,93 @@ const formatOption = (option: CommandOptionJson): string => {
  * and telemetry attributes such as `rick-and-morty(query:string!)`.
  */
 export const commandSummaries = (
-  commands: ReloadCommandsOptions["commands"],
+  commands: ReadonlyArray<CommandDefinition>,
 ): ReadonlyArray<string> =>
   commands.map((command) => {
-    const body = (
-      "command" in command ? command.command.toJSON() : command.toJSON()
-    ) as CommandJson;
+    const body = jsonOf(command);
+    if (!isCommandJson(body)) {
+      throw new Error("A command definition has no registration JSON");
+    }
     const options = body.options ?? [];
     const args = options.length > 0 ? `(${options.map(formatOption).join(", ")})` : "";
     return `${body.name}${args}`;
   });
 
 /** Resolves the development guild name without requiring a gateway session. */
-export const fetchGuildName = async ({
-  token,
+export const fetchGuildName = ({
   devGuildId,
-}: Pick<ReloadCommandsOptions, "token" | "devGuildId">): Promise<string | undefined> => {
-  if (devGuildId === undefined) return undefined;
-
-  try {
-    const rest = new REST().setToken(token);
-    const guild = (await rest.get(`/guilds/${devGuildId}`)) as { name?: string };
-    return guild.name;
-  } catch {
-    return undefined;
-  }
-};
+}: {
+  readonly devGuildId?: string | undefined;
+}): Effect.Effect<string | undefined, never, DiscordRest> =>
+  Effect.gen(function* () {
+    if (devGuildId === undefined) return undefined;
+    const rest = yield* DiscordRest;
+    return yield* rest.getGuild(devGuildId).pipe(
+      Effect.map((guild) => (typeof guild.name === "string" ? guild.name : undefined)),
+      Effect.catchCause(() => Effect.undefined),
+    );
+  });
 
 /** Replaces the application's command list with the provided commands. */
-export const reloadCommands = async ({
-  token,
-  clientId,
-  devGuildId,
-  guildName,
-  commands,
-}: ReloadCommandsOptions): Promise<void> => {
-  const rest = new REST().setToken(token);
-  const telemetry = Telemetry.current();
-  const resolvedGuildName = guildName ?? (await fetchGuildName({ token, devGuildId }));
-  const summaries = commandSummaries(commands);
-  const target =
-    resolvedGuildName === undefined
-      ? ""
-      : ` in ${resolvedGuildName}${devGuildId === undefined ? "" : ` (${devGuildId})`}`;
-  const attributes = {
-    "messaging.system": "discord",
-    "arona.commands.count": commands.length,
-    ...(summaries.length === 0 ? {} : { "arona.commands": summaries.join(", ") }),
-    ...(devGuildId === undefined ? {} : { "arona.guild.id": devGuildId }),
-    ...(resolvedGuildName === undefined ? {} : { "arona.guild.name": resolvedGuildName }),
-  };
+export const reloadCommands = (
+  options: ReloadCommandsOptions,
+): Effect.Effect<void, never, DiscordRest> =>
+  Effect.gen(function* () {
+    const rest = yield* DiscordRest;
+    const resolvedGuildName =
+      options.guildName ??
+      (yield* fetchGuildName({
+        ...(options.devGuildId === undefined ? {} : { devGuildId: options.devGuildId }),
+      }));
+    const summaries = yield* Effect.try({
+      try: () => commandSummaries(options.commands),
+      catch: (cause) =>
+        new CommandSummaryError({
+          message: "A command definition has no registration JSON",
+          cause,
+        }),
+    }).pipe(Effect.orElseSucceed(() => []));
+    const target =
+      resolvedGuildName === undefined
+        ? ""
+        : ` in ${resolvedGuildName}${options.devGuildId === undefined ? "" : ` (${options.devGuildId})`}`;
+    const attributes = {
+      "messaging.system": "discord",
+      "arona.commands.count": options.commands.length,
+      ...(summaries.length === 0 ? {} : { "arona.commands": summaries.join(", ") }),
+      ...(options.devGuildId === undefined ? {} : { "arona.guild.id": options.devGuildId }),
+      ...(resolvedGuildName === undefined ? {} : { "arona.guild.name": resolvedGuildName }),
+    };
 
-  const details = summaries.length === 0 ? "" : `: ${summaries.join(", ")}`;
+    const details = summaries.length === 0 ? "" : `: ${summaries.join(", ")}`;
+    yield* Effect.logInfo(
+      `⏳ Started refreshing ${options.commands.length} application (/) command${options.commands.length === 1 ? "" : "s"}${target}${details}.`,
+    );
 
-  try {
-    console.log(
-      `⏳ Started refreshing ${commands.length} application (/) command${commands.length === 1 ? "" : "s"}${target}${details}.`,
+    yield* withSpan(
+      Effect.gen(function* () {
+        const body = commandBodies(options.commands);
+        if (options.devGuildId === undefined) {
+          yield* rest.bulkSetApplicationCommands(options.clientId, body);
+        } else {
+          yield* rest.bulkSetGuildApplicationCommands(options.clientId, options.devGuildId, body);
+        }
+        yield* count(TelemetryMetrics.commandsReloaded, 1, attributes);
+        yield* Effect.logInfo(
+          `✅ Successfully reloaded application (/) command${options.commands.length === 1 ? "" : "s"}${target}.`,
+        );
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.gen(function* () {
+            yield* count(TelemetryMetrics.commandErrors, 1, {
+              ...attributes,
+              "arona.stage": "reload",
+            });
+            yield* Effect.logError("Failed to reload application commands", cause);
+          }),
+        ),
+      ),
+      TelemetrySpans.commandsReload,
+      { attributes },
     );
-    await rest.put(commandRoute({ clientId, devGuildId }), {
-      body: commandBodies(commands),
-    });
-    telemetry.counter(TelemetryMetrics.commandsReloaded, 1, attributes);
-    console.log(
-      `✅ Successfully reloaded application (/) command${commands.length === 1 ? "" : "s"}${target}.`,
-    );
-  } catch (error) {
-    telemetry.counter(TelemetryMetrics.commandErrors, 1, {
-      ...attributes,
-      "arona.stage": "reload",
-    });
-    console.error(error);
-  }
-};
+  });

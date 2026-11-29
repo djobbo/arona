@@ -6,7 +6,7 @@ The platform-agnostic part of Arona:
 - `CommandRegistry`, the name-keyed command store used by platform clients
 - `BotNode`, `BotHost`, and `BotMessageTarget`: the shared renderer tree, host operations, and coalescing message lifecycle
 - `mountBotMessage`, the scoped mount used by the Discord and Slack integrations
-- `Telemetry`, an OTLP observability runtime built on Effect's `effect/observability` exporters
+- `Telemetry`, an Effect Layer for OTLP tracing, metrics, and logs built on `effect/observability`
 - small shared helpers
 
 ```bash
@@ -24,8 +24,7 @@ modules and peer singletons resolve at runtime.
 
 Arona traces message mounts, sends, edits, interactions, slash commands, Slack
 events, and command reloads with Effect spans, and records matching counters and
-duration histograms. The Discord and Slack clients install an environment-based
-runtime automatically, so a collector endpoint is all you need:
+duration histograms. Provide the telemetry Layer at your application root:
 
 ```bash
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 pnpm dev
@@ -37,10 +36,11 @@ For local debugging without a collector, print finished spans to the console:
 ARONA_TELEMETRY_CONSOLE=true pnpm dev
 ```
 
-Or pass `console: true` when creating a runtime:
+Or build a Layer explicitly:
 
 ```ts
-Telemetry.install(Telemetry.create({ console: true }));
+const Observability = Telemetry.layer({ console: true });
+NodeRuntime.runMain(program.pipe(Effect.provide(Observability)));
 ```
 
 Console spans are indented by nesting depth and include duration and attributes.
@@ -57,20 +57,21 @@ Supported variables:
 - `OTEL_{TRACES,METRICS,LOGS}_EXPORTER=otlp` and `ARONA_TELEMETRY_{TRACES,METRICS,LOGS}`
 - `OTEL_SDK_DISABLED=true` or `ARONA_TELEMETRY=0` to disable everything
 
-Or install a runtime explicitly before creating a client:
+Or compose an explicit Layer:
 
 ```ts
 import { Telemetry } from "@arona/core";
+import { Effect } from "effect";
 
-Telemetry.install(
-  Telemetry.create({
-    endpoint: "http://localhost:4318",
-    serviceName: "my-bot",
-  }),
-);
+const Observability = Telemetry.layer({
+  endpoint: "http://localhost:4318",
+  serviceName: "my-bot",
+});
+
+NodeRuntime.runMain(program.pipe(Effect.provide(Observability)));
 ```
 
-Use `Telemetry.withSpan` inside your own Effects and `Telemetry.current().span`
-around Promise APIs. The clients accept a `telemetry` option for an explicit
-runtime. Flush buffered telemetry with `Telemetry.flush()` before a process
-exits, and dispose it with `Telemetry.shutdown()`.
+Use `Telemetry.withSpan` around your own effects when you want the same
+operation duration and error metrics. Because telemetry is a Layer, its
+exporters are flushed and released when the application Scope closes; there is
+no separate shutdown call or process-wide runtime.

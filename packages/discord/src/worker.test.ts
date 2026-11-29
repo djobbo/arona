@@ -14,7 +14,7 @@ import {
   Text,
   TextInput,
 } from "./components";
-import type { AnyComponent } from "./interactions";
+import type { AnyComponent } from "./core";
 import { mountJsonMessage, mountJsonSessionMessage } from "./render-worker";
 import {
   asDiscordInteraction,
@@ -25,7 +25,8 @@ import {
 } from "./testing";
 import type { WorkerInteractionRef } from "./types";
 import * as Discord from "./vocabulary";
-import { createWorkerCommand, DiscordWorkerClient } from "./worker";
+import { DiscordWorkerClient } from "./worker";
+import { SlashCommand } from "./commands/slash-command-api";
 
 const CounterMessage = UiSchema.TaggedEnum({ Clicked: {} });
 
@@ -62,10 +63,11 @@ const memoryStore = (): Promise<MessageSessionStoreShape> =>
 const fakeMessage = (edits: unknown[]) => ({
   id: "message",
   channelId: "channel",
-  edit: async (payload: unknown) => {
-    edits.push(payload);
-    return fakeMessage(edits);
-  },
+  edit: (payload: unknown) =>
+    Effect.sync(() => {
+      edits.push(payload);
+      return fakeMessage(edits);
+    }),
 });
 
 const fakeInteraction = (client: DiscordWorkerClient, customId: string, message?: unknown) => {
@@ -81,11 +83,11 @@ const fakeInteraction = (client: DiscordWorkerClient, customId: string, message?
     isModalSubmit: () => false,
     isAutocomplete: () => false,
     isRepliable: () => true,
-    reply: async () => undefined,
-    showModal: async () => undefined,
-    deferUpdate: async () => {
-      interaction.deferred = true;
-    },
+    reply: () => Effect.undefined,
+    showModal: () => Effect.void,
+    deferUpdate: Effect.sync(() => {
+        interaction.deferred = true;
+      }),
   };
   return asDiscordInteraction(interaction);
 };
@@ -93,7 +95,7 @@ const fakeInteraction = (client: DiscordWorkerClient, customId: string, message?
 describe("Worker profile", () => {
   it("serializes Components V2 as plain JSON", async () => {
     const channel = new FakeChannel();
-    const { root } = await mountJsonMessage(channel.asRef(), Counter, {});
+    const { root } = await Effect.runPromise(mountJsonMessage(channel.asRef(), Counter, {}));
 
     const payload = channel.sent[0] as { components: Array<Record<string, unknown>> };
     expect(payload.components[0]).toMatchObject({ type: 17 });
@@ -102,12 +104,12 @@ describe("Worker profile", () => {
     );
 
     const customId = findButtonCustomId(payload);
-    await root.interactionListener(fakeButtonInteraction(customId));
+    await Effect.runPromise(root.interactionListener(fakeButtonInteraction(customId)));
     expect(textOf(channel.edits[0])).toBe("# Count: 1");
-    await root.unmount();
+    await Effect.runPromise(root.close);
   });
 
-  it("builds modal JSON without discord.js builders", async () => {
+  it("builds modal JSON without builder objects", async () => {
     const FormMessage = UiSchema.TaggedEnum({ Open: {} });
     const Form = Discord.component({
       name: "WorkerForm",
@@ -145,7 +147,7 @@ describe("Worker profile", () => {
     });
 
     const channel = new FakeChannel();
-    const { root } = await mountJsonMessage(channel.asRef(), Form, {});
+    const { root } = await Effect.runPromise(mountJsonMessage(channel.asRef(), Form, {}));
     const customId = findButtonCustomId(channel.sent[0]);
 
     let shown: unknown;
@@ -158,17 +160,18 @@ describe("Worker profile", () => {
       isAnySelectMenu: () => false,
       isModalSubmit: () => false,
       isRepliable: () => true,
-      reply: async () => undefined,
-      deferUpdate: async () => undefined,
-      showModal: async (modal: unknown) => {
-        shown = modal;
-      },
+      reply: () => Effect.undefined,
+      deferUpdate: Effect.void,
+      showModal: (modal: unknown) =>
+        Effect.sync(() => {
+          shown = modal;
+        }),
     };
 
-    await root.interactionListener(asDiscordInteraction(interaction));
+    await Effect.runPromise(root.interactionListener(asDiscordInteraction(interaction)));
     expect(shown).toBeDefined();
     expect(shown).toMatchObject({ title: "Edit" });
-    await root.unmount();
+    await Effect.runPromise(root.close);
   });
 
   it("uses pre-rendered Canvas and File URLs", async () => {
@@ -191,7 +194,7 @@ describe("Worker profile", () => {
     });
 
     const channel = new FakeChannel();
-    await mountJsonMessage(channel.asRef(), App, {});
+    await Effect.runPromise(mountJsonMessage(channel.asRef(), App, {}));
     const payload = channel.sent[0] as {
       components: Array<{ type: number; items?: Array<{ media: { url: string } }> }>;
     };
@@ -212,7 +215,8 @@ describe("Worker profile", () => {
     );
 
     const channel = new FakeChannel();
-    const first = await mountJsonSessionMessage(
+    const first = await Effect.runPromise(
+      mountJsonSessionMessage(
       {
         send: (payload: unknown) => channel.send(payload),
         reply: (payload: unknown) => channel.send(payload),
@@ -220,29 +224,26 @@ describe("Worker profile", () => {
       } satisfies WorkerInteractionRef,
       Counter,
       {},
-      { store, componentKey: "WorkerCounter", sessionProps: {} },
+        { store, componentKey: "WorkerCounter", sessionProps: {} },
+      ),
     );
     const customId = findButtonCustomId(channel.sent[0]);
-    await first.root.unmount();
-    await client.releaseSessionRoots();
+    await Effect.runPromise(first.root.close);
+    await Effect.runPromise(client.releaseSessionRoots);
 
     const restarted = new DiscordWorkerClient({ sessions: store, build: "test" }).registerComponent(
       "WorkerCounter",
       Counter as AnyComponent,
     );
     const edits: unknown[] = [];
-    await restarted.handleInteraction(fakeInteraction(restarted, customId, fakeMessage(edits)));
+    await Effect.runPromise(restarted.handleInteraction(fakeInteraction(restarted, customId, fakeMessage(edits))));
     expect(textOf(edits[0])).toBe("# Count: 1");
   });
 
   it("mounts a component from a plain Worker command descriptor", async () => {
     const store = await memoryStore();
     const client = new DiscordWorkerClient({ sessions: store });
-    const command = createWorkerCommand("counter", {
-      command: { name: "counter", description: "Count" },
-      component: Counter,
-      params: [],
-    });
+    const command = SlashCommand.make("counter", { description: "Count", component: Counter });
     client.addCommands([command]);
     expect(client.commands[0]?.json).toMatchObject({ name: "counter" });
 
@@ -261,10 +262,10 @@ describe("Worker profile", () => {
       reply: (payload: unknown) => channel.send(payload),
       replied: false,
       deferred: false,
-      deferUpdate: async () => undefined,
+      deferUpdate: Effect.void,
     };
 
-    await client.handleInteraction(asDiscordInteraction(interaction));
+    await Effect.runPromise(client.handleInteraction(asDiscordInteraction(interaction)));
     expect(findComponent(channel.sent[0], (component) => component.type === 10)?.content).toBe(
       "# Count: 0",
     );

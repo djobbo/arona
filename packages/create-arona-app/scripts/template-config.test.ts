@@ -11,7 +11,6 @@ describe("templatePackageJson", () => {
         "@arona/discord": "workspace:*",
         effect: "catalog:",
         "@effect/ui": "catalog:",
-        "discord.js": "^14.19.3",
       },
       devDependencies: {
         typescript: "catalog:",
@@ -24,7 +23,6 @@ describe("templatePackageJson", () => {
       "@arona/discord": LOCAL_PACKAGE_VERSION,
       effect: "4.1.6",
       "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@fb618d45fb6d",
-      "discord.js": "^14.19.3",
     });
     expect(result.devDependencies).toEqual({
       typescript: "^5.8.3",

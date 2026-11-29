@@ -1,8 +1,15 @@
 #!/usr/bin/env node
 
+import { Effect } from "effect";
+import { NodeRuntime } from "@effect/platform-node";
 import { run } from "@arona/core/cli";
 
-run().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+NodeRuntime.runMain(
+  run().pipe(
+    Effect.catchCause((cause) =>
+      Effect.logError("The arona CLI failed", cause).pipe(
+        Effect.andThen(Effect.sync(() => process.exit(1))),
+      ),
+    ),
+  ),
+);

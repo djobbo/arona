@@ -1,4 +1,5 @@
-import { BotMessageTarget } from "@arona/core";
+import { BotMessageTarget, MessageTargetError } from "@arona/core";
+import { Effect } from "effect";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import type {
@@ -21,7 +22,7 @@ export class SlackMessageTarget extends BotMessageTarget<SlackMessage, ReadonlyA
   readonly #options: MessageRenderOptions;
 
   constructor(client: SlackWebClient, ref: SlackMessageRef, options: MessageRenderOptions = {}) {
-    super("slack", options.telemetry);
+    super("slack");
     this.#client = client;
     this.#ref = ref;
     this.#options = options;
@@ -31,45 +32,79 @@ export class SlackMessageTarget extends BotMessageTarget<SlackMessage, ReadonlyA
     return JSON.stringify(snapshot);
   }
 
-  protected async send(snapshot: ReadonlyArray<SlackBlock>): Promise<SlackMessage> {
-    const current = this.currentMessage;
-    const blocks = [...snapshot];
-    const fallback = blocks.length === 0 ? " " : undefined;
+  protected send(
+    snapshot: ReadonlyArray<SlackBlock>,
+  ): Effect.Effect<SlackMessage, MessageTargetError> {
+    return Effect.suspend(() => {
+      const current = this.currentMessage;
+      const blocks = [...snapshot];
+      const fallback = blocks.length === 0 ? " " : undefined;
 
-    if (!current) {
-      const threadTs =
-        this.#options.replyInThread === false ? undefined : (this.#ref.thread_ts ?? this.#ref.ts);
+      if (!current) {
+        const threadTs =
+          this.#options.replyInThread === false
+            ? undefined
+            : (this.#ref.thread_ts ?? this.#ref.ts);
 
-      const response = await this.#client.chat.postMessage({
-        channel: this.#ref.channel,
-        ...(threadTs === undefined ? {} : { thread_ts: threadTs }),
-        blocks,
-        ...(fallback === undefined ? {} : { text: fallback }),
-      });
-
-      if (response.ok === false || !response.ts) {
-        throw new Error(`Slack chat.postMessage failed: ${response.error ?? "missing ts"}`);
+        return this.#client.chat
+          .postMessage({
+            channel: this.#ref.channel,
+            ...(threadTs === undefined ? {} : { thread_ts: threadTs }),
+            blocks,
+            ...(fallback === undefined ? {} : { text: fallback }),
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new MessageTargetError({
+                  message: "Slack chat.postMessage failed",
+                  cause,
+                }),
+            ),
+            Effect.flatMap((response) =>
+              response.ok === false || !response.ts
+                ? Effect.fail(
+                    new MessageTargetError({
+                      message: `Slack chat.postMessage failed: ${response.error ?? "missing ts"}`,
+                      cause: new Error("Slack postMessage failed"),
+                    }),
+                  )
+                : Effect.succeed({
+                    channel: response.channel ?? this.#ref.channel,
+                    ts: response.ts,
+                    raw: response,
+                  }),
+            ),
+          );
       }
 
-      return {
-        channel: response.channel ?? this.#ref.channel,
-        ts: response.ts,
-        raw: response,
-      };
-    }
-
-    const response = await this.#client.chat.update({
-      channel: current.channel,
-      ts: current.ts,
-      blocks,
-      ...(fallback === undefined ? {} : { text: fallback }),
+      return this.#client.chat
+        .update({
+          channel: current.channel,
+          ts: current.ts,
+          blocks,
+          ...(fallback === undefined ? {} : { text: fallback }),
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new MessageTargetError({
+                message: "Slack chat.update failed",
+                cause,
+              }),
+          ),
+          Effect.flatMap((response) =>
+            response.ok === false
+              ? Effect.fail(
+                  new MessageTargetError({
+                    message: `Slack chat.update failed: ${response.error ?? "unknown"}`,
+                    cause: new Error("Slack update failed"),
+                  }),
+                )
+              : Effect.succeed(current),
+          ),
+        );
     });
-
-    if (response.ok === false) {
-      throw new Error(`Slack chat.update failed: ${response.error ?? "unknown"}`);
-    }
-
-    return current;
   }
 }
 

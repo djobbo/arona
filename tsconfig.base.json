@@ -27,6 +27,7 @@
       "@arona/discord": ["./packages/discord/src/index.ts"],
       "@arona/discord/testing": ["./packages/discord/src/testing.ts"],
       "@arona/discord/worker": ["./packages/discord/src/worker.ts"],
+      "@arona/discord/gateway": ["./packages/discord/src/gateway-entry.ts"],
       "@arona/slack": ["./packages/slack/src/index.ts"],
       "@arona/slack/testing": ["./packages/slack/src/testing/index.ts"]
     },

@@ -23,11 +23,9 @@ const client = new AronaSlackClient({
   socketMode: true,
 });
 
-client.message(/hi/i, async ({ message }) => {
-  await renderMessage(message, App, {});
-});
+client.message(/hi/i, ({ message }) => renderMessage(message, App, {}).pipe(Effect.asVoid));
 
-await client.start();
+yield* client.start();
 ```
 
 `AronaSlackClient` attaches itself to every incoming message as
@@ -89,14 +87,14 @@ producing a malformed Block Kit payload.
 handle, and close it when the message should stop listening:
 
 ```ts
-const { message, root } = await mountMessage(ref, App, {}, { client });
+const { message, root } = yield* mountMessage(ref, App, {}, { client });
 
-await root.close(); // idempotent
+yield* root.close; // idempotent
 ```
 
-Inside Effect, `mountMessageScoped` ties the message root to the surrounding
-Scope. Closing the root interrupts the renderer fiber and releases the
-message's Layer, query cache, and button listeners.
+`mountMessageScoped` ties the message root to the surrounding Scope. Closing
+the root interrupts the renderer fiber and releases the message's Layer, query
+cache, and button listeners.
 
 ## Testing
 
@@ -108,7 +106,7 @@ import { mountMessage } from "@arona/slack";
 import { FakeSlackClient, fakeAction, messageRef } from "@arona/slack/testing";
 
 const client = new FakeSlackClient();
-const { root } = await mountMessage(messageRef(), App, {}, { client });
+const { root } = yield* mountMessage(messageRef(), App, {}, { client });
 const { payload, acks } = fakeAction("button-action-id");
-await root.interactionListener(payload);
+yield* root.interactionListener(payload);
 ```

@@ -8,6 +8,7 @@ import {
   type SessionComponent,
   type SessionMountOptions,
 } from "./session-render";
+import type { DiscordMessage } from "./model";
 import type { DiscordMessageRoot } from "./root";
 import type { InteractionRef } from "./types";
 
@@ -30,7 +31,7 @@ type AnyComponent<
  * Mounts an Effect UI component into a Discord message and resolves with the
  * created message once the first render has been sent.
  */
-export const mountMessage = async <
+export const mountMessage = <
   Name extends string,
   Props,
   Model,
@@ -43,8 +44,7 @@ export const mountMessage = async <
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: MountMessageOptions = {},
-): Promise<{ message: import("discord.js").Message; root: DiscordMessageRoot }> =>
-  mountMessageWith(options.wire ?? nodeWire, ref, component, props, options);
+) => mountMessageWith(options.wire ?? nodeWire, ref, component, props, options);
 
 /**
  * Mounts a message backed by a `MessageSessionStore`.
@@ -54,7 +54,7 @@ export const mountMessage = async <
  * `resume: message` to rebuild the same tree without calling `init`, then
  * persist the state after each interaction.
  */
-export const mountSessionMessage = async <
+export const mountSessionMessage = <
   Name extends string,
   Props,
   Model,
@@ -67,11 +67,7 @@ export const mountSessionMessage = async <
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: SessionMountOptions,
-): Promise<{
-  message: import("discord.js").Message;
-  root: DiscordMessageRoot;
-  session: import("@arona/core").MessageSession;
-}> => mountSessionMessageWith(options.wire ?? nodeWire, ref, component, props, options);
+) => mountSessionMessageWith(options.wire ?? nodeWire, ref, component, props, options);
 
 /**
  * Scoped Effect form of `mountMessage`: the message root is closed when the
@@ -92,12 +88,12 @@ export const mountMessageScoped = <
   options: MountMessageOptions = {},
 ) =>
   Effect.acquireRelease(
-    Effect.promise(() => mountMessage(ref, component, props, options)),
-    ({ root }) => root.close(),
+    mountMessage(ref, component, props, options),
+    ({ root }) => root.close,
   );
 
-/** Renders a component into a Discord message and resolves with the message. */
-export const renderMessage = async <
+/** Renders a component into a Discord message and yields the message. */
+export const renderMessage = <
   Name extends string,
   Props,
   Model,
@@ -110,10 +106,8 @@ export const renderMessage = async <
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: MountMessageOptions = {},
-): Promise<import("discord.js").Message> => {
-  const { message } = await mountMessage(ref, component, props, options);
-  return message;
-};
+): Effect.Effect<DiscordMessage, import("./errors").DiscordMessageError | import("@arona/core").MessageMountError | import("@arona/core").MessageTargetError> =>
+  mountMessage(ref, component, props, options).pipe(Effect.map(({ message }) => message));
 
 /** @deprecated Use `mountMessage` when you need the root. */
 export const render = mountMessage;

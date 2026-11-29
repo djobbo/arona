@@ -1,28 +1,45 @@
 import { type Component, Renderer } from "@effect/ui";
-import { Effect, Fiber, type Layer as LayerType } from "effect";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  type Layer as LayerType,
+  Option,
+  Schema,
+  Scope,
+} from "effect";
 import {
   BotMessageRoot,
   type MessageRenderOptions,
   type MessageRootClient,
-  type MessageTarget,
   type RootSession,
 } from "./message";
-import { Telemetry, TelemetryMetrics, TelemetrySpans, type TelemetryHandle } from "./telemetry";
+import type { MessageTarget } from "./target";
+import { MessageTargetError } from "./target";
+import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "./telemetry";
 
 type AnyComponent = Component.Members<string, any, any, any, any, any, any, any>;
 
-export interface MountBotMessageOptions<Host, Message, Snapshot, Interaction, Props> {
+/** The renderer could not be mounted or its first target message failed. */
+export class MessageMountError extends Schema.TaggedError<MessageMountError, { readonly brand: unique symbol }>()("MessageMountError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
+export interface MountBotMessageOptions<Host, Message, Snapshot, Interaction, Props, R = never> {
   readonly component: AnyComponent;
   readonly props: Props;
   readonly host: Host;
   readonly target: MessageTarget<Message, Snapshot>;
   readonly container: unknown;
   /** Renderer, host and application layers for this message. */
-  readonly layer: [LayerType.Layer<any, any, any>, ...Array<LayerType.Layer<any, any, any>>];
+  readonly layer: LayerType.Layer<R, any, any>;
   readonly onInteraction: (
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
-  ) => Promise<void>;
+  ) => Effect.Effect<void, unknown>;
   readonly client: MessageRootClient | undefined;
   readonly ref: unknown;
   readonly renderOptions: MessageRenderOptions;
@@ -30,119 +47,110 @@ export interface MountBotMessageOptions<Host, Message, Snapshot, Interaction, Pr
   readonly state?: Renderer.State | undefined;
   /** Binds the root to a resumable message session. */
   readonly session?: RootSession | undefined;
-  readonly telemetry?: TelemetryHandle | undefined;
 }
 
-const platformOf = (host: unknown): string => {
-  const platform = (host as { platform?: unknown } | null | undefined)?.platform;
-  return typeof platform === "string" ? platform : "unknown";
-};
+const HostMetadata = Schema.Struct({ platform: Schema.optional(Schema.String) });
+const ComponentMetadata = Schema.Struct({ name: Schema.optional(Schema.String) });
 
-const componentNameOf = (component: unknown): string => {
-  const name = (component as { name?: unknown } | null | undefined)?.name;
-  return typeof name === "string" ? name : "unknown";
-};
+const platformOf = (host: unknown): string =>
+  Option.match(Schema.decodeUnknownOption(HostMetadata)(host), {
+    onNone: () => "unknown",
+    onSome: (metadata) => metadata.platform ?? "unknown",
+  });
+
+const componentNameOf = (component: unknown): string =>
+  Option.match(Schema.decodeUnknownOption(ComponentMetadata)(component), {
+    onNone: () => "unknown",
+    onSome: (metadata) => metadata.name ?? "unknown",
+  });
 
 /**
  * Shared message lifecycle for node-based bot platforms.
  *
- * It mounts the component tree in a fiber kept alive for the message, waits for
- * the platform target's first message, and returns an explicitly closable
- * root. Closing the root interrupts the fiber, which releases the renderer,
- * query cache and every Layer built for the message.
+ * It mounts the component tree in a fiber owned by the returned root's Scope,
+ * waits for the platform target's first message, and returns an explicitly
+ * closable root. Closing the root closes the Scope, which releases the
+ * renderer, query cache, target fiber and every Layer built for the message.
  */
-export const mountBotMessage = async <Host, Message, Snapshot, Interaction, Props>(
-  options: MountBotMessageOptions<Host, Message, Snapshot, Interaction, Props>,
-): Promise<{
-  message: Message;
-  root: BotMessageRoot<Host, Message, Snapshot, Interaction>;
-}> => {
-  const { target, host, container, layer, onInteraction, client, ref } = options;
-  const telemetry = options.telemetry ?? Telemetry.current();
-  const platform = platformOf(host);
-  const component = componentNameOf(options.component);
-
-  let resolveMount: () => void = () => {};
-  let rejectMount: (cause: unknown) => void = () => {};
-  const mountReady = new Promise<void>((resolve, reject) => {
-    resolveMount = resolve;
-    rejectMount = reject;
-  });
-
-  let mounted: Renderer.Root<any, any> | undefined;
-
-  const program = Effect.gen(function* () {
-    mounted = yield* telemetry.withSpan(
-      Renderer.mount(options.component, options.props, container, { state: options.state }),
-      TelemetrySpans.messageMount,
-      {
-        attributes: {
-          "messaging.system": platform,
-          "arona.component": component,
-        },
-      },
-    );
-    resolveMount();
-    return yield* Effect.never;
-  }).pipe(
-    Effect.provide(layer),
-    Effect.scoped,
-    Effect.catchCause((cause) =>
-      Effect.sync(() => rejectMount(cause)).pipe(Effect.andThen(Effect.die(cause))),
-    ),
-  ) as Effect.Effect<never, never, never>;
-
-  const fiber = telemetry.runFork(program);
-
-  const fail = async (error: unknown): Promise<never> => {
-    telemetry.counter(TelemetryMetrics.messageErrors, 1, {
+export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R = never>(
+  options: MountBotMessageOptions<Host, Message, Snapshot, Interaction, Props, R>,
+): Effect.Effect<
+  {
+    readonly message: Message;
+    readonly root: BotMessageRoot<Host, Message, Snapshot, Interaction>;
+  },
+  MessageTargetError | MessageMountError,
+  R
+> =>
+  Effect.gen(function* () {
+    const { target, host, container, layer, onInteraction, client, ref } = options;
+    const platform = platformOf(host);
+    const component = componentNameOf(options.component);
+    const attributes = {
       "messaging.system": platform,
       "arona.component": component,
-      "arona.stage": "mount",
-    });
-    target.close();
-    await Effect.runPromise(Fiber.interrupt(fiber));
-    throw error;
-  };
+    };
 
-  try {
-    await mountReady;
-  } catch (error) {
-    return fail(error);
-  }
+    const scope = yield* Scope.make();
 
-  let message: Message;
-  try {
-    message = await target.ready;
-  } catch (error) {
-    return fail(error);
-  }
+    return yield* Effect.gen(function* () {
+      const mounted = yield* Deferred.make<Renderer.Root<any, any>, MessageMountError>();
 
-  telemetry.counter(TelemetryMetrics.messagesMounted, 1, {
-    "messaging.system": platform,
-    "arona.component": component,
+      const program = Effect.gen(function* () {
+        const root = yield* withSpan(
+          Renderer.mount(options.component, options.props, container, { state: options.state }),
+          TelemetrySpans.messageMount,
+          { attributes },
+        );
+        yield* Deferred.succeed(mounted, root);
+        return yield* target.run;
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layer),
+        Effect.catchCause((cause) =>
+          Deferred.fail(
+            mounted,
+            new MessageMountError({
+              message: "Message renderer stopped before it mounted",
+              cause: Cause.squash(cause),
+            }),
+          ).pipe(Effect.andThen(Effect.failCause(cause))),
+        ),
+      );
+
+      yield* Effect.forkIn(scope)(program);
+      const rendered = yield* Deferred.await(mounted);
+
+      const message = yield* target.ready.pipe(
+        Effect.tapError(() =>
+          count(TelemetryMetrics.messageErrors, 1, {
+            ...attributes,
+            "arona.stage": "mount",
+          }),
+        ),
+      );
+
+      yield* count(TelemetryMetrics.messagesMounted, 1, attributes);
+
+      const root = new BotMessageRoot<Host, Message, Snapshot, Interaction>({
+        scope,
+        host,
+        target,
+        ref,
+        renderOptions: options.renderOptions,
+        client,
+        interaction: onInteraction,
+        snapshot: rendered.snapshot,
+        ...(options.session === undefined ? {} : { session: options.session }),
+      });
+      client?.addRoot?.(root);
+
+      if (options.renderOptions.unmountAfter !== undefined) {
+        yield* Effect.forkIn(scope)(
+          Effect.sleep(options.renderOptions.unmountAfter).pipe(Effect.andThen(root.close)),
+        );
+      }
+
+      return { message, root };
+    }).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))));
   });
-
-  const root: BotMessageRoot<Host, Message, Snapshot, Interaction> = new BotMessageRoot<
-    Host,
-    Message,
-    Snapshot,
-    Interaction
-  >({
-    fiber,
-    host,
-    target,
-    ref,
-    renderOptions: options.renderOptions,
-    client,
-    interaction: onInteraction,
-    snapshot: Effect.suspend(() =>
-      mounted === undefined ? Effect.die(new Error("Message is not mounted")) : mounted.snapshot,
-    ),
-    ...(options.session === undefined ? {} : { session: options.session }),
-    telemetry,
-  });
-  client?.addRoot?.(root);
-
-  return { message, root };
-};

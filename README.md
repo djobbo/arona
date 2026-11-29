@@ -26,15 +26,15 @@ pnpm dev
 import { UiSchema } from "@effect/ui";
 import {
   ActionRow,
-  AronaDiscordClient,
+  DiscordGatewayClient,
   Button,
   Container,
-  createSlashCommand,
+  SlashCommand,
   Text,
 } from "@arona/discord";
 import * as Discord from "@arona/discord";
-import { Events, GatewayIntentBits } from "discord.js";
-import { Schema } from "effect";
+import { Intent } from "@arona/discord";
+import { Config, Effect, Option, Redacted, Schema } from "effect";
 
 const CounterMessage = UiSchema.TaggedEnum({ ClickedIncrement: {} });
 
@@ -63,33 +63,34 @@ export const Counter = Discord.component({
     }),
 });
 
-const config = Effect.runSync(
-  Config.all({
+const counter = SlashCommand.make("counter", {
+  description: "Counting example command",
+  component: Counter,
+});
+
+const program = Effect.gen(function* () {
+  const config = yield* Config.all({
     token: Config.Redacted("DISCORD_APP_TOKEN"),
     clientId: Config.String("DISCORD_APP_ID"),
     devGuildId: Config.option(Config.String("DISCORD_DEV_GUILD_ID")),
-  }),
-);
+  });
 
-const client = new AronaDiscordClient({
-  token: Redacted.value(config.token),
-  clientId: config.clientId,
-  devGuildId: Option.getOrUndefined(config.devGuildId),
-  intents: [GatewayIntentBits.Guilds],
+  yield* Effect.gen(function* () {
+    const client = yield* DiscordGatewayClient.make({
+      token: Redacted.value(config.token),
+      clientId: config.clientId,
+      devGuildId: Option.getOrUndefined(config.devGuildId),
+      intents: [Intent.Guilds],
+      commands: [counter],
+    });
+
+    const user = yield* client.login();
+    yield* Effect.log(`🚀 Logged in as ${user.username}`);
+    return yield* Effect.never;
+  }).pipe(Effect.provide(DiscordRest.layer({ token: Redacted.value(config.token) })));
 });
 
-client.once(Events.ClientReady, () => {
-  console.log(`🚀 Logged in as ${client.user?.tag}`);
-});
-
-client.addCommands([
-  createSlashCommand("counter", {
-    command: (command) => command.setDescription("Counting example command"),
-    component: Counter,
-  }),
-]);
-
-await client.login();
+NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));
 ```
 
 ### Slack
@@ -106,24 +107,25 @@ import {
 } from "@arona/slack";
 import { App } from "./app";
 
-const config = Effect.runSync(
-  Config.all({
+const program = Effect.gen(function* () {
+  const config = yield* Config.all({
     token: Config.Redacted("SLACK_BOT_TOKEN"),
     appToken: Config.Redacted("SLACK_APP_TOKEN"),
-  }),
-);
+  });
 
-const client = new AronaSlackClient({
-  token: Redacted.value(config.token),
-  appToken: Redacted.value(config.appToken),
-  socketMode: true,
+  const client = new AronaSlackClient({
+    token: Redacted.value(config.token),
+    appToken: Redacted.value(config.appToken),
+    socketMode: true,
+  });
+
+  client.message(/hi/i, ({ message }) => renderMessage(message, App, {}).pipe(Effect.asVoid));
+
+  yield* client.start();
+  return yield* Effect.never;
 });
 
-client.message(/hi/i, async ({ message }) => {
-  await renderMessage(message, App, {});
-});
-
-await client.start();
+NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));
 ```
 
 Slack uses explicit `Blocks`, `Section`, `Actions`, and `Button` containers. See
@@ -155,24 +157,24 @@ To inspect traces locally without a collector, print them to the console:
 ARONA_TELEMETRY_CONSOLE=true pnpm dev
 ```
 
-Both clients install the environment-configured runtime automatically. For
-explicit configuration, install one before creating a client:
+Telemetry is an Effect Layer, so it composes with the rest of your application:
 
 ```ts
 import { Telemetry } from "@arona/core";
+import { Layer } from "effect";
 
-Telemetry.install(
-  Telemetry.create({
-    endpoint: "http://localhost:4318",
-    serviceName: "my-bot",
-  }),
-);
+const Observability = Telemetry.layer({
+  endpoint: "http://localhost:4318",
+  serviceName: "my-bot",
+});
+
+NodeRuntime.runMain(program.pipe(Effect.provide(Observability)));
 ```
 
-Use `Telemetry.withSpan` inside your own Effects, or `Telemetry.current().span`
-around Promise APIs. Call `Telemetry.flush()` before exiting and
-`Telemetry.shutdown()` to release exporters. See `packages/core/README.md` for
-the full list of `OTEL_*` environment variables.
+`Telemetry.layerFromEnv` reads the standard `OTEL_*` variables. Arona only uses
+native `Effect.withSpan` and `Metric` operations; use `Telemetry.withSpan` when
+you want the same operation metrics around your own effects. See
+`packages/core/README.md` for the full list of supported variables.
 
 ## 🛡️ Correctness
 

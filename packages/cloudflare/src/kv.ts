@@ -2,6 +2,7 @@ import {
   advanceError,
   advanceSession,
   checkSessionMutable,
+  MessageSessionSchema,
   MessageSessionStore,
   type MessageSession,
   type MessageSessionStoreShape,
@@ -12,7 +13,7 @@ import {
   SessionNotFound,
   SessionStoreError,
 } from "@arona/core";
-import { Effect, Layer, Option } from "effect";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import type { KVNamespaceLike } from "./types";
 
 const SESSION_PREFIX = "arona:session:";
@@ -36,12 +37,20 @@ const read = (
   id: string,
 ): Effect.Effect<Option.Option<MessageSession>, SessionStoreError> =>
   Effect.tryPromise({
-    try: async () => {
-      const value = await kv.get<MessageSession>(sessionKey(id), "json");
-      return Option.fromNullishOr(value ?? undefined);
-    },
+    try: () => kv.get<unknown>(sessionKey(id), "json"),
     catch: (cause) => fail(`KV read failed for session ${id}`, cause),
-  });
+  }).pipe(
+    Effect.flatMap((value) =>
+      value === null
+        ? Effect.succeedNone
+        : Schema.decodeUnknownEffect(MessageSessionSchema)(value).pipe(
+            Effect.asSome,
+            Effect.mapError((cause) => fail(`KV session ${id} is invalid`, cause)),
+          ),
+    ),
+  );
+
+const nowMillis = (): number => DateTime.toEpochMillis(DateTime.nowUnsafe());
 
 const put = (
   kv: KVNamespaceLike,
@@ -55,7 +64,7 @@ const put = (
           : {
               // KV's minimum is 60 seconds. The stored timestamp is still
               // checked by the store, so this is only a cleanup hint.
-              expirationTtl: Math.max(60, Math.ceil((session.expiresAt - Date.now()) / 1000)),
+              expirationTtl: Math.max(60, Math.ceil((session.expiresAt - nowMillis()) / 1000)),
             };
       return kv.put(sessionKey(session.id), JSON.stringify(session), options);
     },
@@ -110,24 +119,34 @@ const writeSession = (
 const allSessions = (
   kv: KVNamespaceLike,
 ): Effect.Effect<ReadonlyArray<MessageSession>, SessionStoreError> =>
-  Effect.tryPromise({
-    try: async () => {
-      const sessions: Array<MessageSession> = [];
-      let cursor: string | undefined;
-      do {
-        const page = await kv.list({
-          prefix: SESSION_PREFIX,
-          ...(cursor === undefined ? {} : { cursor }),
-        });
-        for (const key of page.keys) {
-          const value = await kv.get<MessageSession>(key.name, "json");
-          if (value !== null) sessions.push(value);
-        }
-        cursor = page.list_complete ? undefined : page.cursor;
-      } while (cursor !== undefined);
-      return sessions;
-    },
-    catch: (cause) => fail("KV list failed", cause),
+  Effect.gen(function* () {
+    const raw = yield* Effect.tryPromise({
+      try: async () => {
+        const sessions: Array<unknown> = [];
+        let cursor: string | undefined;
+        do {
+          const page = await kv.list({
+            prefix: SESSION_PREFIX,
+            ...(cursor === undefined ? {} : { cursor }),
+          });
+          for (const key of page.keys) {
+            const value = await kv.get<unknown>(key.name, "json");
+            if (value !== null) sessions.push(value);
+          }
+          cursor = page.list_complete ? undefined : page.cursor;
+        } while (cursor !== undefined);
+        return sessions;
+      },
+      catch: (cause) => fail("KV list failed", cause),
+    });
+    return yield* Effect.forEach(
+      raw,
+      (value) =>
+        Schema.decodeUnknownEffect(MessageSessionSchema)(value).pipe(
+          Effect.mapError((cause) => fail("KV session is invalid", cause)),
+        ),
+      { concurrency: 8 },
+    );
   });
 
 /**
@@ -141,7 +160,7 @@ const allSessions = (
  */
 const kvStore = (
   kv: KVNamespaceLike,
-  clock: () => number = Date.now,
+  clock: () => number = nowMillis,
 ): MessageSessionStoreShape => ({
   create: (session) =>
     Effect.gen(function* () {
@@ -308,7 +327,7 @@ const kvStore = (
 /** A KV-backed store. Prefer D1 under concurrent traffic. */
 export const kvSessionStore = (
   kv: KVNamespaceLike,
-  clock: () => number = Date.now,
+  clock: () => number = nowMillis,
 ): MessageSessionStoreShape => kvStore(kv, clock);
 
 export const layerKv = (kv: KVNamespaceLike): Layer.Layer<MessageSessionStore> =>

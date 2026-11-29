@@ -13,27 +13,28 @@ applicability: Applies to project-owned TypeScript source, tests, examples,
 purpose: Keeps runtime values aligned with their static types and prevents type
   errors hidden at the boundary from becoming production failures.
 ---
+
 ## Prefer runtime validation
 
 ```ts
-const config = Schema.decodeUnknownSync(Config)(input)
+const config = Schema.decodeUnknownSync(Config)(input);
 
 if (Schema.is(Config)(input)) {
-  return input
+  return input;
 }
 
-throw new Error("Invalid config")
+throw new Error("Invalid config");
 ```
 
 ## Prefer a typed adapter at external boundaries
 
 ```ts
 const toSdkPayload = (value: unknown): SdkPayload => {
-  if (!isSdkPayload(value)) throw new Error("Invalid SDK payload")
-  return value
-}
+  if (!isSdkPayload(value)) throw new Error("Invalid SDK payload");
+  return value;
+};
 
-sdk.send(toSdkPayload(payload))
+sdk.send(toSdkPayload(payload));
 ```
 
 ## Prefer satisfies when the value is already correct
@@ -42,5 +43,5 @@ sdk.send(toSdkPayload(payload))
 const command = {
   type: "build",
   entry: "src/index.ts",
-} satisfies Command
+} satisfies Command;
 ```

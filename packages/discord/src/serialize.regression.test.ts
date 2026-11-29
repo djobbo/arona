@@ -78,7 +78,7 @@ describe("serializer regressions", () => {
         button.props["style"] = style;
         text(button, "B");
 
-        const payload = serializeMessage(root).components[0] as {
+        const payload = serializeMessage(root).components[0] as unknown as {
           components: Array<{ style: number }>;
         };
         const emitted = payload.components[0]?.style;

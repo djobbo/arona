@@ -21,40 +21,41 @@ purpose: Makes variant handling exhaustive and schema-consistent, keeps
   discriminants aligned with the declared union, and prevents ad-hoc tag strings
   and branch drift.
 ---
+
 ## Avoid
 
 ```ts
 type Command =
   | { readonly _tag: "Dev"; readonly entry: string }
   | { readonly _tag: "Build"; readonly entry: string }
-  | { readonly _tag: "Help" }
+  | { readonly _tag: "Help" };
 
 switch (command._tag) {
   case "Dev":
-    return runDev(command.entry)
+    return runDev(command.entry);
   case "Build":
-    return runBuild(command.entry)
+    return runBuild(command.entry);
   case "Help":
-    return printUsage()
+    return printUsage();
 }
 ```
 
 ## Prefer a schema-owned tagged union
 
 ```ts
-import { Schema } from "effect"
+import { Schema } from "effect";
 
 const Command = Schema.TaggedUnion({
   Dev: { entry: Schema.String },
   Build: { entry: Schema.String },
   Help: {},
-})
+});
 
 const handle = Command.match({
   Dev: (command) => runDev(command.entry),
   Build: (command) => runBuild(command.entry),
   Help: () => printUsage(),
-})
+});
 ```
 
 Use `Command.guards.Dev(command)`, `Command.isAnyOf(["Dev", "Build"])(command)`, or `Schema.is(Command.cases.Dev)(command)` when a guard is clearer than a matcher.
@@ -66,7 +67,7 @@ const Command = Schema.Union([
   Schema.Struct({ type: Schema.tag("Dev"), entry: Schema.String }),
   Schema.Struct({ type: Schema.tag("Build"), entry: Schema.String }),
   Schema.Struct({ type: Schema.tag("Help") }),
-]).pipe(Schema.toTaggedUnion("type"))
+]).pipe(Schema.toTaggedUnion("type"));
 
 const handle = Match.type<typeof Command.Type>().pipe(
   Match.discriminatorsExhaustive("type")({
@@ -74,19 +75,19 @@ const handle = Match.type<typeof Command.Type>().pipe(
     Build: (command) => runBuild(command.entry),
     Help: () => printUsage(),
   }),
-)
+);
 ```
 
 ## In-memory sum types
 
 ```ts
-import { Data, Match } from "effect"
+import { Data, Match } from "effect";
 
 const Command = Data.TaggedEnum<{
-  Dev: { entry: string }
-  Build: { entry: string }
-  Help: {}
-}>()
+  Dev: { entry: string };
+  Build: { entry: string };
+  Help: {};
+}>();
 
 const handle = Match.type<Data.TaggedEnum.Value<typeof Command>>().pipe(
   Match.tagsExhaustive({
@@ -94,5 +95,5 @@ const handle = Match.type<Data.TaggedEnum.Value<typeof Command>>().pipe(
     Build: (command) => runBuild(command.entry),
     Help: () => printUsage(),
   }),
-)
+);
 ```

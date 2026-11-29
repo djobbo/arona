@@ -1,6 +1,6 @@
 import { type View } from "@effect/ui";
 import { Schema } from "effect";
-import type { TextInputStyle } from "discord.js";
+import type { TextInputStyle } from "../model";
 import type { ModalSubmitPayload } from "../types";
 import { Option } from "./select";
 import * as Discord from "../vocabulary";

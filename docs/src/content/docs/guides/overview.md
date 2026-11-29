@@ -12,7 +12,7 @@ Arona provides host implementations and vocabularies for Effect UI targeting Dis
 Discord bots need to re-render a message whenever a button or select changes. Arona turns that into a normal Effect UI mount: the Model changes, the view re-renders, and the host edits the message. There is no React runtime, no hooks, and no JSX compiler step.
 
 - **Elm-style components**: a component defines its props, Model, messages, and a pure `update`, then renders markup with a typed `h`.
-- **Typed end to end**: Discord.js types flow through the vocabulary, command options, and interaction payloads.
+- **Typed end to end**: Arona's Discord API types flow through the vocabulary, command options, and interaction payloads.
 - **Effect services**: queries, API calls, and side effects are Effects you can provide and test with Layers.
 - **Host agnostic core**: `@arona/discord` implements a custom `@effect/ui` host, so the same component patterns can target another chat platform.
 
@@ -24,15 +24,15 @@ Here's a simple bot that responds to the `/counter` command with an interactive 
 import { UiSchema } from "@effect/ui";
 import {
   ActionRow,
-  AronaDiscordClient,
+  DiscordGatewayClient,
   Button,
   Container,
-  createSlashCommand,
+  SlashCommand,
   Text,
 } from "@arona/discord";
 import * as Discord from "@arona/discord";
-import { Events, GatewayIntentBits } from "discord.js";
-import { Schema } from "effect";
+import { Intent } from "@arona/discord";
+import { Config, Effect, Option, Redacted, Schema } from "effect";
 
 const CounterMessage = UiSchema.TaggedEnum({ ClickedIncrement: {} });
 
@@ -69,24 +69,26 @@ const config = Effect.runSync(
   }),
 );
 
-const client = new AronaDiscordClient({
-  token: Redacted.value(config.token),
-  clientId: config.clientId,
-  devGuildId: Option.getOrUndefined(config.devGuildId),
-  intents: [GatewayIntentBits.Guilds],
-});
-
-client.once(Events.ClientReady, () => {
-  console.log(`🚀 Logged in as ${client.user?.tag}`);
-});
-
-const counter = createSlashCommand("counter", {
-  command: (command) => command.setDescription("Counting example command"),
+const counter = SlashCommand.make("counter", {
+  description: "Counting example command",
   component: Counter,
 });
 
-client.addCommands([counter]);
-await client.login();
+const program = Effect.gen(function* () {
+  const client = yield* DiscordGatewayClient.make({
+    token: Redacted.value(config.token),
+    clientId: config.clientId,
+    devGuildId: Option.getOrUndefined(config.devGuildId),
+    intents: [Intent.Guilds],
+    commands: [counter],
+  });
+
+  const user = yield* client.login();
+  yield* Effect.log(`🚀 Logged in as ${user.username}`);
+  return yield* Effect.never;
+}).pipe(Effect.provide(DiscordRest.layer({ token: Redacted.value(config.token) })));
+
+NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));
 ```
 
 ## How it works
@@ -95,9 +97,44 @@ Each platform package registers a custom `@effect/ui` host. The host stores the 
 
 The renderer, message lifecycle, and node tree live in `@arona/core`; `@arona/discord` and `@arona/slack` provide only their platform host, target, vocabulary, and components. See [`packages/slack/README.md`](https://github.com/djobbo/arona/blob/master/packages/slack/README.md) for Slack's explicit `Blocks`/`Section`/`Actions` composition rules.
 
+## Slash commands
+
+A slash command is one definition: metadata, option schemas, component, and app layer.
+
+```ts
+export const search = SlashCommand.make("search", {
+  description: "Search Rick and Morty API",
+  options: {
+    query: SlashCommand.string({ description: "Search query", required: true }),
+    page: SlashCommand.integer({ description: "Page", minValue: 1 }),
+  },
+  component: App, // props: { readonly query: string; readonly page?: number }
+  layer: SearchCharacters.layer,
+});
+```
+
+Option schemas define the params type at the same time. Options are optional unless declared with `required: true`. The component receives the decoded params as props.
+
+Pass commands to the client once, when it is created:
+
+```ts
+const program = Effect.gen(function* () {
+  const client = yield* DiscordGatewayClient.make({
+    token,
+    clientId,
+    intents: [Intent.Guilds],
+    commands: [search],
+  });
+  const user = yield* client.login();
+  yield* Effect.log(`🚀 Logged in as ${user.username}`);
+}).pipe(Effect.provide(DiscordRest.layer({ token })));
+```
+
+The same command works with both `DiscordGatewayClient` and `DiscordWorkerClient`; `registerWorkerCommands` can register `search.json`.
+
 ## Loading data with queries
 
-Command params are passed to the command component as props. Data loading uses Effect UI `Query` services, not Promise loaders:
+Command params are inferred from the option schema and passed to the component as props. Data loading uses Effect UI `Query` services, not Promise loaders:
 
 ```ts
 class SearchCharacters extends Query.Service<SearchCharacters>()("example/SearchCharacters", {
@@ -136,8 +173,11 @@ const App = Discord.component({
     }),
 });
 
-createSlashCommand("search", {
-  command: (command) => command.setDescription("Search"),
+const search = SlashCommand.make("search", {
+  description: "Search",
+  options: {
+    query: SlashCommand.string({ description: "Search query", required: true }),
+  },
   component: App,
   layer: SearchCharacters.layer.pipe(Layer.provide(FetchHttpClient.layer)),
 });
@@ -223,15 +263,16 @@ Modal(h, {
 `mountMessage` returns a `DiscordMessageRoot` alongside the Discord message. Release it explicitly:
 
 ```ts
-const { message, root } = await mountMessage(interaction, App, props);
+const { message, root } = yield* mountMessage(interaction, App, props);
 
 // Later
-await Effect.runPromise(root.close()); // idempotent
-// or, outside Effect:
-await root.unmount();
+yield* root.close; // idempotent
 ```
 
-`close` clears `unmountAfter`, removes the root from the client, closes the message target, and interrupts the renderer fiber, which releases the query cache and every Layer built for that message. `renderMessage` is the convenience wrapper when you only need the message and let the client own the root lifetime.
+`root.close` closes the root Scope, clears `unmountAfter`, removes the root from
+the client, closes the message target, and interrupts the renderer fiber, which
+releases the query cache and every Layer built for that message. `renderMessage`
+is the convenience wrapper when you only need the message.
 
 In Effect code, prefer the scoped form so the message cannot outlive its owner:
 
@@ -253,8 +294,8 @@ The Discord renderer is assembled from semantic Layers:
 
 ## Observability
 
-Arona ships an OTLP telemetry runtime built on Effect's `effect/observability`
-exporters. Clients install it from the environment automatically:
+Arona ships an OTLP telemetry Layer built on Effect's `effect/observability`
+exporters. Provide it at your application root:
 
 ```bash
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 pnpm dev
@@ -271,23 +312,25 @@ the OTLP trace exporter; metrics and logs still use a configured endpoint.
 
 Traces cover message mounts, sends and edits, close, interactions, slash
 commands, Slack events, and command reloads. Matching counters and duration
-histograms are recorded under the `arona.*` namespace. For an explicit runtime,
-install it before creating a client:
+histograms are recorded under the `arona.*` namespace. For explicit
+configuration, compose the Layer:
 
 ```ts
 import { Telemetry } from "@arona/core";
+import { Effect } from "effect";
 
-Telemetry.install(
-  Telemetry.create({
-    endpoint: "http://localhost:4318",
-    serviceName: "my-bot",
-  }),
-);
+const Observability = Telemetry.layer({
+  endpoint: "http://localhost:4318",
+  serviceName: "my-bot",
+});
+
+NodeRuntime.runMain(program.pipe(Effect.provide(Observability)));
 ```
 
-Use `Telemetry.withSpan` inside your own Effects and `Telemetry.current().span`
-around Promise APIs. `Telemetry.flush()` exports buffered traces, logs, and
-metrics; `Telemetry.shutdown()` also disposes the runtime.
+`Telemetry.layerFromEnv` reads the standard `OTEL_*` variables. Use
+`Telemetry.withSpan` around your own effects for the same operation metrics.
+Because telemetry is a Layer, exporters flush and close with the application
+Scope.
 
 ## Testing
 

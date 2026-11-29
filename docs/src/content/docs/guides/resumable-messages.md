@@ -59,13 +59,11 @@ needs those operations; `update` is the concurrency primitive.
 import { mountSessionMessage } from "@arona/discord";
 import { Effect } from "effect";
 
-const sessions = await Effect.runPromise(
-  Effect.gen(function* () {
-    return yield* MessageSessionStore;
-  }).pipe(Effect.provide(layerFileNode("./.arona/sessions"))),
+const sessions = yield* MessageSessionStore.pipe(
+  Effect.provide(layerFileNode("./.arona/sessions")),
 );
 
-const { root, session } = await mountSessionMessage(
+const { root, session } = yield* mountSessionMessage(
   interaction,
   Counter,
   {},
@@ -77,7 +75,7 @@ const { root, session } = await mountSessionMessage(
 );
 
 // Later, after a restart, pass the loaded record and the existing message:
-await mountSessionMessage(
+yield* mountSessionMessage(
   interaction,
   Counter,
   {},
@@ -107,10 +105,10 @@ const config = Effect.runSync(
   }),
 );
 
-const client = new AronaDiscordClient({
+const client = new DiscordGatewayClient({
   token: Redacted.value(config.token),
   clientId: config.clientId,
-  intents: [],
+  intents: [Intent.Guilds],
   sessions,
   build: Option.getOrUndefined(config.build),
 }).registerComponent("counter", Counter);
@@ -118,7 +116,7 @@ const client = new AronaDiscordClient({
 
 With a store on the client:
 
-- slash commands built with `createSlashCommand` use `mountSessionMessage`;
+- slash commands built with `SlashCommand.make` use `mountSessionMessage`;
   their stored props are `{ params }`, and the current interaction is restored
   through the component's `decodeProps` hook;
 - a component interaction with an Arona `custom_id` is routed by session, not
@@ -131,7 +129,7 @@ With a store on the client:
 turns stored props back into live props. The default passes stored props
 through unchanged.
 
-Commands registered with `client.addCommands(...)` also register their
+Commands provided through the client `commands` option also register their
 component and `decodeProps` hook at startup. That matters after a restart: the
 button click arrives before the command handler ever runs, and the client still
 has to know which component and command params to mount.
@@ -165,10 +163,16 @@ is down; resume them eagerly with `listActive` if that matters.
 
 `createInteractionsHandler` is a Fetch API handler for Discord's Interactions
 Endpoint URL. It verifies the Ed25519 signature, answers `PING`, and feeds the
-same `AronaDiscordClient` and session store:
+shared core and session store through `DiscordWorkerClient`:
 
 ```ts
 import { createInteractionsHandler } from "@arona/discord";
+import { DiscordWorkerClient } from "@arona/discord/worker";
+
+const client = new DiscordWorkerClient({
+  sessions,
+  build: Option.getOrUndefined(config.build),
+}).registerComponent("counter", Counter);
 
 const interactionConfig = Effect.runSync(
   Config.all({

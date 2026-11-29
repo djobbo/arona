@@ -1,7 +1,7 @@
-import { createSlashCommand } from "@arona/discord";
+import { SlashCommand } from "@arona/discord";
 import { Counter } from "./counter";
 
-export const counter = createSlashCommand("counter", {
-  command: (command) => command.setDescription("Counting example command"),
+export const counter = SlashCommand.make("counter", {
+  description: "Counting example command",
   component: Counter,
 });

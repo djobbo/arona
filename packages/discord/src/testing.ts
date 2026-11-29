@@ -1,12 +1,17 @@
-import { asDiscordInteraction } from "./interaction-adapter";
-
-export {
-  asChatInputCommandInteraction,
-  asDiscordInteraction,
-  asDiscordMessage,
-  asSlashCommandInteraction,
-} from "./interaction-adapter";
+import { Effect } from "effect";
+import type { ChatInputCommandInteraction, DiscordInteraction, DiscordMessage } from "./model";
+import type { SlashCommandInteraction } from "./commands/command-builder";
 import type { InteractionRef } from "./types";
+
+/** Test-only casts for partial fake interactions. */
+export const asDiscordInteraction = (value: unknown): DiscordInteraction =>
+  value as DiscordInteraction;
+export const asDiscordMessage = (value: unknown): DiscordMessage => value as DiscordMessage;
+export const asChatInputCommandInteraction = (value: unknown): ChatInputCommandInteraction =>
+  value as ChatInputCommandInteraction;
+export const asSlashCommandInteraction = <Params>(
+  value: unknown,
+): SlashCommandInteraction<Params> => value as SlashCommandInteraction<Params>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -14,8 +19,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export interface FakeMessage {
   id: string;
   edits: unknown[];
-  reply: (payload: unknown) => Promise<unknown>;
-  edit: (payload: unknown) => Promise<unknown>;
+  reply: (payload: unknown) => Effect.Effect<unknown>;
+  edit: (payload: unknown) => Effect.Effect<unknown>;
 }
 
 interface FakeClient {
@@ -40,12 +45,14 @@ export class FakeChannel {
     },
   };
 
-  async send(payload: unknown): Promise<FakeMessage> {
-    this.sent.push(payload);
-    return this.#message();
+  send(payload: unknown): Effect.Effect<FakeMessage> {
+    return Effect.sync(() => {
+      this.sent.push(payload);
+      return this.#message();
+    });
   }
 
-  async reply(payload: unknown): Promise<FakeMessage> {
+  reply(payload: unknown): Effect.Effect<FakeMessage> {
     return this.send(payload);
   }
 
@@ -53,14 +60,16 @@ export class FakeChannel {
     return {
       id: "message",
       edits: this.edits,
-      reply: async (payload: unknown) => {
-        this.sent.push(payload);
-        return this.#message();
-      },
-      edit: async (payload: unknown) => {
-        this.edits.push(payload);
-        return this.#message();
-      },
+      reply: (payload: unknown) =>
+        Effect.sync(() => {
+          this.sent.push(payload);
+          return this.#message();
+        }),
+      edit: (payload: unknown) =>
+        Effect.sync(() => {
+          this.edits.push(payload);
+          return this.#message();
+        }),
     };
   }
 
@@ -104,7 +113,7 @@ export const findButtonCustomId = (payload: unknown): string => {
   return customId;
 };
 
-export type FakeButtonInteraction = import("discord.js").Interaction & {
+export type FakeButtonInteraction = import("./model").DiscordInteraction & {
   readonly deferredUpdates: ReadonlyArray<unknown>;
   deferred: boolean;
 };
@@ -132,11 +141,12 @@ export const fakeButtonInteraction = (customId: string): FakeButtonInteraction =
     isAnySelectMenu: () => false,
     isModalSubmit: () => false,
     isRepliable: () => true,
-    reply: async () => undefined,
-    deferUpdate: async () => {
-      interaction.deferred = true;
-      deferred.push(true);
-    },
+    reply: () => Effect.undefined,
+    showModal: () => Effect.void,
+    deferUpdate: Effect.sync(() => {
+        interaction.deferred = true;
+        deferred.push(true);
+      }),
   };
-  return asFakeButtonInteraction(asDiscordInteraction(interaction));
+  return asFakeButtonInteraction(interaction);
 };

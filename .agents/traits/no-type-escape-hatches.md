@@ -13,15 +13,16 @@ applicability: Applies to project-owned TypeScript source, tests, examples,
 purpose: Keeps runtime values aligned with their static types and prevents type
   errors hidden at the boundary from becoming production failures.
 ---
+
 ## Avoid
 
 ```ts
-const interaction = payload as never
-const config = input as unknown as Config
-const value = response as any
+const interaction = payload as never;
+const config = input as unknown as Config;
+const value = response as any;
 
 // @ts-expect-error the SDK type is wrong
-sdk.send(payload)
+sdk.send(payload);
 ```
 
 `as const` remains allowed for literal inference.

@@ -1,21 +1,20 @@
+import type { DiscordMessageError } from "./errors";
 import type {
-  APIMessageTopLevelComponent,
-  Attachment as DiscordAttachment,
-  AttachmentBuilder,
   ButtonInteraction,
   ChannelSelectMenuInteraction,
-  ChatInputCommandInteraction,
-  ContextMenuCommandInteraction,
+  DiscordAttachment,
+  DiscordComponent,
+  DiscordMessage,
+  DiscordInteraction,
   MentionableSelectMenuInteraction,
   Message,
-  MessageComponentInteraction,
-  ModalSubmitInteraction,
+  MessageAttachment,
   RoleSelectMenuInteraction,
   SendableChannels,
   StringSelectMenuInteraction,
   UserSelectMenuInteraction,
-} from "discord.js";
-import type { TelemetryHandle } from "@arona/core";
+} from "./model";
+import type { Duration, Effect } from "effect";
 import type { DiscordNode } from "./node";
 
 /** The structural subset a Worker interaction exposes. */
@@ -23,27 +22,20 @@ export interface WorkerInteractionRef {
   readonly message?: Message | undefined;
   readonly client?: unknown;
   readonly isRepliable?: (() => boolean) | undefined;
-  reply(payload: unknown): Promise<unknown>;
-  editReply?(payload: unknown): Promise<unknown>;
-  send?(payload: unknown): Promise<unknown>;
-  edit?(payload: unknown): Promise<unknown>;
+  reply(payload: unknown): Effect.Effect<unknown, DiscordMessageError>;
+  editReply?(payload: unknown): Effect.Effect<unknown, DiscordMessageError>;
+  send?(payload: unknown): Effect.Effect<unknown, DiscordMessageError>;
+  edit?(payload: unknown): Effect.Effect<unknown, DiscordMessageError>;
 }
 
 /** Anything Arona can render a message into. */
-export type InteractionRef =
-  | SendableChannels
-  | Message
-  | ChatInputCommandInteraction
-  | ContextMenuCommandInteraction
-  | ModalSubmitInteraction
-  | MessageComponentInteraction
-  | WorkerInteractionRef;
+export type InteractionRef = SendableChannels | Message | DiscordInteraction | WorkerInteractionRef;
 
 export interface MessageRenderOptions {
   /** Reply ephemerally. Only applies to interactions. */
   readonly ephemeral?: boolean;
   /** Unmount after this many milliseconds. */
-  readonly unmountAfter?: number;
+  readonly unmountAfter?: Duration.Input | undefined;
   /** Continue this message instead of creating a new one. */
   readonly resume?: Message | undefined;
   /**
@@ -51,20 +43,18 @@ export interface MessageRenderOptions {
    * apply an interaction, so only the post-interaction state should be sent.
    */
   readonly skipInitial?: boolean | undefined;
-  /** Telemetry runtime for this message. Defaults to the process-wide runtime. */
-  readonly telemetry?: TelemetryHandle | undefined;
 }
 
 /** What the host hands the message target after each commit. */
 export interface MessageSnapshot {
-  readonly components: ReadonlyArray<APIMessageTopLevelComponent>;
-  readonly files: ReadonlyArray<AttachmentBuilder>;
+  readonly components: ReadonlyArray<DiscordComponent>;
+  readonly files: ReadonlyArray<MessageAttachment>;
 }
 
 /** A modal the host wants shown, with the node that owns its handlers. */
 export interface ModalRequest {
   readonly node: DiscordNode;
-  /** A discord.js builder on Node, or plain modal JSON on Workers. */
+  /** Plain modal JSON. */
   readonly builder: unknown;
 }
 
@@ -96,7 +86,7 @@ export interface ModalSubmitValues {
 
 /** The payload a modal submit handler receives. */
 export interface ModalSubmitPayload extends ModalSubmitValues {
-  readonly interaction: ModalSubmitInteraction;
+  readonly interaction: DiscordInteraction;
 }
 
 export type ButtonPayload = ButtonInteraction;
@@ -107,3 +97,12 @@ export type MentionableSelectPayload = MentionableSelectMenuInteraction;
 export type ChannelSelectPayload = ChannelSelectMenuInteraction;
 /** @deprecated Use the per-kind select payload aliases. */
 export type SelectPayload = StringSelectMenuInteraction;
+
+export type {
+  MessageAttachment,
+  DiscordAttachment,
+  DiscordComponent,
+  DiscordMessage,
+  Message,
+  SendableChannels,
+};

@@ -1,4 +1,3 @@
-import type { MessageSession } from "@arona/core";
 import type { View } from "@effect/ui";
 import {
   mountMessageWith,
@@ -12,7 +11,7 @@ import type { InteractionRef } from "./types";
 import type { DiscordWire } from "./wire";
 import { jsonWire } from "./wire-json";
 
-/** Worker rendering options: plain JSON Components V2, no discord.js builders. */
+/** Worker rendering options: plain JSON Components V2. */
 export interface MountJsonMessageOptions extends MountWireOptions {}
 
 /** Worker session options: a JSON wire plus persisted session state. */
@@ -21,7 +20,7 @@ export interface WorkerSessionMountOptions extends SessionMountOptions {
 }
 
 /** Worker form of `mountMessage`: plain JSON Components V2, no Resvg. */
-export const mountJsonMessage = async <
+export const mountJsonMessage = <
   Name extends string,
   Props,
   Model,
@@ -34,11 +33,11 @@ export const mountJsonMessage = async <
   component: SessionComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: MountJsonMessageOptions = {},
-): Promise<{ message: import("discord.js").Message; root: DiscordMessageRoot }> =>
+): ReturnType<typeof mountMessageWith> =>
   mountMessageWith(options.wire ?? jsonWire, ref, component, props, options);
 
 /** Worker form of `mountSessionMessage`. */
-export const mountJsonSessionMessage = async <
+export const mountJsonSessionMessage = <
   Name extends string,
   Props,
   Model,
@@ -51,8 +50,8 @@ export const mountJsonSessionMessage = async <
   component: SessionComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: WorkerSessionMountOptions,
-): Promise<{
-  message: import("discord.js").Message;
-  root: DiscordMessageRoot;
-  session: MessageSession;
-}> => mountSessionMessageWith(options.wire ?? jsonWire, ref, component, props, options);
+): ReturnType<typeof mountSessionMessageWith> =>
+  mountSessionMessageWith(options.wire ?? jsonWire, ref, component, props, options);
+
+/** The Worker message root type, kept for parity with the gateway export. */
+export type WorkerMessageRoot = DiscordMessageRoot;

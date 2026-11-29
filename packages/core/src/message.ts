@@ -1,8 +1,9 @@
 import type { Renderer } from "@effect/ui";
-import { Effect, Fiber } from "effect";
+import { Deferred, Duration, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { rootMachine, transition, type RootState } from "./state-machine";
-import { Telemetry, TelemetryMetrics, TelemetrySpans, type TelemetryHandle } from "./telemetry";
+import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "./telemetry";
+import type { MessageTarget } from "./target";
 
 /** The session a message root is bound to, if it is resumable. */
 export interface RootSession {
@@ -12,25 +13,18 @@ export interface RootSession {
 
 export interface MessageRenderOptions {
   readonly ephemeral?: boolean;
-  readonly unmountAfter?: number;
-  /** Telemetry runtime for this message. Defaults to the process-wide runtime. */
-  readonly telemetry?: TelemetryHandle | undefined;
+  readonly unmountAfter?: Duration.Input | undefined;
 }
 
-/** What a platform target must provide to the shared message lifecycle. */
-export interface MessageTarget<Message, Snapshot> {
-  readonly ready: Promise<Message>;
-  queue(snapshot: Snapshot): void;
-  close(): void;
-}
-
+/** What a platform client must expose to route and release message roots. */
 export interface MessageRootClient {
-  addRoot?(root: BotMessageRoot<any, any, any, any>): unknown;
-  removeInteractionListener(uuid: string): unknown;
+  addRoot?(root: BotMessageRoot<any, any, any, any>): void;
+  removeInteractionListener(uuid: string): void;
 }
 
 export interface BotMessageRootOptions<Host, Message, Snapshot, Interaction> {
-  readonly fiber: Fiber.Fiber<never, never>;
+  /** The Scope that owns the renderer, target and timer fibers. */
+  readonly scope: Scope.Closeable;
   readonly host: Host;
   readonly target: MessageTarget<Message, Snapshot>;
   readonly ref: unknown;
@@ -39,53 +33,50 @@ export interface BotMessageRootOptions<Host, Message, Snapshot, Interaction> {
   readonly interaction: (
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
-  ) => Promise<void>;
+  ) => Effect.Effect<void, unknown>;
   /** Encodes the mounted tree's current models for a later resume. */
   readonly snapshot: Effect.Effect<Renderer.State>;
   readonly session?: RootSession | undefined;
-  readonly telemetry?: TelemetryHandle | undefined;
 }
 
-const platformOf = (host: unknown): string => {
-  const platform = (host as { platform?: unknown } | null | undefined)?.platform;
-  return typeof platform === "string" ? platform : "unknown";
-};
+const HostMetadata = Schema.Struct({ platform: Schema.optional(Schema.String) });
+
+const platformOf = (host: unknown): string =>
+  Option.match(Schema.decodeUnknownOption(HostMetadata)(host), {
+    onNone: () => "unknown",
+    onSome: (metadata) => metadata.platform ?? "unknown",
+  });
 
 /** Explicit lifecycle for one rendered platform message. */
 export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   readonly uuid = SecureRandom.uuidV4Unsafe();
-  readonly #fiber: Fiber.Fiber<never, never>;
+  readonly #scope: Scope.Closeable;
   readonly #host: Host;
   readonly #target: MessageTarget<Message, Snapshot>;
   readonly #ref: unknown;
   readonly #interaction: (
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
-  ) => Promise<void>;
+  ) => Effect.Effect<void, unknown>;
   readonly #client: MessageRootClient | undefined;
   readonly #snapshot: Effect.Effect<Renderer.State>;
-  readonly #telemetry: TelemetryHandle;
+  readonly #interactionLock = Semaphore.makeUnsafe(1);
+  readonly #closed = Deferred.makeUnsafe<void>();
   readonly sessionId: string | undefined;
   #sessionVersion: number;
-  #timer: ReturnType<typeof setTimeout> | null = null;
   #state: RootState = "open";
-  #closeEffect: Effect.Effect<void> | null = null;
+  #closing = false;
 
   constructor(options: BotMessageRootOptions<Host, Message, Snapshot, Interaction>) {
-    this.#fiber = options.fiber;
+    this.#scope = options.scope;
     this.#host = options.host;
     this.#target = options.target;
     this.#ref = options.ref;
     this.#interaction = options.interaction;
     this.#client = options.client;
     this.#snapshot = options.snapshot;
-    this.#telemetry = options.telemetry ?? Telemetry.current();
     this.sessionId = options.session?.id;
     this.#sessionVersion = options.session?.version ?? 0;
-
-    if (options.renderOptions.unmountAfter) {
-      this.#timer = setTimeout(() => void this.unmount(), options.renderOptions.unmountAfter);
-    }
   }
 
   get host(): Host {
@@ -125,19 +116,24 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     return this.#snapshot;
   }
 
-  interactionListener(interaction: Interaction): Promise<void> {
-    if (this.#state !== "open") return Promise.resolve();
-    return this.#telemetry.span(
-      TelemetrySpans.messageInteraction,
-      {
-        kind: "consumer",
-        attributes: {
-          "messaging.system": platformOf(this.#host),
-          "arona.message.uuid": this.uuid,
-        },
-      },
-      () => this.#interaction(interaction, this),
-    );
+  /** Routes one platform interaction through the root's serialized handler. */
+  get interactionListener(): (
+    interaction: Interaction,
+  ) => Effect.Effect<void, unknown> {
+    return (interaction) =>
+      this.#interactionLock.withPermits(1)(
+        Effect.suspend(() => {
+          if (this.#state !== "open") return Effect.void;
+          const platform = platformOf(this.#host);
+          return withSpan(this.#interaction(interaction, this), TelemetrySpans.messageInteraction, {
+            kind: "consumer",
+            attributes: {
+              "messaging.system": platform,
+              "arona.message.uuid": this.uuid,
+            },
+          });
+        }),
+      );
   }
 
   /**
@@ -145,46 +141,44 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
    * registration. The returned Effect is single-flight: every caller gets the
    * same close, and a second close after completion is a no-op.
    */
-  close(): Effect.Effect<void> {
-    if (this.#closeEffect !== null) return this.#closeEffect;
-    const platform = platformOf(this.#host);
-    this.#closeEffect = Effect.suspend(() => {
-      // A second concurrent run must not duplicate cleanup or flip the state
-      // to closed before the first run finishes.
+  get close(): Effect.Effect<void> {
+    return Effect.suspend(() => {
       if (this.#state !== "open") return Effect.void;
-      this.#state = transition(rootMachine, this.#state, "close") ?? "closed";
-      if (this.#timer) {
-        clearTimeout(this.#timer);
-        this.#timer = null;
-      }
-      this.#target.close();
-      this.#client?.removeInteractionListener(this.uuid);
-      return Fiber.interrupt(this.#fiber).pipe(
-        Effect.tap(() =>
-          Effect.sync(() =>
-            this.#telemetry.counter(TelemetryMetrics.messagesClosed, 1, {
-              "messaging.system": platform,
-            }),
-          ),
-        ),
+      const first = Effect.sync(() => {
+        if (this.#closing) return false;
+        this.#closing = true;
+        return true;
+      });
+      return Effect.gen({ self: this }, function* () {
+        const claimed = yield* first;
+        if (!claimed) {
+          // Another fiber is closing the same root. Wait for its finalizer.
+          yield* Deferred.await(this.#closed);
+          return;
+        }
+        const platform = platformOf(this.#host);
+        this.#state = transition(rootMachine, this.#state, "close") ?? "closing";
+        this.#target.close();
+        this.#client?.removeInteractionListener(this.uuid);
+        yield* count(TelemetryMetrics.messagesClosed, 1, {
+          "messaging.system": platform,
+        });
+        yield* Scope.close(this.#scope, Exit.void);
+      }).pipe(
+        Effect.uninterruptible,
         Effect.withSpan(TelemetrySpans.messageClose, {
           attributes: {
-            "messaging.system": platform,
+            "messaging.system": platformOf(this.#host),
             "arona.message.uuid": this.uuid,
           },
         }),
         Effect.ensuring(
           Effect.sync(() => {
             this.#state = transition(rootMachine, this.#state, "closed") ?? "closed";
+            Deferred.doneUnsafe(this.#closed, Effect.void);
           }),
         ),
       );
     });
-    return this.#closeEffect;
-  }
-
-  /** Promise convenience for callers outside Effect. */
-  async unmount(): Promise<void> {
-    await this.#telemetry.run(this.close());
   }
 }
