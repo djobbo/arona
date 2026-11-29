@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import type { DiscordMessageError } from "./errors";
 import { type DiscordNode } from "./node";
 import type { MessageSnapshot, ModalRequest } from "./types";
-import { DiscordMessageTarget, MessageTarget } from "./target";
+import { type DiscordMessageTarget, MessageTarget } from "./target";
 import { Host } from "./vocabulary";
 import type { DiscordWire } from "./wire";
 

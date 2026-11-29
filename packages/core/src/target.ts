@@ -23,8 +23,30 @@ export interface MessageTarget<Message, Snapshot> {
   close(): void;
 }
 
+/** The shared target surface used by renderers and tests. */
+export interface BotMessageTarget<Message, Snapshot> extends MessageTarget<Message, Snapshot> {
+  /** The platform this target sends to, such as `discord` or `slack`. */
+  readonly platform: string;
+  /** The first platform message if it already exists. */
+  readonly message: Message | null;
+  /** The explicit send lifecycle state. */
+  readonly state: TargetState;
+  /** Resolves once no request is in flight and no snapshot is queued. */
+  readonly whenIdle: Effect.Effect<void>;
+}
+
+export interface BotMessageTargetOptions<Message, Snapshot> {
+  readonly platform: string;
+  /** Creates the first message or edits the existing one. */
+  readonly send: (snapshot: Snapshot) => Effect.Effect<Message, MessageTargetError>;
+  /** A stable string used to skip snapshots that produce no visible change. */
+  readonly fingerprint: (snapshot: Snapshot) => string;
+  /** Continues an existing message instead of creating one. */
+  readonly seed?: { readonly message: Message; readonly skipInitial?: boolean } | undefined;
+}
+
 /**
- * Shared lifecycle for a platform message target.
+ * Creates the shared lifecycle for a platform message target.
  *
  * Renderers can commit faster than a chat platform accepts edits, so the
  * target keeps only the newest snapshot and drains it after the in-flight
@@ -33,78 +55,117 @@ export interface MessageTarget<Message, Snapshot> {
  * The send lifecycle is the explicit `idle -> sending -> idle` machine from
  * `state-machine.ts`. `lastSent` is only advanced after a successful send, so
  * a failed edit can be retried by queuing the same snapshot again.
- *
- * Platforms implement `send` for their edit API and `fingerprint` to skip
- * snapshots that did not actually change.
  */
-export abstract class BotMessageTarget<Message, Snapshot> implements MessageTarget<
-  Message,
-  Snapshot
-> {
-  /** The platform this target sends to, such as `discord` or `slack`. */
-  readonly platform: string;
-  readonly #ready = Deferred.makeUnsafe<Message, MessageTargetError>();
-  #latch: Deferred.Deferred<void> | null = null;
-  #message: Message | null = null;
-  #latest: Snapshot | null = null;
-  #lastSent: string | null = null;
-  #state: TargetState = "idle";
-  #settled = false;
-  #skipInitial = false;
-  #started = false;
+export const makeBotMessageTarget = <Message, Snapshot>(
+  options: BotMessageTargetOptions<Message, Snapshot>,
+): BotMessageTarget<Message, Snapshot> => {
+  const ready = Deferred.makeUnsafe<Message, MessageTargetError>();
+  let latch: Deferred.Deferred<void> | null = null;
+  let message: Message | null = options.seed?.message ?? null;
+  let latest: Snapshot | null = null;
+  let lastSent: string | null = null;
+  let state: TargetState = "idle";
+  let settled = false;
+  let skipInitial = options.seed === undefined ? false : (options.seed.skipInitial ?? true);
+  let started = false;
 
-  protected constructor(platform = "unknown") {
-    this.platform = platform;
-  }
+  const wake = (): void => {
+    const current = latch;
+    if (current === null) return;
+    latch = null;
+    Deferred.doneUnsafe(current, Effect.void);
+  };
 
-  /** The first platform message, once it has been created. */
-  get ready(): Effect.Effect<Message, MessageTargetError> {
-    return Deferred.await(this.#ready);
-  }
+  const isClosed = (): boolean => state === "closed";
 
-  /** The first platform message if it already exists. */
-  get message(): Message | null {
-    return this.#message;
-  }
+  const take = (): Snapshot | null => {
+    const snapshot = latest;
+    latest = null;
+    return snapshot;
+  };
 
-  /** The explicit send lifecycle state. */
-  get state(): TargetState {
-    return this.#state;
-  }
+  const awaitWork: Effect.Effect<void> = Effect.suspend(() => {
+    if (latest !== null || state === "closed") return Effect.void;
+    const next = Deferred.makeUnsafe<void>();
+    latch = next;
+    return Deferred.await(next);
+  });
 
-  /** Resolves once no request is in flight and no snapshot is queued. */
-  get whenIdle(): Effect.Effect<void> {
-    return Effect.gen({ self: this }, function* () {
-      while (this.#state === "sending" || this.#latest !== null) {
-        yield* Effect.yieldNow;
+  const sendSnapshot = (snapshot: Snapshot): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const fingerprint = options.fingerprint(snapshot);
+      if (skipInitial) {
+        skipInitial = false;
+        lastSent = fingerprint;
+        if (!settled && message !== null) {
+          settled = true;
+          Deferred.doneUnsafe(ready, Exit.succeed(message));
+        }
+        return;
       }
-    });
-  }
+      if (fingerprint === lastSent) return;
 
-  /** The platform message a subclass should edit, if it exists. */
-  protected get currentMessage(): Message | null {
-    return this.#message;
-  }
+      state = transition(targetMachine, state, "drain") ?? "sending";
+      const operation = message === null ? "send" : "edit";
+      const attributes = {
+        "messaging.system": options.platform,
+        "messaging.operation": operation,
+      };
 
-  protected get closed(): boolean {
-    return this.#state === "closed";
-  }
+      const exit = yield* Effect.exit(
+        withSpan(options.send(snapshot), TelemetrySpans.messageSend, {
+          kind: "client",
+          attributes,
+        }),
+      );
 
-  queue(snapshot: Snapshot): void {
-    if (this.#state === "closed") return;
-    this.#latest = snapshot;
-    this.#wake();
-  }
+      // A close during the request wins: the message may exist, but the
+      // target must not resolve `ready` or claim the snapshot was shown.
+      if (!isClosed()) {
+        if (Exit.isSuccess(exit)) {
+          lastSent = fingerprint;
+          yield* count(TelemetryMetrics.messagesSent, 1, attributes);
+          if (!settled) {
+            settled = true;
+            message = exit.value;
+            Deferred.doneUnsafe(ready, Exit.succeed(exit.value));
+          }
+        } else {
+          yield* count(TelemetryMetrics.messageErrors, 1, attributes);
+          // Do not poison `lastSent`: the same snapshot may be retried.
+          if (!settled) {
+            settled = true;
+            Deferred.doneUnsafe(ready, Exit.failCause(exit.cause));
+          }
+        }
+      }
 
-  /** Stops future sends and fails `ready` if no message was created yet. */
-  close(): void {
-    if (this.#state === "closed") return;
-    this.#state = transition(targetMachine, this.#state, "close") ?? "closed";
-    this.#latest = null;
-    if (!this.#settled) {
-      this.#settled = true;
+      if (state === "sending") {
+        state = transition(targetMachine, state, "sent") ?? "idle";
+      }
+    }).pipe(
+      Effect.catchCause((cause) => Effect.logError("Message send failed", cause)),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (state === "sending") state = "idle";
+        }),
+      ),
+    );
+
+  const queue = (snapshot: Snapshot): void => {
+    if (state === "closed") return;
+    latest = snapshot;
+    wake();
+  };
+
+  const close = (): void => {
+    if (state === "closed") return;
+    state = transition(targetMachine, state, "close") ?? "closed";
+    latest = null;
+    if (!settled) {
+      settled = true;
       Deferred.doneUnsafe(
-        this.#ready,
+        ready,
         Exit.fail(
           new MessageTargetError({
             message: "Message closed before it was created",
@@ -113,129 +174,45 @@ export abstract class BotMessageTarget<Message, Snapshot> implements MessageTarg
         ),
       );
     }
-    this.#wake();
-  }
+    wake();
+  };
 
-  /**
-   * Continues an existing platform message instead of creating one.
-   *
-   * `skipInitial` drops the first rendered state: the caller has just
-   * restored it from a session and is about to apply an interaction, so the
-   * only edit the user should see is the post-interaction one.
-   */
-  protected seed(message: Message, options: { readonly skipInitial?: boolean } = {}): void {
-    if (this.#settled || this.#state === "closed") return;
-    this.#message = message;
-    this.#skipInitial = options.skipInitial ?? true;
-  }
-
-  /** Creates the first message or edits the existing one. */
-  protected abstract send(snapshot: Snapshot): Effect.Effect<Message, MessageTargetError>;
-
-  /** A stable string used to skip snapshots that produce no visible change. */
-  protected abstract fingerprint(snapshot: Snapshot): string;
-
-  /**
-   * Drains queued snapshots until the target closes or the surrounding Scope
-   * ends. Fork this once with the message mount's Scope.
-   */
-  get run(): Effect.Effect<never> {
-    return Effect.suspend(() => {
-      if (this.#started) {
-        return Effect.die(new Error("A message target can only be run once"));
+  const run: Effect.Effect<never> = Effect.suspend(() => {
+    if (started) return Effect.die(new Error("A message target can only be run once"));
+    started = true;
+    return Effect.gen(function* () {
+      while (state !== "closed") {
+        yield* awaitWork;
+        const snapshot = take();
+        if (snapshot === null || isClosed()) continue;
+        yield* sendSnapshot(snapshot);
       }
-      this.#started = true;
-      return Effect.gen({ self: this }, function* () {
-        while (!this.closed) {
-          yield* this.#awaitWork;
-          const snapshot = this.#take();
-          if (snapshot === null || this.closed) continue;
-          yield* this.#sendSnapshot(snapshot);
-        }
-        return yield* Effect.never;
-      });
+      return yield* Effect.never;
     });
-  }
-
-  #take(): Snapshot | null {
-    const snapshot = this.#latest;
-    this.#latest = null;
-    return snapshot;
-  }
-
-  #wake(): void {
-    const latch = this.#latch;
-    if (latch === null) return;
-    this.#latch = null;
-    Deferred.doneUnsafe(latch, Effect.void);
-  }
-
-  readonly #awaitWork: Effect.Effect<void> = Effect.suspend(() => {
-    if (this.#latest !== null || this.#state === "closed") return Effect.void;
-    const latch = Deferred.makeUnsafe<void>();
-    this.#latch = latch;
-    return Deferred.await(latch);
   });
 
-  #sendSnapshot(snapshot: Snapshot): Effect.Effect<void> {
-    return Effect.gen({ self: this }, function* () {
-      const fingerprint = this.fingerprint(snapshot);
-      if (this.#skipInitial) {
-        this.#skipInitial = false;
-        this.#lastSent = fingerprint;
-        if (!this.#settled && this.#message !== null) {
-          this.#settled = true;
-          Deferred.doneUnsafe(this.#ready, Exit.succeed(this.#message));
+  return {
+    platform: options.platform,
+    get ready() {
+      return Deferred.await(ready);
+    },
+    get run() {
+      return run;
+    },
+    get message() {
+      return message;
+    },
+    get state() {
+      return state;
+    },
+    get whenIdle() {
+      return Effect.gen(function* () {
+        while (state === "sending" || latest !== null) {
+          yield* Effect.yieldNow;
         }
-        return;
-      }
-      if (fingerprint === this.#lastSent) return;
-
-      this.#state = transition(targetMachine, this.#state, "drain") ?? "sending";
-      const operation = this.#message === null ? "send" : "edit";
-      const attributes = {
-        "messaging.system": this.platform,
-        "messaging.operation": operation,
-      };
-
-      const exit = yield* Effect.exit(
-        withSpan(this.send(snapshot), TelemetrySpans.messageSend, {
-          kind: "client",
-          attributes,
-        }),
-      );
-
-      // A close during the request wins: the message may exist, but the
-      // target must not resolve `ready` or claim the snapshot was shown.
-      if (!this.closed) {
-        if (Exit.isSuccess(exit)) {
-          this.#lastSent = fingerprint;
-          yield* count(TelemetryMetrics.messagesSent, 1, attributes);
-          if (!this.#settled) {
-            this.#settled = true;
-            this.#message = exit.value;
-            Deferred.doneUnsafe(this.#ready, Exit.succeed(exit.value));
-          }
-        } else {
-          yield* count(TelemetryMetrics.messageErrors, 1, attributes);
-          // Do not poison `lastSent`: the same snapshot may be retried.
-          if (!this.#settled) {
-            this.#settled = true;
-            Deferred.doneUnsafe(this.#ready, Exit.failCause(exit.cause));
-          }
-        }
-      }
-
-      if (this.#state === "sending") {
-        this.#state = transition(targetMachine, this.#state, "sent") ?? "idle";
-      }
-    }).pipe(
-      Effect.catchCause((cause) => Effect.logError("Message send failed", cause)),
-      Effect.ensuring(
-        Effect.sync(() => {
-          if (this.#state === "sending") this.#state = "idle";
-        }),
-      ),
-    );
-  }
-}
+      });
+    },
+    queue,
+    close,
+  };
+};

@@ -60,7 +60,7 @@ import { mountSessionMessage } from "@arona/discord";
 import { Effect } from "effect";
 
 const sessions =
-  yield * MessageSessionStore.pipe(Effect.provide(layerFileNode("./.arona/sessions")));
+  yield* MessageSessionStore.pipe(Effect.provide(layerFileNode("./.arona/sessions")));
 
 const { root, session } =
   yield *
@@ -107,13 +107,17 @@ const config = Effect.runSync(
   }),
 );
 
-const client = new DiscordGatewayClient({
+const clientLayer = DiscordGatewayClient.layer({
   token: Redacted.value(config.token),
   clientId: config.clientId,
   intents: [Intent.Guilds],
   sessions,
   build: Option.getOrUndefined(config.build),
-}).registerComponent("counter", Counter);
+});
+
+// Inside your effect:
+const client = yield* DiscordGatewayClient;
+client.registerComponent("counter", Counter);
 ```
 
 With a store on the client:
@@ -171,26 +175,24 @@ shared core and session store through `DiscordWorkerClient`:
 import { createInteractionsHandler } from "@arona/discord";
 import { DiscordWorkerClient } from "@arona/discord/worker";
 
-const client = new DiscordWorkerClient({
+const clientLayer = DiscordWorkerClient.layer({
   sessions,
   build: Option.getOrUndefined(config.build),
-}).registerComponent("counter", Counter);
-
-const interactionConfig = Effect.runSync(
-  Config.all({
-    publicKey: Config.NonEmptyString("DISCORD_PUBLIC_KEY"),
-    token: Config.Redacted("DISCORD_APP_TOKEN"),
-  }),
-);
-
-const handler = createInteractionsHandler({
-  client,
-  publicKey: interactionConfig.publicKey,
-  token: Redacted.value(interactionConfig.token),
-  // Inline: process before responding, so a modal can be the answer.
-  // Finish within Discord's three-second deadline.
-  defer: false,
+  commands: [],
 });
+
+const handler = (request: Request) =>
+  Effect.gen(function* () {
+    const client = yield* DiscordWorkerClient;
+    client.registerComponent("counter", Counter);
+    return yield* createInteractionsHandler({
+      client,
+      publicKey: interactionConfig.publicKey,
+      // Inline: process before responding, so a modal can be the answer.
+      // Finish within Discord's three-second deadline.
+      defer: false,
+    })(request);
+  }).pipe(Effect.provide(clientLayer));
 ```
 
 Point the platform route at `handler` and pass the `Request`. The default

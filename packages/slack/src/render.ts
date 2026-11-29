@@ -3,7 +3,7 @@ import type { Component, View } from "@effect/ui";
 import { Effect, Layer, Schema, type Layer as LayerType } from "effect";
 import { create as createHost, type SlackHost, layerFor as hostLayerFor } from "./host";
 import type { SlackMessageRoot } from "./root";
-import { MessageTarget, SlackMessageTarget } from "./target";
+import { makeSlackMessageTarget, MessageTarget } from "./target";
 import type {
   MessageRenderOptions,
   SlackActionPayload,
@@ -80,7 +80,7 @@ export const mountMessage = <
 > =>
   Effect.gen(function* () {
     const client = yield* webClientOf(ref, options);
-    const target = new SlackMessageTarget(client, ref, options);
+    const target = makeSlackMessageTarget(client, ref, options);
     const host = createHost(target);
     const base = hostLayerFor(host).pipe(Layer.provideMerge(MessageTarget.fromTarget(target)));
     const layer = options.layer === undefined ? base : Layer.merge(base, options.layer);

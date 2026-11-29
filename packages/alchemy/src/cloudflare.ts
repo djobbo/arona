@@ -6,7 +6,7 @@ import {
   DiscordRest,
   type WorkerCommand,
 } from "@arona/discord/worker";
-import { Effect, Redacted } from "effect";
+import { Effect, Layer, Redacted } from "effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
@@ -43,7 +43,9 @@ export interface DiscordCloudflareWorkerOptions {
   /** Defaults to a D1-backed `DiscordWorkerClient` with these commands. */
   readonly commands?: ReadonlyArray<WorkerCommand>;
   /** Override how the client is built from the bound D1/KV resources. */
-  readonly client?: (context: DiscordCloudflareClientContext) => DiscordWorkerClient;
+  readonly client?: (
+    context: DiscordCloudflareClientContext,
+  ) => import("@arona/discord/worker").DiscordClientShape;
   readonly env: DiscordCloudflareBindings;
   readonly compatibility?:
     | {
@@ -127,32 +129,42 @@ export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
     },
     Effect.gen(function* () {
       const runtime = requireEnv(yield* Cloudflare.WorkerEnvironment);
-      const client =
-        options.client?.({ db: runtime.DB, kv: runtime.KV, env: runtime }) ??
-        new DiscordWorkerClient({
-          sessions: d1SessionStore(runtime.DB),
-          ...(runtime.BUILD_ID === undefined ? {} : { build: runtime.BUILD_ID }),
-        }).addCommands(options.commands ?? []);
-
-      const rest = yield* DiscordRest;
-      const handler = createInteractionsHandler({
-        client,
-        publicKey: runtime.DISCORD_PUBLIC_KEY,
-      });
-
-      return {
-        fetch: Effect.gen(function* () {
-          const request = yield* HttpServerRequest.HttpServerRequest;
-          const source = (request as { source?: Request }).source;
-          if (source === undefined) {
-            return HttpServerResponse.fromWeb(
-              new Response("The Worker request has no Web source", { status: 500 }),
+      const workerLayer =
+        options.client === undefined
+          ? DiscordWorkerClient.layer({
+              sessions: d1SessionStore(runtime.DB),
+              ...(runtime.BUILD_ID === undefined ? {} : { build: runtime.BUILD_ID }),
+              commands: options.commands ?? [],
+            })
+          : Layer.succeed(
+              DiscordWorkerClient,
+              options.client({ db: runtime.DB, kv: runtime.KV, env: runtime }),
             );
-          }
-          const response = yield* handler(source).pipe(Effect.provideService(DiscordRest, rest));
-          return HttpServerResponse.fromWeb(response);
-        }),
-      };
+
+      return yield* Effect.gen(function* () {
+        const rest = yield* DiscordRest;
+        const client = yield* DiscordWorkerClient;
+        const handler = createInteractionsHandler({
+          client,
+          publicKey: runtime.DISCORD_PUBLIC_KEY,
+        });
+
+        return {
+          fetch: Effect.gen(function* () {
+            const request = yield* HttpServerRequest.HttpServerRequest;
+            const source = (request as { source?: Request }).source;
+            if (source === undefined) {
+              return HttpServerResponse.fromWeb(
+                new Response("The Worker request has no Web source", { status: 500 }),
+              );
+            }
+            const response = yield* handler(source).pipe(
+              Effect.provideService(DiscordRest, rest),
+            );
+            return HttpServerResponse.fromWeb(response);
+          }),
+        };
+      }).pipe(Effect.provide(workerLayer));
     }).pipe(
       Effect.provide(
         DiscordRest.layer({

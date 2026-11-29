@@ -24,7 +24,7 @@ import { SecureRandom } from "effect/crypto";
 import { create as createHost, type DiscordHost, layerFor as hostLayerFor } from "./host";
 import type { DiscordInteraction, DiscordMessage } from "./model";
 import type { DiscordMessageRoot } from "./root";
-import { DiscordMessageTarget, MessageTarget } from "./target";
+import { type DiscordMessageTarget, makeDiscordMessageTarget, MessageTarget } from "./target";
 import type { InteractionRef, MessageRenderOptions } from "./types";
 import type { DiscordWire } from "./wire";
 
@@ -95,7 +95,7 @@ export const mountMessageWith = <
   props: Props,
   options: MountWireOptions = {},
 ) => {
-  const target = new DiscordMessageTarget(ref, options);
+  const target = makeDiscordMessageTarget(ref, options);
   const host = createHost(target, { wire });
   const layer = layerOf(target, host, options.layer);
 
@@ -192,7 +192,7 @@ export const mountSessionMessageWith = <
       yield* store.create(session);
     }
 
-    const target = new DiscordMessageTarget(ref, options);
+    const target = makeDiscordMessageTarget(ref, options);
     const host = createHost(target, { wire });
     host.setSession({ id: session.id, version: session.version });
 

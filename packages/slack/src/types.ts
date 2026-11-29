@@ -2,7 +2,7 @@ import type { BlockAction, SlackActionMiddlewareArgs, SlackEventMiddlewareArgs }
 import type { Duration, Effect } from "effect";
 import type { KnownBlock } from "@slack/types";
 import type { ChatPostMessageResponse, ChatUpdateResponse } from "@slack/web-api";
-import type { AronaSlackClient } from "./client";
+import type { AronaSlackClientShape } from "./client";
 
 /** A Slack message event as received from Bolt. */
 export type SlackMessageEvent = SlackEventMiddlewareArgs<"message">["message"];
@@ -13,7 +13,7 @@ export interface SlackMessageRef {
   readonly ts: string;
   readonly thread_ts?: string;
   /** Set by {@link AronaSlackClient} on every incoming message. */
-  readonly arona?: { readonly client: AronaSlackClient };
+  readonly arona?: { readonly client: AronaSlackClientShape };
 }
 
 /** The payload a Slack button handler receives. */

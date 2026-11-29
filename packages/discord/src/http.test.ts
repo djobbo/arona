@@ -4,7 +4,7 @@ import { Effect, Schema } from "effect";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { DiscordGatewayClient } from "./gateway-client";
+import { makeDiscordClient } from "./core";
 import { ActionRow, Button, Container, Label, Modal, Text, TextInput } from "./components";
 import { SlashCommand } from "./commands/slash-command-api";
 import type { AnyComponent } from "./core";
@@ -130,10 +130,7 @@ const startDiscordApi = async (): Promise<TestDiscordApi> => {
 };
 
 const makeClient = (store: MessageSessionStoreShape) =>
-  new DiscordGatewayClient({
-    token: "bot-token",
-    clientId: "app",
-    intents: [],
+  makeDiscordClient({
     sessions: store,
   });
 
@@ -170,7 +167,7 @@ describe("HTTP interactions", () => {
       api.apiBase,
     );
     expect(rejected.status).toBe(401);
-    await Effect.runPromise(client.destroy());
+    await Effect.runPromise(client.closeRoots);
   });
 
   it("resumes a component inline and returns the update as the response", async () => {
@@ -191,7 +188,8 @@ describe("HTTP interactions", () => {
     const customId = findButtonCustomId(channel.sent[0]);
     await Effect.runPromise(first.root.close);
 
-    const client = makeClient(store).registerComponent("HttpCounter", Counter as AnyComponent);
+    const client = makeClient(store);
+    client.registerComponent("HttpCounter", Counter as AnyComponent);
     const handler = createInteractionsHandler({
       client,
       publicKey: publicHex,
@@ -211,7 +209,7 @@ describe("HTTP interactions", () => {
     expect(payload.type).toBe(7);
     expect(textOf(payload.data)).toBe("# Count: 1");
     expect(api.calls).toHaveLength(0);
-    await Effect.runPromise(client.destroy());
+    await Effect.runPromise(client.closeRoots);
   });
 
   it("returns an inline command message as the initial response", async () => {
@@ -230,7 +228,8 @@ describe("HTTP interactions", () => {
       description: "Say hello",
       component: CommandView,
     });
-    const client = makeClient(store).addCommands([command]);
+    const client = makeClient(store);
+    client.addCommands([command]);
     const handler = createInteractionsHandler({
       client,
       publicKey: publicHex,
@@ -251,7 +250,7 @@ describe("HTTP interactions", () => {
 
     const active = await Effect.runPromise(store.listActive);
     expect(active).toHaveLength(1);
-    await Effect.runPromise(client.destroy());
+    await Effect.runPromise(client.closeRoots);
   });
 
   it("supports an inline modal from a component and resumes the modal submit", async () => {
@@ -316,7 +315,8 @@ describe("HTTP interactions", () => {
     const customId = findButtonCustomId(channel.sent[0]);
     await Effect.runPromise(first.root.close);
 
-    const client = makeClient(store).registerComponent("HttpForm", Form as AnyComponent);
+    const client = makeClient(store);
+    client.registerComponent("HttpForm", Form as AnyComponent);
     const handler = createInteractionsHandler({
       client,
       publicKey: publicHex,
@@ -367,7 +367,7 @@ describe("HTTP interactions", () => {
     };
     expect(submitted.type).toBe(7);
     expect(textOf(submitted.data)).toBe("Submitted Ada");
-    await Effect.runPromise(client.destroy());
+    await Effect.runPromise(client.closeRoots);
   });
 
   it("answers autocomplete from the focused option", async () => {
@@ -400,7 +400,7 @@ describe("HTTP interactions", () => {
       data: { choices: [{ name: "Ada", value: "ada" }] },
     });
     expect(focused).toBe("query");
-    await Effect.runPromise(client.destroy());
+    await Effect.runPromise(client.closeRoots);
   });
 
   it("defers a command and finishes through the REST original response", async () => {
@@ -422,7 +422,8 @@ describe("HTTP interactions", () => {
       component: CommandView,
     });
 
-    const client = makeClient(store).addCommands([command]);
+    const client = makeClient(store);
+    client.addCommands([command]);
     let pending: Effect.Effect<void> = Effect.void;
     const handler = createInteractionsHandler({
       client,
@@ -455,7 +456,7 @@ describe("HTTP interactions", () => {
     const active = await Effect.runPromise(store.listActive);
     expect(active).toHaveLength(1);
     expect(active[0]?.component).toBe("hello");
-    await Effect.runPromise(client.destroy());
+    await Effect.runPromise(client.closeRoots);
   });
 
   it("reads modal fields and command options from raw payloads", () => {

@@ -1,15 +1,14 @@
 import { createServer } from "node:http";
-import { DiscordRest } from "@arona/discord";
 import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect, ManagedRuntime } from "effect";
-import { handler, token } from "./app.ts";
+import { Config, Effect, Layer, ManagedRuntime } from "effect";
+import { clientLayer, handle, restLayer } from "./app.ts";
 
 const program = Effect.gen(function* () {
   const port = yield* Config.Number("PORT").pipe(Config.withDefault(3000));
-  const runtime = ManagedRuntime.make(DiscordRest.layer({ token }));
+  const runtime = ManagedRuntime.make(Layer.merge(clientLayer, restLayer));
 
   const server = createServer((request, response) => {
-    const handle = async () => {
+    const run = async () => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
 
@@ -32,17 +31,19 @@ const program = Effect.gen(function* () {
           : { body: new Uint8Array(body) }),
       });
 
-      const result = await runtime.runPromise(handler(fetched));
+      const result = await runtime.runPromise(handle(fetched));
       response.writeHead(result.status, Object.fromEntries(result.headers.entries()));
       response.end(Buffer.from(await result.arrayBuffer()));
     };
-    void handle();
+    void run();
   });
 
   yield* Effect.acquireRelease(
     Effect.sync(() =>
       server.listen(port, () => {
-        console.log(`HTTP interaction endpoint listening on http://localhost:${port}/interactions`);
+        console.log(
+          `HTTP interaction endpoint listening on http://localhost:${port}/interactions`,
+        );
       }),
     ),
     (server) =>

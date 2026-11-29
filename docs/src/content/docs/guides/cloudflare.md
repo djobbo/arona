@@ -132,16 +132,18 @@ Worker limitations:
 // src/worker.ts
 import {
   createInteractionsHandler,
+  DiscordRest,
   DiscordWorkerClient,
   SlashCommand,
 } from "@arona/discord/worker";
 import { d1SessionStore } from "@arona/cloudflare";
+import { Effect, Layer, ManagedRuntime } from "effect";
 import type { ApiEnv } from "../alchemy.run.ts";
 import { Counter } from "./counter";
 
 export default {
   async fetch(request: Request, env: ApiEnv, ctx: ExecutionContext) {
-    const client = new DiscordWorkerClient({
+    const clientLayer = DiscordWorkerClient.layer({
       sessions: d1SessionStore(env.DB),
       build: env.BUILD_ID,
       commands: [
@@ -151,15 +153,26 @@ export default {
         }),
       ],
     });
+    const runtime = ManagedRuntime.make(
+      Layer.merge(DiscordRest.layer({ token: env.DISCORD_APP_TOKEN }), clientLayer),
+    );
 
-    return createInteractionsHandler({
-      client,
-      publicKey: env.DISCORD_PUBLIC_KEY,
-      token: env.DISCORD_APP_TOKEN,
-      // Inline mode supports modals and must finish inside three seconds.
-      // For slower work: defer: true, background: (work) => ctx.waitUntil(work).
-      // autocomplete: async (interaction) => [{ name: "...", value: "..." }],
-    })(request);
+    try {
+      return await runtime.runPromise(
+        Effect.gen(function* () {
+          const client = yield* DiscordWorkerClient;
+          return yield* createInteractionsHandler({
+            client,
+            publicKey: env.DISCORD_PUBLIC_KEY,
+            // Inline mode supports modals and must finish inside three seconds.
+            // For slower work: defer: true, background: (work) => ctx.waitUntil(work).
+            // autocomplete: (interaction) => Effect.succeed([{ name: "...", value: "..." }]),
+          })(request);
+        }),
+      );
+    } finally {
+      await runtime.dispose();
+    }
   },
 };
 ```

@@ -1,6 +1,7 @@
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
 import { App, type AppOptions } from "@slack/bolt";
-import { Cause, Effect, Schema } from "effect";
+import { Cause, Context, Effect, Layer, Schema } from "effect";
+import { runBolt } from "./bolt-adapter";
 import type {
   SlackActionPayload,
   SlackMessageEvent,
@@ -40,242 +41,247 @@ const isSlackActionPayload = (value: unknown): value is SlackActionPayload =>
   "ack" in value &&
   typeof value.ack === "function";
 
-/**
- * A Slack app that owns Arona rendered message roots and routes Block Kit
- * actions to the button handlers of the matching message.
- *
- * It also attaches itself to every incoming message as `message.arona`, so
- * `renderMessage(message, ...)` can find the Web API client.
- */
-export class AronaSlackClient {
-  readonly #app: App;
-  readonly #interactionRoots = new Map<string, SlackMessageRootLike>();
-
-  constructor(options: AronaSlackClientOptions = {}) {
-    this.#app = new App(options);
-
-    this.#app.use((args) =>
-      Effect.runPromise(
-        this.#middleware(
-          args as {
-            message?: SlackMessageEvent;
-            event?: { type?: string };
-            body?: { type?: string };
-            next: () => Promise<void>;
-          },
-        ),
-      ),
-    );
-
-    this.#app.action(/.*/, (args) => {
-      if (!isSlackActionPayload(args)) return Promise.resolve();
-      return Effect.runPromise(this.handleAction(args));
-    });
-
-    this.#app.error((error) => {
-      const failure = Effect.gen(function* () {
-        yield* count(TelemetryMetrics.operationErrors, 1, {
-          "messaging.system": "slack",
-          "arona.operation": "bolt",
-          "error.type": error.name,
-        });
-        yield* Effect.logError("Slack Bolt error", error);
-      });
-      return Effect.runPromise(failure);
-    });
-  }
-
+/** The Slack client surface consumed by applications and rendered messages. */
+export interface AronaSlackClientShape {
   /** The underlying Bolt app, for integrations that still need it. */
-  get app(): App {
-    return this.#app;
-  }
-
+  readonly app: App;
+  /** An Effect-native adapter over Bolt's Web API client. */
+  readonly webClient: SlackWebClient;
   /** Registers an Effect-native message listener. */
   message(
     pattern: string | RegExp,
     handler: (args: { readonly message: SlackMessageEvent }) => Effect.Effect<void, unknown>,
-  ): this {
-    this.#app.message(pattern, (args) =>
-      Effect.runPromise(handler(args as { readonly message: SlackMessageEvent })),
-    );
-    return this;
-  }
+  ): void;
+  /** Routes a block action to the owning rendered message. */
+  handleAction(payload: SlackActionPayload): Effect.Effect<void>;
+  /** Starts the Bolt app. */
+  readonly start: Effect.Effect<void, SlackClientError>;
+  /** Closes rendered roots and stops the Bolt app. */
+  readonly destroy: Effect.Effect<void, SlackClientError>;
+  addRoot(root: SlackMessageRootLike): void;
+  removeInteractionListener(uuid: string): void;
+  removeRoot(uuid: string): void;
+}
 
-  /** An Effect-native adapter over Bolt's Web API client. */
-  get webClient(): SlackWebClient {
-    const client = this.#app.client;
-    return {
-      chat: {
-        postMessage: (request: SlackPostMessageRequest) =>
-          Effect.tryPromise({
-            try: () => client.chat.postMessage(request),
-            catch: (cause) =>
-              new SlackClientError({
-                operation: "chat.postMessage",
-                message: "Slack chat.postMessage failed",
-                cause,
-              }),
-          }),
-        update: (request: SlackUpdateRequest) =>
-          Effect.tryPromise({
-            try: () => client.chat.update(request),
-            catch: (cause) =>
-              new SlackClientError({
-                operation: "chat.update",
-                message: "Slack chat.update failed",
-                cause,
-              }),
-          }),
-      },
-    };
-  }
-
-  #middleware(args: {
-    readonly message?: SlackMessageEvent;
-    readonly event?: { readonly type?: string };
-    readonly body?: { readonly type?: string };
-    readonly next: () => Promise<void>;
-  }): Effect.Effect<void> {
-    return Effect.gen({ self: this }, function* () {
-      const message = args.message;
-      if (message !== undefined) {
-        (
-          message as SlackMessageEvent & {
-            arona?: { readonly client: AronaSlackClient };
-          }
-        ).arona = { client: this };
-      }
-
-      const event = args.event?.type ?? args.body?.type ?? "unknown";
-      yield* withSpan(
+const makeWebClient = (app: App): SlackWebClient => {
+  const client = app.client;
+  return {
+    chat: {
+      postMessage: (request: SlackPostMessageRequest) =>
         Effect.tryPromise({
-          try: () => args.next(),
+          try: () => client.chat.postMessage(request),
           catch: (cause) =>
             new SlackClientError({
-              operation: "middleware",
-              message: "Slack middleware failed",
+              operation: "chat.postMessage",
+              message: "Slack chat.postMessage failed",
               cause,
             }),
         }),
-        TelemetrySpans.slackEvent,
-        {
-          kind: "consumer",
-          attributes: {
-            "messaging.system": "slack",
-            "arona.slack.event": event,
-          },
-        },
-      ).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logError("Slack middleware failed", Cause.squash(cause)),
-        ),
-      );
-    });
-  }
+      update: (request: SlackUpdateRequest) =>
+        Effect.tryPromise({
+          try: () => client.chat.update(request),
+          catch: (cause) =>
+            new SlackClientError({
+              operation: "chat.update",
+              message: "Slack chat.update failed",
+              cause,
+            }),
+        }),
+    },
+  };
+};
 
-  /** Routes a block action to the owning rendered message. */
-  handleAction(payload: SlackActionPayload): Effect.Effect<void> {
-    return withSpan(
-      Effect.gen({ self: this }, function* () {
-        const actionId =
-          "action_id" in payload.action && typeof payload.action.action_id === "string"
-            ? payload.action.action_id
-            : undefined;
-        let handled = false;
+/**
+ * A Slack app as an Effect service.
+ *
+ * It owns Arona rendered message roots and routes Block Kit actions to the
+ * button handlers of the matching message. It attaches itself to every
+ * incoming message as `message.arona`, so rendering can find the Web API
+ * client.
+ */
+export class AronaSlackClient extends Context.Service<
+  AronaSlackClient,
+  AronaSlackClientShape
+>()("@arona/slack/AronaSlackClient") {
+  static readonly layer = (
+    options: AronaSlackClientOptions = {},
+  ): Layer.Layer<AronaSlackClient> =>
+    Layer.effect(
+      AronaSlackClient,
+      Effect.gen(function* () {
+        const app = new App(options);
+        const interactionRoots = new Map<string, SlackMessageRootLike>();
+        const webClient = makeWebClient(app);
 
-        if (actionId !== undefined && actionId.length > 0) {
-          for (const root of this.#interactionRoots.values()) {
-            if (!root.host.handles(actionId)) continue;
-            yield* root.interactionListener(payload);
-            handled = true;
-            break;
-          }
-        }
+        const handleAction: AronaSlackClientShape["handleAction"] = (payload) =>
+          withSpan(
+            Effect.gen(function* () {
+              const actionId =
+                "action_id" in payload.action && typeof payload.action.action_id === "string"
+                  ? payload.action.action_id
+                  : undefined;
+              let handled = false;
 
-        if (!handled) {
-          // Slack expects every block action to be acknowledged, even when no
-          // rendered message owns it.
-          yield* Effect.tryPromise({
-            try: () => payload.ack(),
-            catch: (cause) =>
-              new SlackClientError({
-                operation: "ack",
-                message: "Slack action acknowledgement failed",
-                cause,
-              }),
-          }).pipe(
-            Effect.catchCause((cause) =>
-              Effect.logError("Slack action acknowledgement failed", Cause.squash(cause)),
+              if (actionId !== undefined && actionId.length > 0) {
+                for (const root of interactionRoots.values()) {
+                  if (!root.host.handles(actionId)) continue;
+                  yield* root.interactionListener(payload);
+                  handled = true;
+                  break;
+                }
+              }
+
+              if (!handled) {
+                yield* Effect.tryPromise({
+                  try: () => payload.ack(),
+                  catch: (cause) =>
+                    new SlackClientError({
+                      operation: "ack",
+                      message: "Slack action acknowledgement failed",
+                      cause,
+                    }),
+                }).pipe(
+                  Effect.catchCause((cause) =>
+                    Effect.logError("Slack action acknowledgement failed", Cause.squash(cause)),
+                  ),
+                );
+              }
+
+              yield* count(TelemetryMetrics.interactions, 1, {
+                "messaging.system": "slack",
+                "arona.interaction.type": "block_action",
+                "arona.handled": handled,
+              });
+            }).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logError("Slack action failed", Cause.squash(cause)),
+              ),
             ),
+            TelemetrySpans.interaction,
+            {
+              kind: "consumer",
+              attributes: {
+                "messaging.system": "slack",
+                "arona.interaction.type": "block_action",
+              },
+            },
           );
-        }
 
-        yield* count(TelemetryMetrics.interactions, 1, {
-          "messaging.system": "slack",
-          "arona.interaction.type": "block_action",
-          "arona.handled": handled,
+        app.use((args) =>
+          runBolt(
+            withSpan(
+              Effect.gen(function* () {
+                const message = (args as { message?: SlackMessageEvent }).message;
+                if (message !== undefined) {
+                  (
+                    message as SlackMessageEvent & {
+                      arona?: { readonly client: AronaSlackClientShape };
+                    }
+                  ).arona = { client };
+                }
+
+                const event =
+                  (args as { event?: { type?: string }; body?: { type?: string } }).event?.type ??
+                  (args as { body?: { type?: string } }).body?.type ??
+                  "unknown";
+                yield* Effect.tryPromise({
+                  try: () => args.next(),
+                  catch: (cause) =>
+                    new SlackClientError({
+                      operation: "middleware",
+                      message: "Slack middleware failed",
+                      cause,
+                    }),
+                });
+                yield* Effect.annotateCurrentSpan({ "arona.slack.event": event });
+              }).pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logError("Slack middleware failed", Cause.squash(cause)),
+                ),
+              ),
+              TelemetrySpans.slackEvent,
+              {
+                kind: "consumer",
+                attributes: { "messaging.system": "slack" },
+              },
+            ),
+          ),
+        );
+
+        app.action(/.*/, (args) => {
+          if (!isSlackActionPayload(args)) return Promise.resolve();
+          return runBolt(handleAction(args));
         });
-      }).pipe(
-        Effect.catchCause((cause) => Effect.logError("Slack action failed", Cause.squash(cause))),
-      ),
-      TelemetrySpans.interaction,
-      {
-        kind: "consumer",
-        attributes: {
-          "messaging.system": "slack",
-          "arona.interaction.type": "block_action",
-        },
-      },
-    );
-  }
 
-  start(...args: Parameters<App["start"]>): Effect.Effect<void, SlackClientError> {
-    return withSpan(
-      Effect.tryPromise({
-        try: () => this.#app.start(...args),
-        catch: (cause) =>
-          new SlackClientError({
-            operation: "start",
-            message: "Slack app failed to start",
-            cause,
+        app.error((error) => {
+          const failure = Effect.gen(function* () {
+            yield* count(TelemetryMetrics.operationErrors, 1, {
+              "messaging.system": "slack",
+              "arona.operation": "bolt",
+              "error.type": error.name,
+            });
+            yield* Effect.logError("Slack Bolt error", error);
+          });
+          return runBolt(failure);
+        });
+
+        const client: AronaSlackClientShape = {
+          app,
+          webClient,
+          message(pattern, handler) {
+            app.message(pattern, (args) =>
+              runBolt(handler(args as { readonly message: SlackMessageEvent })),
+            );
+          },
+          handleAction,
+          start: withSpan(
+            Effect.tryPromise({
+              try: () => app.start(),
+              catch: (cause) =>
+                new SlackClientError({
+                  operation: "start",
+                  message: "Slack app failed to start",
+                  cause,
+                }),
+            }).pipe(Effect.asVoid),
+            TelemetrySpans.clientStart,
+            { attributes: { "messaging.system": "slack" } },
+          ),
+          destroy: Effect.gen(function* () {
+            yield* Effect.forEach([...interactionRoots.values()], (root) => root.close, {
+              discard: true,
+              concurrency: "unbounded",
+            });
+            interactionRoots.clear();
+            yield* Effect.tryPromise({
+              try: () => app.stop(),
+              catch: (cause) =>
+                new SlackClientError({
+                  operation: "stop",
+                  message: "Slack app failed to stop",
+                  cause,
+                }),
+            }).pipe(Effect.asVoid);
           }),
-      }).pipe(Effect.asVoid),
-      TelemetrySpans.clientStart,
-      { attributes: { "messaging.system": "slack" } },
-    );
-  }
+          addRoot(root) {
+            interactionRoots.set(root.uuid, root);
+          },
+          removeInteractionListener(uuid) {
+            interactionRoots.delete(uuid);
+          },
+          removeRoot(uuid) {
+            interactionRoots.delete(uuid);
+          },
+        };
 
-  destroy(): Effect.Effect<void, SlackClientError> {
-    return Effect.gen({ self: this }, function* () {
-      yield* Effect.forEach([...this.#interactionRoots.values()], (root) => root.close, {
-        discard: true,
-        concurrency: "unbounded",
-      });
-      this.#interactionRoots.clear();
-      yield* Effect.tryPromise({
-        try: () => this.#app.stop(),
-        catch: (cause) =>
-          new SlackClientError({
-            operation: "stop",
-            message: "Slack app failed to stop",
-            cause,
+        yield* Effect.addFinalizer(() =>
+          Effect.forEach([...interactionRoots.values()], (root) => root.close, {
+            discard: true,
+            concurrency: "unbounded",
           }),
-      }).pipe(Effect.asVoid);
-    });
-  }
+        );
 
-  addRoot(root: SlackMessageRootLike): this {
-    this.#interactionRoots.set(root.uuid, root);
-    return this;
-  }
-
-  removeInteractionListener(uuid: string): this {
-    this.#interactionRoots.delete(uuid);
-    return this;
-  }
-
-  /** Alias kept for symmetry with the original Slack client API. */
-  removeRoot(uuid: string): this {
-    return this.removeInteractionListener(uuid);
-  }
+        return AronaSlackClient.of(client);
+      }),
+    );
 }

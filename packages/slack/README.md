@@ -17,15 +17,17 @@ const config = Effect.runSync(
   }),
 );
 
-const client = new AronaSlackClient({
+const clientLayer = AronaSlackClient.layer({
   token: Redacted.value(config.token),
   appToken: Redacted.value(config.appToken),
   socketMode: true,
 });
 
-client.message(/hi/i, ({ message }) => renderMessage(message, App, {}).pipe(Effect.asVoid));
-
-yield * client.start();
+yield* Effect.gen(function* () {
+  const client = yield* AronaSlackClient;
+  client.message(/hi/i, ({ message }) => renderMessage(message, App, {}).pipe(Effect.asVoid));
+  yield* client.start;
+}).pipe(Effect.provide(clientLayer));
 ```
 
 `AronaSlackClient` attaches itself to every incoming message as

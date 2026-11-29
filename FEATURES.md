@@ -13,7 +13,7 @@
 - schema-backed option helpers (`SlashCommand.string`, `SlashCommand.integer`, ...)
 - command params inferred from the option schema and passed to the component as props
 - registration JSON derived from the same definition
-- commands provided through the client constructor or `DiscordGatewayClient.make`
+- commands provided through the `DiscordGatewayClient.layer` options
 - `CommandProvider` for the interaction
 
 ## Data

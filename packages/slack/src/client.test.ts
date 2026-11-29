@@ -14,17 +14,16 @@ const fakeRoot = (actionId: string) => {
   return { root, listener };
 };
 
-const client = () =>
-  new AronaSlackClient({
-    token: "xoxb-test",
-    signingSecret: "secret",
-  });
+const options = {
+  token: "xoxb-test",
+  signingSecret: "secret",
+};
 
 describe("AronaSlackClient", () => {
   it("routes an action to the owning root", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const slack = client();
+        const slack = yield* AronaSlackClient;
         const { root, listener } = fakeRoot("increment");
         slack.addRoot(root);
 
@@ -33,26 +32,26 @@ describe("AronaSlackClient", () => {
 
         expect(listener).toHaveBeenCalledOnce();
         expect(acks).toHaveLength(0);
-      }),
+      }).pipe(Effect.provide(AronaSlackClient.layer(options))),
     ));
 
   it("acknowledges an action that no root owns", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const slack = client();
+        const slack = yield* AronaSlackClient;
         slack.addRoot(fakeRoot("increment").root);
 
         const { payload, acks } = fakeAction("missing");
         yield* slack.handleAction(payload);
 
         expect(acks).toHaveLength(1);
-      }),
+      }).pipe(Effect.provide(AronaSlackClient.layer(options))),
     ));
 
   it("removes a root by id", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const slack = client();
+        const slack = yield* AronaSlackClient;
         const { root, listener } = fakeRoot("increment");
         slack.addRoot(root);
         slack.removeInteractionListener(root.uuid);
@@ -61,6 +60,6 @@ describe("AronaSlackClient", () => {
         yield* slack.handleAction(payload);
 
         expect(listener).not.toHaveBeenCalled();
-      }),
+      }).pipe(Effect.provide(AronaSlackClient.layer(options))),
     ));
 });

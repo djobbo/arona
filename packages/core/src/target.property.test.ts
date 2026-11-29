@@ -1,60 +1,118 @@
 import fc from "fast-check";
 import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
-import { BotMessageTarget, MessageTargetError } from "./target";
+import {
+  type BotMessageTarget,
+  MessageTargetError,
+  makeBotMessageTarget,
+} from "./target";
 
-/** A target whose requests run in the Effect runtime and can fail. */
-class Recorder extends BotMessageTarget<number, number> {
-  constructor() {
-    super("test");
-  }
-
-  readonly attempts: number[] = [];
-  readonly sent: number[] = [];
-  failNext = 0;
-  active = 0;
-  maxActive = 0;
-
-  protected send(snapshot: number): Effect.Effect<number, MessageTargetError> {
-    return Effect.suspend(() => {
-      this.active++;
-      this.maxActive = Math.max(this.maxActive, this.active);
-      this.attempts.push(snapshot);
-      const failed = this.failNext > 0;
-      if (failed) this.failNext--;
-      return Effect.sync(() => {
-        this.active--;
-      }).pipe(
-        Effect.andThen(
-          failed
-            ? Effect.fail(
-                new MessageTargetError({
-                  message: "platform failure",
-                  cause: new Error("platform failure"),
-                }),
-              )
-            : Effect.sync(() => {
-                this.sent.push(snapshot);
-                return snapshot;
-              }),
-        ),
-      );
-    });
-  }
-
-  protected fingerprint(snapshot: number): string {
-    return String(snapshot);
-  }
-
-  resume(message: number, skipInitial = true): void {
-    this.seed(message, { skipInitial });
-  }
+interface RecorderState {
+  attempts: number[];
+  sent: number[];
+  failNext: number;
+  active: number;
+  maxActive: number;
 }
 
-const withTarget = <A, E>(run: (target: Recorder) => Effect.Effect<A, E>): Effect.Effect<A, E> =>
+interface Recorder extends BotMessageTarget<number, number> {
+  readonly attempts: ReadonlyArray<number>;
+  readonly sent: ReadonlyArray<number>;
+  failNext: number;
+  readonly active: number;
+  readonly maxActive: number;
+}
+
+/** Creates a target whose requests run in the Effect runtime and can fail. */
+const makeRecorder = (
+  seed?: { readonly message: number; readonly skipInitial?: boolean },
+): Recorder => {
+  const state: RecorderState = {
+    attempts: [],
+    sent: [],
+    failNext: 0,
+    active: 0,
+    maxActive: 0,
+  };
+
+  const target = makeBotMessageTarget<number, number>({
+    platform: "test",
+    fingerprint: (snapshot) => String(snapshot),
+    ...(seed === undefined ? {} : { seed }),
+    send: (snapshot) =>
+      Effect.suspend(() => {
+        state.active++;
+        state.maxActive = Math.max(state.maxActive, state.active);
+        state.attempts.push(snapshot);
+        const failed = state.failNext > 0;
+        if (failed) state.failNext--;
+        return Effect.sync(() => {
+          state.active--;
+        }).pipe(
+          Effect.andThen(
+            failed
+              ? Effect.fail(
+                  new MessageTargetError({
+                    message: "platform failure",
+                    cause: new Error("platform failure"),
+                  }),
+                )
+              : Effect.sync(() => {
+                  state.sent.push(snapshot);
+                  return snapshot;
+                }),
+          ),
+        );
+      }),
+  });
+
+  return {
+    platform: target.platform,
+    get ready() {
+      return target.ready;
+    },
+    get run() {
+      return target.run;
+    },
+    get message() {
+      return target.message;
+    },
+    get state() {
+      return target.state;
+    },
+    get whenIdle() {
+      return target.whenIdle;
+    },
+    queue: target.queue,
+    close: target.close,
+    get attempts() {
+      return state.attempts;
+    },
+    get sent() {
+      return state.sent;
+    },
+    get failNext() {
+      return state.failNext;
+    },
+    set failNext(value) {
+      state.failNext = value;
+    },
+    get active() {
+      return state.active;
+    },
+    get maxActive() {
+      return state.maxActive;
+    },
+  };
+};
+
+const withTarget = <A, E>(
+  run: (target: Recorder) => Effect.Effect<A, E>,
+  seed?: { readonly message: number; readonly skipInitial?: boolean },
+): Effect.Effect<A, E> =>
   Effect.scoped(
     Effect.gen(function* () {
-      const target = new Recorder();
+      const target = makeRecorder(seed);
       yield* Effect.forkScoped(target.run);
       return yield* run(target);
     }),
@@ -155,7 +213,7 @@ describe("message target machine", () => {
   it("rejects ready when closed before the first message", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const target = new Recorder();
+        const target = makeRecorder();
         target.close();
         const error = yield* Effect.flip(target.ready);
         expect(error).toBeInstanceOf(MessageTargetError);
@@ -166,25 +224,26 @@ describe("message target machine", () => {
 
   it("drops the restored state on resume without sending it again", () =>
     Effect.runPromise(
-      withTarget((target) =>
-        Effect.gen(function* () {
-          target.resume(41);
-          target.queue(41);
-          yield* target.whenIdle;
-          expect(target.sent).toEqual([]);
-          expect(yield* target.ready).toBe(41);
+      withTarget(
+        (target) =>
+          Effect.gen(function* () {
+            target.queue(41);
+            yield* target.whenIdle;
+            expect(target.sent).toEqual([]);
+            expect(yield* target.ready).toBe(41);
 
-          target.queue(42);
-          yield* target.whenIdle;
-          expect(target.sent).toEqual([42]);
-        }),
+            target.queue(42);
+            yield* target.whenIdle;
+            expect(target.sent).toEqual([42]);
+          }),
+        { message: 41 },
       ),
     ));
 
   it("is idempotent when closed twice", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const target = new Recorder();
+        const target = makeRecorder();
         target.close();
         target.close();
         expect(target.state).toBe("closed");

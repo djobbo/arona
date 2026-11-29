@@ -1,5 +1,5 @@
 import {
-  CommandRegistry,
+  makeCommandRegistry,
   parseInteractionId,
   type InteractionIdParts,
   type MessageSession,
@@ -7,7 +7,7 @@ import {
 } from "@arona/core";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
 import type { Component } from "@effect/ui";
-import { Cause, Clock, Effect, Option } from "effect";
+import { Cause, Clock, Context, Effect, Layer, Option } from "effect";
 import { mountSessionMessageWith } from "./session-render";
 import type { DiscordInteraction } from "./model";
 import type { DiscordMessageRoot } from "./root";
@@ -41,13 +41,13 @@ export interface InteractionsClient {
     options?: { readonly fresh?: boolean },
   ): Effect.Effect<void, unknown>;
   readonly releaseSessionRoots: Effect.Effect<void>;
-  addRoot(root: DiscordMessageRoot): InteractionsClient;
-  removeInteractionListener(uuid: string): InteractionsClient;
+  addRoot(root: DiscordMessageRoot): void;
+  removeInteractionListener(uuid: string): void;
   registerComponent?(
     key: string,
     component: AnyComponent,
     options?: ResumableComponentOptions,
-  ): InteractionsClient;
+  ): void;
 }
 
 /** The client capabilities a command handler can rely on. */
@@ -59,7 +59,7 @@ export interface CommandClient {
     key: string,
     component: AnyComponent,
     options?: ResumableComponentOptions,
-  ): unknown;
+  ): void;
 }
 
 /** A command registered with a transport-neutral client core. */
@@ -78,7 +78,7 @@ export interface RegisteredCommand<Json = unknown> {
     | undefined;
 }
 
-export interface DiscordClientCoreOptions {
+export interface DiscordClientOptions {
   readonly sessions?: MessageSessionStoreShape | undefined;
   readonly build?: string | undefined;
   readonly wire?: DiscordWire | undefined;
@@ -86,144 +86,219 @@ export interface DiscordClientCoreOptions {
   readonly commands?: ReadonlyArray<RegisteredCommand> | undefined;
 }
 
+export interface DiscordClientShape extends CommandClient {
+  readonly commands: ReadonlyArray<RegisteredCommand>;
+  registerComponent(key: string, component: AnyComponent, options?: ResumableComponentOptions): void;
+  addCommand(command: RegisteredCommand): void;
+  addCommands(commands: ReadonlyArray<RegisteredCommand>): void;
+  removeCommand(name: string): void;
+  addRoot(root: MessageRootLike): void;
+  removeInteractionListener(uuid: string): void;
+  readonly releaseSessionRoots: Effect.Effect<void>;
+  readonly closeRoots: Effect.Effect<void>;
+  handleInteraction(
+    interaction: DiscordInteraction,
+    options?: { readonly fresh?: boolean },
+  ): Effect.Effect<void, unknown>;
+}
+
 export const isWorkerInteractionRef = (
   value: unknown,
 ): value is import("./types").WorkerInteractionRef =>
-  typeof value === "object" && value !== null && "reply" in value;
+  typeof value === "object" &&
+  value !== null &&
+  "reply" in value;
+
+const interactionType = (interaction: DiscordInteraction): string => {
+  if (interaction.isChatInputCommand()) return "command";
+  if (interaction.isButton()) return "button";
+  if (interaction.isAnySelectMenu()) return "select";
+  if (interaction.isModalSubmit()) return "modal";
+  if (interaction.isAutocomplete()) return "autocomplete";
+  return "unknown";
+};
 
 /**
- * The transport-neutral Discord client core: command registry, session
+ * Builds the transport-neutral Discord client core: command registry, session
  * registry, rendered-response roots and interaction routing.
  */
-export class DiscordClientCore implements InteractionsClient {
-  readonly #commands = new CommandRegistry<RegisteredCommand>();
-  readonly #interactionRoots = new Map<string, MessageRootLike>();
-  readonly #sessionRoots = new Map<string, MessageRootLike>();
-  readonly #components = new Map<
+export const makeDiscordClient = (options: DiscordClientOptions = {}): DiscordClientShape => {
+  const commands = makeCommandRegistry<RegisteredCommand>();
+  const interactionRoots = new Map<string, MessageRootLike>();
+  const sessionRoots = new Map<string, MessageRootLike>();
+  const components = new Map<
     string,
     { readonly component: AnyComponent; readonly options: ResumableComponentOptions }
   >();
-  readonly #sessions: MessageSessionStoreShape | undefined;
-  readonly #build: string;
-  readonly #wire: DiscordWire;
+  const sessions = options.sessions;
+  const build = options.build ?? "";
+  const wire = options.wire ?? jsonWire;
 
-  constructor(options: DiscordClientCoreOptions = {}) {
-    this.#sessions = options.sessions;
-    this.#build = options.build ?? "";
-    this.#wire = options.wire ?? jsonWire;
-    if (options.commands !== undefined) this.addCommands(options.commands);
-  }
-
-  /** The session store this client resumes from, if one was provided. */
-  get sessions(): MessageSessionStoreShape | undefined {
-    return this.#sessions;
-  }
-
-  /** The application build fingerprint checked against stored sessions. */
-  get build(): string {
-    return this.#build;
-  }
-
-  get wire(): DiscordWire {
-    return this.#wire;
-  }
-
-  get commands(): ReadonlyArray<RegisteredCommand> {
-    return this.#commands.list();
-  }
-
-  registerComponent(
+  const registerComponent = (
     key: string,
     component: AnyComponent,
-    options: ResumableComponentOptions = {},
-  ): this {
-    const existing = this.#components.get(key);
-    this.#components.set(key, {
+    componentOptions: ResumableComponentOptions = {},
+  ): void => {
+    const existing = components.get(key);
+    components.set(key, {
       component,
-      options: { ...existing?.options, ...options },
+      options: { ...existing?.options, ...componentOptions },
     });
-    return this;
-  }
+  };
 
-  addCommand(command: RegisteredCommand): this {
-    this.#commands.add(command);
-    this.#registerCommandSession(command);
-    return this;
-  }
+  const addRoot = (root: MessageRootLike): void => {
+    interactionRoots.set(root.uuid, root);
+    if (root.sessionId !== undefined) sessionRoots.set(root.sessionId, root);
+  };
 
-  addCommands(commands: ReadonlyArray<RegisteredCommand>): this {
-    this.#commands.addAll(commands);
-    for (const command of commands) this.#registerCommandSession(command);
-    return this;
-  }
-
-  removeCommand(name: string): this {
-    this.#commands.remove(name);
-    return this;
-  }
-
-  addRoot(root: MessageRootLike): this {
-    this.#interactionRoots.set(root.uuid, root);
-    if (root.sessionId !== undefined) this.#sessionRoots.set(root.sessionId, root);
-    return this;
-  }
-
-  removeInteractionListener(uuid: string): this {
-    const root = this.#interactionRoots.get(uuid);
-    this.#interactionRoots.delete(uuid);
-    if (
-      root?.sessionId !== undefined &&
-      this.#sessionRoots.get(root.sessionId)?.uuid === root.uuid
-    ) {
-      this.#sessionRoots.delete(root.sessionId);
+  const removeInteractionListener = (uuid: string): void => {
+    const root = interactionRoots.get(uuid);
+    interactionRoots.delete(uuid);
+    if (root?.sessionId !== undefined && sessionRoots.get(root.sessionId)?.uuid === root.uuid) {
+      sessionRoots.delete(root.sessionId);
     }
-    return this;
-  }
+  };
 
-  get releaseSessionRoots(): Effect.Effect<void> {
-    const roots = [...this.#sessionRoots.values()];
-    this.#sessionRoots.clear();
+  const releaseSessionRoots: Effect.Effect<void> = Effect.suspend(() => {
+    const roots = [...sessionRoots.values()];
+    sessionRoots.clear();
     return Effect.forEach(roots, (root) => root.close, {
       discard: true,
       concurrency: "unbounded",
     });
-  }
+  });
 
-  get closeRoots(): Effect.Effect<void> {
-    const roots = [...this.#interactionRoots.values()];
-    this.#interactionRoots.clear();
-    this.#sessionRoots.clear();
+  const closeRoots: Effect.Effect<void> = Effect.suspend(() => {
+    const roots = [...interactionRoots.values()];
+    interactionRoots.clear();
+    sessionRoots.clear();
     return Effect.forEach(roots, (root) => root.close, {
       discard: true,
       concurrency: "unbounded",
     });
-  }
+  });
 
-  /**
-   * Handles one interaction, including commands, warm roots and cold session
-   * resumes.
-   *
-   * `fresh` discards a warm session root first. HTTP adapters use it because
-   * every interaction has its own response buffer and interaction token.
-   */
-  handleInteraction(
+  const registerCommandSession = (command: RegisteredCommand): void => {
+    if (command.session === undefined) return;
+    registerComponent(
+      command.session.key,
+      command.session.component,
+      command.session.decodeProps === undefined
+        ? {}
+        : { decodeProps: command.session.decodeProps },
+    );
+  };
+
+  const addCommand = (command: RegisteredCommand): void => {
+    commands.add(command);
+    registerCommandSession(command);
+  };
+
+  const addCommands = (next: ReadonlyArray<RegisteredCommand>): void => {
+    commands.addAll(next);
+    for (const command of next) registerCommandSession(command);
+  };
+
+  const resumeSession = (
     interaction: DiscordInteraction,
-    options: { readonly fresh?: boolean } = {},
-  ): Effect.Effect<void, unknown> {
+    session: MessageSession,
+    heal: boolean,
+  ): Effect.Effect<DiscordMessageRoot | undefined, unknown> =>
+    Effect.gen(function* () {
+      if (sessions === undefined) return undefined;
+
+      const registered = components.get(session.component);
+      if (registered === undefined) return undefined;
+
+      const message = interaction.message;
+      if (message === undefined) return undefined;
+
+      const props = registered.options.decodeProps?.(session.props, interaction) ?? session.props;
+      if (!isWorkerInteractionRef(interaction)) return undefined;
+
+      const { root } = yield* mountSessionMessageWith(
+        wire,
+        interaction,
+        registered.component,
+        props,
+        {
+          store: sessions,
+          session,
+          componentKey: session.component,
+          resume: message,
+          skipInitial: !heal,
+          ...(session.ephemeral ? { ephemeral: true } : {}),
+        },
+      );
+      return root;
+    });
+
+  const handleSessionInteraction = (
+    interaction: DiscordInteraction,
+    parts: InteractionIdParts,
+    fresh: boolean,
+  ): Effect.Effect<boolean, unknown> =>
+    Effect.gen(function* () {
+      if (sessions === undefined) return false;
+
+      const found = yield* sessions.get(parts.sessionId);
+      if (Option.isNone(found)) return false;
+
+      const session = found.value;
+      const now = yield* Clock.currentTimeMillis;
+      if (
+        session.status === "closed" ||
+        (session.expiresAt !== undefined && session.expiresAt <= now)
+      ) {
+        return false;
+      }
+      if (session.build !== "" && build !== "" && session.build !== build) {
+        return false;
+      }
+
+      let root = sessionRoots.get(session.id);
+      if (root !== undefined && (fresh || root.closed || root.sessionVersion !== session.version)) {
+        yield* root.close;
+        root = undefined;
+      }
+
+      const stale = parts.version !== session.version;
+      if (root === undefined) {
+        root = yield* resumeSession(interaction, session, stale);
+        if (root === undefined) return false;
+      }
+
+      if (stale) {
+        if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
+          yield* interaction.deferUpdate.pipe(
+            Effect.catchCause((cause) => Effect.sync(() => console.error(Cause.squash(cause)))),
+          );
+        }
+        return true;
+      }
+
+      yield* root.interactionListener(interaction);
+      return true;
+    });
+
+  const handleInteraction = (
+    interaction: DiscordInteraction,
+    interactionOptions: { readonly fresh?: boolean } = {},
+  ): Effect.Effect<void, unknown> => {
     const type = interactionType(interaction);
     return withSpan(
-      Effect.gen({ self: this }, function* () {
+      Effect.gen(function* () {
         let handled = false;
 
         if (interaction.isChatInputCommand()) {
           const command =
             interaction.commandName === undefined
               ? undefined
-              : this.#commands.get(interaction.commandName);
+              : commands.get(interaction.commandName);
           if (command) {
             handled = true;
             yield* withSpan(
-              command.handler(interaction, this).pipe(
+              command.handler(interaction, client).pipe(
                 Effect.tap(() =>
                   count(TelemetryMetrics.commandsExecuted, 1, {
                     "messaging.system": "discord",
@@ -250,17 +325,17 @@ export class DiscordClientCore implements InteractionsClient {
 
         const parts =
           interaction.customId === undefined ? undefined : parseInteractionId(interaction.customId);
-        if (!handled && parts !== undefined && this.#sessions !== undefined) {
-          handled = yield* this.#handleSessionInteraction(
+        if (!handled && parts !== undefined && sessions !== undefined) {
+          handled = yield* handleSessionInteraction(
             interaction,
             parts,
-            options.fresh === true,
+            interactionOptions.fresh === true,
           );
         }
 
         if (!handled) {
           yield* Effect.forEach(
-            [...this.#interactionRoots.values()],
+            [...interactionRoots.values()],
             (root) => root.interactionListener(interaction),
             { discard: true, concurrency: "unbounded" },
           );
@@ -281,109 +356,42 @@ export class DiscordClientCore implements InteractionsClient {
         },
       },
     );
-  }
+  };
 
-  #handleSessionInteraction(
-    interaction: DiscordInteraction,
-    parts: InteractionIdParts,
-    fresh: boolean,
-  ): Effect.Effect<boolean, unknown> {
-    return Effect.gen({ self: this }, function* () {
-      const store = this.#sessions;
-      if (store === undefined) return false;
+  const client: DiscordClientShape = {
+    sessions,
+    build,
+    wire,
+    get commands() {
+      return commands.list();
+    },
+    registerComponent,
+    addCommand,
+    addCommands,
+    removeCommand(name) {
+      commands.remove(name);
+    },
+    addRoot,
+    removeInteractionListener,
+    releaseSessionRoots,
+    closeRoots,
+    handleInteraction,
+  };
 
-      const found = yield* store.get(parts.sessionId);
-      if (Option.isNone(found)) return false;
+  if (options.commands !== undefined) addCommands(options.commands);
 
-      const session = found.value;
-      const now = yield* Clock.currentTimeMillis;
-      if (
-        session.status === "closed" ||
-        (session.expiresAt !== undefined && session.expiresAt <= now)
-      ) {
-        return false;
-      }
-      if (session.build !== "" && this.#build !== "" && session.build !== this.#build) {
-        return false;
-      }
-
-      let root = this.#sessionRoots.get(session.id);
-      if (root !== undefined && (fresh || root.closed || root.sessionVersion !== session.version)) {
-        yield* root.close;
-        root = undefined;
-      }
-
-      const stale = parts.version !== session.version;
-      if (root === undefined) {
-        root = yield* this.#resumeSession(interaction, session, stale);
-        if (root === undefined) return false;
-      }
-
-      if (stale) {
-        if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
-          yield* interaction.deferUpdate.pipe(
-            Effect.catchCause((cause) => Effect.sync(() => console.error(Cause.squash(cause)))),
-          );
-        }
-        return true;
-      }
-
-      yield* root.interactionListener(interaction);
-      return true;
-    });
-  }
-
-  #resumeSession(
-    interaction: DiscordInteraction,
-    session: MessageSession,
-    heal: boolean,
-  ): Effect.Effect<DiscordMessageRoot | undefined, unknown> {
-    return Effect.gen({ self: this }, function* () {
-      const store = this.#sessions;
-      if (store === undefined) return undefined;
-
-      const registered = this.#components.get(session.component);
-      if (registered === undefined) return undefined;
-
-      const message = interaction.message;
-      if (message === undefined) return undefined;
-
-      const props = registered.options.decodeProps?.(session.props, interaction) ?? session.props;
-      if (!isWorkerInteractionRef(interaction)) return undefined;
-
-      const { root } = yield* mountSessionMessageWith(
-        this.#wire,
-        interaction,
-        registered.component,
-        props,
-        {
-          store,
-          session,
-          componentKey: session.component,
-          resume: message,
-          skipInitial: !heal,
-          ...(session.ephemeral ? { ephemeral: true } : {}),
-        },
-      );
-      return root;
-    });
-  }
-
-  #registerCommandSession(command: RegisteredCommand): void {
-    if (command.session === undefined) return;
-    this.registerComponent(
-      command.session.key,
-      command.session.component,
-      command.session.decodeProps === undefined ? {} : { decodeProps: command.session.decodeProps },
-    );
-  }
-}
-
-const interactionType = (interaction: DiscordInteraction): string => {
-  if (interaction.isChatInputCommand()) return "command";
-  if (interaction.isButton()) return "button";
-  if (interaction.isAnySelectMenu()) return "select";
-  if (interaction.isModalSubmit()) return "modal";
-  if (interaction.isAutocomplete()) return "autocomplete";
-  return "unknown";
+  return client;
 };
+
+/**
+ * The transport-neutral Discord client as an Effect service.
+ *
+ * Commands, sessions, roots and interaction routing live here; transport
+ * clients compose this service with their own Layer.
+ */
+export class DiscordClient extends Context.Service<DiscordClient, DiscordClientShape>()(
+  "@arona/discord/DiscordClient",
+) {
+  static readonly layer = (options: DiscordClientOptions = {}): Layer.Layer<DiscordClient> =>
+    Layer.sync(DiscordClient, () => makeDiscordClient(options));
+}

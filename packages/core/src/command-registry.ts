@@ -1,52 +1,62 @@
-/**
- * A name-keyed collection of bot commands.
- *
- * Commands are stored by the name the platform sees, so adding a command with
- * an existing name replaces it. This mirrors how Discord application commands
- * are registered: the latest definition for a name wins.
- */
-export class CommandRegistry<Command extends { readonly name: string }> {
-  readonly #commands = new Map<string, Command>();
-
-  get size(): number {
-    return this.#commands.size;
-  }
-
-  add(command: Command): this {
-    this.#commands.set(command.name, command);
-    return this;
-  }
-
-  addAll(commands: Iterable<Command>): this {
-    for (const command of commands) this.add(command);
-    return this;
-  }
-
-  get(name: string): Command | undefined {
-    return this.#commands.get(name);
-  }
-
-  has(name: string): boolean {
-    return this.#commands.has(name);
-  }
-
-  remove(name: string): boolean {
-    return this.#commands.delete(name);
-  }
-
-  list(): ReadonlyArray<Command> {
-    return [...this.#commands.values()];
-  }
-
-  names(): ReadonlyArray<string> {
-    return [...this.#commands.keys()];
-  }
-
-  clear(): void {
-    this.#commands.clear();
-  }
-
-  [Symbol.iterator](): IterableIterator<Command> {
-    return this.#commands.values();
-  }
+/** A name-keyed collection of bot commands. */
+export interface CommandRegistry<Command extends { readonly name: string }> {
+  readonly size: number;
+  add(command: Command): CommandRegistry<Command>;
+  addAll(commands: Iterable<Command>): CommandRegistry<Command>;
+  get(name: string): Command | undefined;
+  has(name: string): boolean;
+  remove(name: string): boolean;
+  list(): ReadonlyArray<Command>;
+  names(): ReadonlyArray<string>;
+  clear(): void;
+  [Symbol.iterator](): IterableIterator<Command>;
 }
+
+/**
+ * Creates a name-keyed command collection.
+ *
+ * The latest definition for a name wins, mirroring Discord application-command
+ * registration.
+ */
+export const makeCommandRegistry = <
+  Command extends { readonly name: string },
+>(): CommandRegistry<Command> => {
+  const commands = new Map<string, Command>();
+
+  const registry: CommandRegistry<Command> = {
+    get size() {
+      return commands.size;
+    },
+    add(command) {
+      commands.set(command.name, command);
+      return registry;
+    },
+    addAll(next) {
+      for (const command of next) registry.add(command);
+      return registry;
+    },
+    get(name) {
+      return commands.get(name);
+    },
+    has(name) {
+      return commands.has(name);
+    },
+    remove(name) {
+      return commands.delete(name);
+    },
+    list() {
+      return [...commands.values()];
+    },
+    names() {
+      return [...commands.keys()];
+    },
+    clear() {
+      commands.clear();
+    },
+    [Symbol.iterator]() {
+      return commands.values();
+    },
+  };
+
+  return registry;
+};

@@ -25,7 +25,7 @@ import {
 } from "./testing";
 import type { WorkerInteractionRef } from "./types";
 import * as Discord from "./vocabulary";
-import { DiscordWorkerClient } from "./worker";
+import { type DiscordClientShape, makeDiscordClient } from "./core";
 import { SlashCommand } from "./commands/slash-command-api";
 
 const CounterMessage = UiSchema.TaggedEnum({ Clicked: {} });
@@ -70,7 +70,7 @@ const fakeMessage = (edits: unknown[]) => ({
     }),
 });
 
-const fakeInteraction = (client: DiscordWorkerClient, customId: string, message?: unknown) => {
+const fakeInteraction = (client: DiscordClientShape, customId: string, message?: unknown) => {
   const interaction = {
     customId,
     client,
@@ -209,10 +209,8 @@ describe("Worker profile", () => {
 
   it("resumes a session in the Worker client after a restart", async () => {
     const store = await memoryStore();
-    const client = new DiscordWorkerClient({ sessions: store, build: "test" }).registerComponent(
-      "WorkerCounter",
-      Counter as AnyComponent,
-    );
+    const client = makeDiscordClient({ sessions: store, build: "test" });
+    client.registerComponent("WorkerCounter", Counter as AnyComponent);
 
     const channel = new FakeChannel();
     const first = await Effect.runPromise(
@@ -231,10 +229,8 @@ describe("Worker profile", () => {
     await Effect.runPromise(first.root.close);
     await Effect.runPromise(client.releaseSessionRoots);
 
-    const restarted = new DiscordWorkerClient({ sessions: store, build: "test" }).registerComponent(
-      "WorkerCounter",
-      Counter as AnyComponent,
-    );
+    const restarted = makeDiscordClient({ sessions: store, build: "test" });
+    restarted.registerComponent("WorkerCounter", Counter as AnyComponent);
     const edits: unknown[] = [];
     await Effect.runPromise(
       restarted.handleInteraction(fakeInteraction(restarted, customId, fakeMessage(edits))),
@@ -244,7 +240,7 @@ describe("Worker profile", () => {
 
   it("mounts a component from a plain Worker command descriptor", async () => {
     const store = await memoryStore();
-    const client = new DiscordWorkerClient({ sessions: store });
+    const client = makeDiscordClient({ sessions: store });
     const command = SlashCommand.make("counter", { description: "Count", component: Counter });
     client.addCommands([command]);
     expect(client.commands[0]?.json).toMatchObject({ name: "counter" });

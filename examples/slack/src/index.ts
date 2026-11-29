@@ -11,17 +11,23 @@ const program = Effect.gen(function* () {
     port: Config.Number("SLACK_PORT").pipe(Config.withDefault(3000)),
   });
 
-  const client = new AronaSlackClient({
-    token: Redacted.value(config.token),
-    appToken: Redacted.value(config.appToken),
-    socketMode: true,
-    port: config.port,
-  });
+  return yield* Effect.gen(function* () {
+    const client = yield* AronaSlackClient;
 
-  client.message(/hi/i, ({ message }) => renderMessage(message, App, {}).pipe(Effect.asVoid));
+    client.message(/hi/i, ({ message }) => renderMessage(message, App, {}).pipe(Effect.asVoid));
 
-  yield* client.start();
-  return yield* Effect.never;
+    yield* client.start;
+    return yield* Effect.never;
+  }).pipe(
+    Effect.provide(
+      AronaSlackClient.layer({
+        token: Redacted.value(config.token),
+        appToken: Redacted.value(config.appToken),
+        socketMode: true,
+        port: config.port,
+      }),
+    ),
+  );
 });
 
 NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));

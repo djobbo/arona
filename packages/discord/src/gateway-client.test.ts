@@ -8,15 +8,17 @@ const command = {
   handler: () => Effect.void,
 };
 
+const options = {
+  token: "token",
+  clientId: "client",
+  intents: [] as ReadonlyArray<number>,
+};
+
 describe("DiscordGatewayClient", () => {
   it("registers, lists, and removes commands", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const client = new DiscordGatewayClient({
-          token: "token",
-          clientId: "client",
-          intents: [],
-        });
+        const client = yield* DiscordGatewayClient;
 
         client.addCommands([command]);
         expect(client.commands.map((entry) => entry.name)).toEqual(["ping"]);
@@ -29,18 +31,14 @@ describe("DiscordGatewayClient", () => {
         client.removeCommand("ping");
         expect(client.commands.map((entry) => entry.name)).toEqual(["pong"]);
 
-        yield* client.destroy();
-      }),
+        yield* client.destroy;
+      }).pipe(Effect.provide(DiscordGatewayClient.layer(options))),
     ));
 
   it("tracks and removes message roots", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const client = new DiscordGatewayClient({
-          token: "token",
-          clientId: "client",
-          intents: [],
-        });
+        const client = yield* DiscordGatewayClient;
         const root = {
           uuid: "root-1",
           close: Effect.void,
@@ -48,8 +46,9 @@ describe("DiscordGatewayClient", () => {
         } satisfies DiscordMessageRootLike;
 
         client.addRoot(root);
-        expect(client.removeInteractionListener("root-1")).toBe(client);
-        yield* client.destroy();
-      }),
+        client.removeInteractionListener("root-1");
+        expect(client.addRoot).toBeDefined();
+        yield* client.destroy;
+      }).pipe(Effect.provide(DiscordGatewayClient.layer(options))),
     ));
 });

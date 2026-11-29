@@ -12,9 +12,13 @@ export * from "./commands/command-provider";
 export * from "./commands/slash-command-api";
 export * from "./command-registration";
 
-import type { MessageSessionStoreShape } from "@arona/core";
-import { Effect } from "effect";
-import { DiscordClientCore, type RegisteredCommand } from "./core";
+import { Context, Layer } from "effect";
+import {
+  type DiscordClientOptions,
+  type DiscordClientShape,
+  type RegisteredCommand,
+  makeDiscordClient,
+} from "./core";
 import type { SlashCommandJson } from "./commands/slash-command";
 import type { DiscordWire } from "./wire";
 import { jsonWire } from "./wire-json";
@@ -25,27 +29,26 @@ export type WorkerCommandJson = SlashCommandJson;
 /** A command registered with a Worker client. */
 export type WorkerCommand = RegisteredCommand<SlashCommandJson>;
 
-export interface DiscordWorkerClientOptions {
-  readonly sessions?: MessageSessionStoreShape | undefined;
-  readonly build?: string | undefined;
+export interface DiscordWorkerClientOptions extends DiscordClientOptions {
   readonly wire?: DiscordWire | undefined;
-  /** Commands installed when the client is created. */
-  readonly commands?: ReadonlyArray<RegisteredCommand<SlashCommandJson>> | undefined;
 }
 
-/**
- * A Worker/HTTP interactions runtime.
- *
- * It shares the command, session, root and rendering core with the gateway
- * client; only the inbound transport differs.
- */
-export class DiscordWorkerClient extends DiscordClientCore {
-  /** Creates a client from an Effect program. */
-  static make(options: DiscordWorkerClientOptions = {}): Effect.Effect<DiscordWorkerClient> {
-    return Effect.sync(() => new DiscordWorkerClient(options));
-  }
+export { makeDiscordClient, type DiscordClientOptions, type DiscordClientShape } from "./core";
 
-  constructor(options: DiscordWorkerClientOptions = {}) {
-    super({ ...options, wire: options.wire ?? jsonWire });
-  }
+/**
+ * The Worker/HTTP interactions client service.
+ *
+ * It shares command, session, root and rendering behavior with the gateway
+ * client; only the inbound transport and default wire differ.
+ */
+export class DiscordWorkerClient extends Context.Service<
+  DiscordWorkerClient,
+  DiscordClientShape
+>()("@arona/discord/DiscordWorkerClient") {
+  static readonly layer = (
+    options: DiscordWorkerClientOptions = {},
+  ): Layer.Layer<DiscordWorkerClient> =>
+    Layer.sync(DiscordWorkerClient, () =>
+      makeDiscordClient({ ...options, wire: options.wire ?? jsonWire }),
+    );
 }

@@ -8,7 +8,7 @@ import { UiSchema } from "@effect/ui";
 import { Effect, Option, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { ActionRow, Button, Container, Text } from "./components";
-import { DiscordGatewayClient } from "./gateway-client";
+import { type DiscordClientShape, makeDiscordClient } from "./core";
 import { mountSessionMessage } from "./render";
 import {
   asDiscordInteraction,
@@ -74,7 +74,7 @@ const fakeMessage = (edits: unknown[]) => ({
     }),
 });
 
-const fakeInteraction = (client: DiscordGatewayClient, customId: string, message: unknown) => {
+const fakeInteraction = (client: DiscordClientShape, customId: string, message: unknown) => {
   const interaction = {
     customId,
     replied: false,
@@ -194,13 +194,11 @@ describe("resumable messages", () => {
     const initialId = findButtonCustomId(channel.sent[0]);
     await Effect.runPromise(initial.root.close);
 
-    const makeClient = () =>
-      new DiscordGatewayClient({
-        token: "token",
-        clientId: "client",
-        intents: [],
-        sessions: store,
-      }).registerComponent("SessionCounter", Counter as AnyComponent);
+    const makeClient = () => {
+      const client = makeDiscordClient({ sessions: store });
+      client.registerComponent("SessionCounter", Counter as AnyComponent);
+      return client;
+    };
 
     const firstClient = makeClient();
     const firstEdits: unknown[] = [];
@@ -213,7 +211,7 @@ describe("resumable messages", () => {
 
     const afterFirst = await recordOf(store, initial.session.id);
     expect(afterFirst.version).toBe(1);
-    await Effect.runPromise(firstClient.destroy());
+    await Effect.runPromise(firstClient.closeRoots);
 
     const secondClient = makeClient();
     const secondEdits: unknown[] = [];
@@ -227,7 +225,7 @@ describe("resumable messages", () => {
 
     const afterSecond = await recordOf(store, initial.session.id);
     expect(afterSecond.version).toBe(2);
-    await Effect.runPromise(secondClient.destroy());
+    await Effect.runPromise(secondClient.closeRoots);
 
     const healer = makeClient();
     const healedEdits: unknown[] = [];
@@ -238,6 +236,6 @@ describe("resumable messages", () => {
 
     const afterHeal = await recordOf(store, initial.session.id);
     expect(afterHeal.version).toBe(2);
-    await Effect.runPromise(healer.destroy());
+    await Effect.runPromise(healer.closeRoots);
   });
 });

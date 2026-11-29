@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
-import { DiscordMessageTarget } from "./target";
+import { type DiscordMessageTarget, makeDiscordMessageTarget } from "./target";
 import type { MessageSnapshot, WorkerInteractionRef } from "./types";
 
 const snapshot: MessageSnapshot = { components: [], files: [] };
@@ -52,7 +52,7 @@ describe("DiscordMessageTarget", () => {
     run(
       Effect.gen(function* () {
         const { ref, calls } = interaction();
-        const target = new DiscordMessageTarget(ref, { ephemeral: true });
+        const target = makeDiscordMessageTarget(ref, { ephemeral: true });
         yield* withTarget(
           target,
           Effect.gen(function* () {
@@ -74,7 +74,7 @@ describe("DiscordMessageTarget", () => {
     run(
       Effect.gen(function* () {
         const { ref, calls, message } = interaction();
-        const target = new DiscordMessageTarget(ref);
+        const target = makeDiscordMessageTarget(ref);
         yield* withTarget(
           target,
           Effect.gen(function* () {
@@ -96,7 +96,7 @@ describe("DiscordMessageTarget", () => {
     run(
       Effect.gen(function* () {
         const { ref, calls } = interaction();
-        const target = new DiscordMessageTarget(ref);
+        const target = makeDiscordMessageTarget(ref);
         yield* withTarget(
           target,
           Effect.gen(function* () {

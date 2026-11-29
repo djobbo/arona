@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { Effect } from "effect";
 import * as Socket from "effect/socket/Socket";
 import { describe, expect, it } from "vite-plus/test";
-import { GatewayClient } from "./client";
+import { GatewayService } from "./client";
 
 class FakeWebSocket implements Socket.WebSocketLike {
   readyState = 0;
@@ -105,23 +105,23 @@ const withGatewayApi = async (run: (apiBase: string) => Promise<void>): Promise<
   }
 };
 
-describe("GatewayClient", () => {
+describe("GatewayService", () => {
   it("resolves READY and forwards dispatches from dfx", async () => {
     await withGatewayApi(async (apiBase) => {
       const socket = new FakeWebSocket();
-      const client = new GatewayClient({
-        token: "token",
-        intents: 0,
-        apiBase,
-      });
 
       const ready = await Effect.runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            yield* Effect.forkScoped(client.run);
-            return yield* client.ready;
-          }),
-        ).pipe(
+        Effect.gen(function* () {
+          const gateway = yield* GatewayService;
+          return yield* gateway.ready;
+        }).pipe(
+          Effect.provide(
+            GatewayService.layer({
+              token: "token",
+              intents: 0,
+              apiBase,
+            }),
+          ),
           Effect.provideService(Socket.WebSocketConstructor, () => socket),
           Effect.timeout("3 seconds"),
         ),

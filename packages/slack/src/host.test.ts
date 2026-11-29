@@ -2,7 +2,7 @@ import { Renderer } from "@effect/ui";
 import { Data, Effect, Layer } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { SlackHost, layer as hostLayer } from "./host";
-import { SlackMessageTarget, MessageTarget } from "./target";
+import { makeSlackMessageTarget, MessageTarget } from "./target";
 import { FakeSlackClient, fakeAction, messageRef } from "./testing";
 import { Host } from "./vocabulary";
 
@@ -84,7 +84,7 @@ describe("Slack layers", () => {
   it("provides Host and Renderer from MessageTarget", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const target = new SlackMessageTarget(new FakeSlackClient(), messageRef());
+        const target = makeSlackMessageTarget(new FakeSlackClient(), messageRef());
         const layers = hostLayer().pipe(Layer.provideMerge(Layer.succeed(MessageTarget, target)));
 
         const services = yield* Effect.gen(function* () {

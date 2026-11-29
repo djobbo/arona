@@ -75,18 +75,24 @@ const counter = SlashCommand.make("counter", {
 });
 
 const program = Effect.gen(function* () {
-  const client = yield* DiscordGatewayClient.make({
-    token: Redacted.value(config.token),
-    clientId: config.clientId,
-    devGuildId: Option.getOrUndefined(config.devGuildId),
-    intents: [Intent.Guilds],
-    commands: [counter],
-  });
+  return yield* Effect.gen(function* () {
+    const client = yield* DiscordGatewayClient;
 
-  const user = yield* client.login();
-  yield* Effect.log(`🚀 Logged in as ${user.username}`);
-  return yield* Effect.never;
-}).pipe(Effect.provide(DiscordRest.layer({ token: Redacted.value(config.token) })));
+    const user = yield* client.login;
+    yield* Effect.log(`🚀 Logged in as ${user.username}`);
+    return yield* Effect.never;
+  }).pipe(
+    Effect.provide(
+      DiscordGatewayClient.layer({
+        token: Redacted.value(config.token),
+        clientId: config.clientId,
+        devGuildId: Option.getOrUndefined(config.devGuildId),
+        intents: [Intent.Guilds],
+        commands: [counter],
+      }),
+    ),
+  );
+});
 
 NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));
 ```
@@ -119,15 +125,19 @@ Pass commands to the client once, when it is created:
 
 ```ts
 const program = Effect.gen(function* () {
-  const client = yield* DiscordGatewayClient.make({
-    token,
-    clientId,
-    intents: [Intent.Guilds],
-    commands: [search],
-  });
-  const user = yield* client.login();
+  const client = yield* DiscordGatewayClient;
+  const user = yield* client.login;
   yield* Effect.log(`🚀 Logged in as ${user.username}`);
-}).pipe(Effect.provide(DiscordRest.layer({ token })));
+}).pipe(
+  Effect.provide(
+    DiscordGatewayClient.layer({
+      token,
+      clientId,
+      intents: [Intent.Guilds],
+      commands: [search],
+    }),
+  ),
+);
 ```
 
 The same command works with both `DiscordGatewayClient` and `DiscordWorkerClient`; `registerWorkerCommands` can register `search.json`.

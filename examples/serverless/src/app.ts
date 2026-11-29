@@ -1,8 +1,9 @@
 import { MessageSessionStore } from "@arona/core";
 import { layerFileNode } from "@arona/core/node";
 import { createInteractionsHandler } from "@arona/discord";
+import { DiscordRest } from "@arona/discord";
 import { DiscordWorkerClient } from "@arona/discord/worker";
-import { Config, Effect, Redacted } from "effect";
+import { Config, Effect, Layer, Redacted } from "effect";
 import { counter } from "./commands/counter.ts";
 
 const config = Effect.runSync(
@@ -21,11 +22,13 @@ const sessions = Effect.runSync(
 
 export const token = Redacted.value(config.token);
 
-export const client = new DiscordWorkerClient({
+export const clientLayer = DiscordWorkerClient.layer({
   sessions,
   build: config.build,
   commands: [counter],
 });
+
+export const restLayer = DiscordRest.layer({ token });
 
 /**
  * The Effect handler to export from a Vercel/Cloudflare/Node route.
@@ -33,7 +36,11 @@ export const client = new DiscordWorkerClient({
  * Inline mode keeps modals working. Set `defer: true` and a `background` hook
  * when the work may exceed Discord's three-second acknowledgement deadline.
  */
-export const handler = createInteractionsHandler({
-  client,
-  publicKey: config.publicKey,
-});
+export const handle = (request: Request) =>
+  Effect.gen(function* () {
+    const client = yield* DiscordWorkerClient;
+    return yield* createInteractionsHandler({
+      client,
+      publicKey: config.publicKey,
+    })(request);
+  });

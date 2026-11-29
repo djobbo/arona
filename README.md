@@ -34,6 +34,8 @@ import {
 } from "@arona/discord";
 import * as Discord from "@arona/discord";
 import { Intent } from "@arona/discord";
+import { NodeRuntime } from "@effect/platform-node";
+import { Telemetry } from "@arona/core";
 import { Config, Effect, Option, Redacted, Schema } from "effect";
 
 const CounterMessage = UiSchema.TaggedEnum({ ClickedIncrement: {} });
@@ -76,18 +78,22 @@ const program = Effect.gen(function* () {
   });
 
   yield* Effect.gen(function* () {
-    const client = yield* DiscordGatewayClient.make({
-      token: Redacted.value(config.token),
-      clientId: config.clientId,
-      devGuildId: Option.getOrUndefined(config.devGuildId),
-      intents: [Intent.Guilds],
-      commands: [counter],
-    });
+    const client = yield* DiscordGatewayClient;
 
-    const user = yield* client.login();
+    const user = yield* client.login;
     yield* Effect.log(`🚀 Logged in as ${user.username}`);
     return yield* Effect.never;
-  }).pipe(Effect.provide(DiscordRest.layer({ token: Redacted.value(config.token) })));
+  }).pipe(
+    Effect.provide(
+      DiscordGatewayClient.layer({
+        token: Redacted.value(config.token),
+        clientId: config.clientId,
+        devGuildId: Option.getOrUndefined(config.devGuildId),
+        intents: [Intent.Guilds],
+        commands: [counter],
+      }),
+    ),
+  );
 });
 
 NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));
@@ -113,16 +119,22 @@ const program = Effect.gen(function* () {
     appToken: Config.Redacted("SLACK_APP_TOKEN"),
   });
 
-  const client = new AronaSlackClient({
-    token: Redacted.value(config.token),
-    appToken: Redacted.value(config.appToken),
-    socketMode: true,
-  });
+  return yield* Effect.gen(function* () {
+    const client = yield* AronaSlackClient;
 
-  client.message(/hi/i, ({ message }) => renderMessage(message, App, {}).pipe(Effect.asVoid));
+    client.message(/hi/i, ({ message }) => renderMessage(message, App, {}).pipe(Effect.asVoid));
 
-  yield* client.start();
-  return yield* Effect.never;
+    yield* client.start;
+    return yield* Effect.never;
+  }).pipe(
+    Effect.provide(
+      AronaSlackClient.layer({
+        token: Redacted.value(config.token),
+        appToken: Redacted.value(config.appToken),
+        socketMode: true,
+      }),
+    ),
+  );
 });
 
 NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));

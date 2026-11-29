@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { CommandRegistry } from "./command-registry";
+import { makeCommandRegistry } from "./command-registry";
 
 interface Command {
   readonly name: string;
@@ -8,13 +8,13 @@ interface Command {
 
 describe("CommandRegistry", () => {
   it("starts empty", () => {
-    const registry = new CommandRegistry<Command>();
+    const registry = makeCommandRegistry<Command>();
     expect(registry.size).toBe(0);
     expect(registry.list()).toEqual([]);
   });
 
   it("adds commands and replaces one with the same name", () => {
-    const registry = new CommandRegistry<Command>();
+    const registry = makeCommandRegistry<Command>();
     registry.add({ name: "ping", value: 1 });
     registry.add({ name: "pong", value: 2 });
     registry.add({ name: "ping", value: 3 });
@@ -25,14 +25,14 @@ describe("CommandRegistry", () => {
   });
 
   it("adds many commands", () => {
-    const registry = new CommandRegistry<Command>().addAll([{ name: "a" }, { name: "b" }]);
+    const registry = makeCommandRegistry<Command>().addAll([{ name: "a" }, { name: "b" }]);
 
     expect(registry.names()).toEqual(["a", "b"]);
     expect([...registry]).toHaveLength(2);
   });
 
   it("removes and clears commands", () => {
-    const registry = new CommandRegistry<Command>().addAll([{ name: "a" }, { name: "b" }]);
+    const registry = makeCommandRegistry<Command>().addAll([{ name: "a" }, { name: "b" }]);
 
     expect(registry.remove("a")).toBe(true);
     expect(registry.remove("missing")).toBe(false);

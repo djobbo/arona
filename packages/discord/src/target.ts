@@ -1,4 +1,8 @@
-import { BotMessageTarget, MessageTargetError } from "@arona/core";
+import {
+  type BotMessageTarget,
+  MessageTargetError,
+  makeBotMessageTarget,
+} from "@arona/core";
 import { Effect } from "effect";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
@@ -52,28 +56,22 @@ const targetError =
   (error: DiscordMessageError): MessageTargetError =>
     new MessageTargetError({ message, cause: error });
 
+/** The Discord message target for one rendered message. */
+export type DiscordMessageTarget = BotMessageTarget<DiscordMessage, MessageSnapshot>;
+
 /**
- * Sends the first payload and edits the message after that.
+ * Creates the Discord message target.
  *
- * The shared target keeps only the newest snapshot, so edits that arrive
- * while Discord is still handling one are coalesced.
+ * The shared target keeps only the newest snapshot, so edits that arrive while
+ * Discord is still handling one are coalesced.
  */
-export class DiscordMessageTarget extends BotMessageTarget<DiscordMessage, MessageSnapshot> {
-  readonly #ref: InteractionRef;
-  readonly #options: MessageRenderOptions;
-
-  constructor(ref: InteractionRef, options: MessageRenderOptions = {}) {
-    super("discord");
-    this.#ref = ref;
-    this.#options = options;
-    if (options.resume !== undefined) {
-      this.seed(options.resume, { skipInitial: options.skipInitial ?? true });
-    }
-  }
-
-  #payload(snapshot: MessageSnapshot, includeFlags: boolean): ReplyPayload {
+export const makeDiscordMessageTarget = (
+  ref: InteractionRef,
+  options: MessageRenderOptions = {},
+): DiscordMessageTarget => {
+  const payloadOf = (snapshot: MessageSnapshot, includeFlags: boolean): ReplyPayload => {
     const isEmpty = snapshot.components.length === 0;
-    const ephemeral = this.#options.ephemeral === true;
+    const ephemeral = options.ephemeral === true;
 
     return {
       components: snapshot.components,
@@ -85,35 +83,28 @@ export class DiscordMessageTarget extends BotMessageTarget<DiscordMessage, Messa
           }
         : {}),
     };
-  }
+  };
 
-  protected fingerprint(snapshot: MessageSnapshot): string {
-    return JSON.stringify({
-      components: snapshot.components,
-      files: snapshot.files.map((file) => file.name),
-    });
-  }
-
-  protected send(snapshot: MessageSnapshot): Effect.Effect<DiscordMessage, MessageTargetError> {
-    return Effect.suspend(() => {
-      const current = this.currentMessage;
+  const send = (snapshot: MessageSnapshot): Effect.Effect<DiscordMessage, MessageTargetError> =>
+    Effect.suspend(() => {
+      const current = target.message;
       if (!current) {
-        const payload = this.#payload(snapshot, true);
+        const payload = payloadOf(snapshot, true);
 
-        if (isMessage(this.#ref)) {
-          return this.#ref
+        if (isMessage(ref)) {
+          return ref
             .reply(payload)
             .pipe(Effect.mapError(targetError("Discord did not return a message")));
         }
 
-        if (isSendable(this.#ref)) {
-          return this.#ref
+        if (isSendable(ref)) {
+          return ref
             .send(payload)
             .pipe(Effect.mapError(targetError("Discord did not return a message")));
         }
 
-        if (isInteraction(this.#ref)) {
-          return this.#ref.reply({ ...payload, withResponse: true }).pipe(
+        if (isInteraction(ref)) {
+          return ref.reply({ ...payload, withResponse: true }).pipe(
             Effect.mapError(targetError("Discord did not return a message")),
             Effect.flatMap((response) => {
               const message = messageOfResponse(response);
@@ -137,22 +128,37 @@ export class DiscordMessageTarget extends BotMessageTarget<DiscordMessage, Messa
         );
       }
 
-      if (
-        this.#options.ephemeral &&
-        isInteraction(this.#ref) &&
-        this.#ref.editReply !== undefined
-      ) {
-        return this.#ref
-          .editReply(this.#payload(snapshot, false))
+      if (options.ephemeral && isInteraction(ref) && ref.editReply !== undefined) {
+        return ref
+          .editReply(payloadOf(snapshot, false))
           .pipe(Effect.as(current), Effect.mapError(targetError("Discord edit failed")));
       }
 
       return current
-        .edit(this.#payload(snapshot, false))
+        .edit(payloadOf(snapshot, false))
         .pipe(Effect.mapError(targetError("Discord edit failed")));
     });
-  }
-}
+
+  const target = makeBotMessageTarget<DiscordMessage, MessageSnapshot>({
+    platform: "discord",
+    send,
+    fingerprint: (snapshot) =>
+      JSON.stringify({
+        components: snapshot.components,
+        files: snapshot.files.map((file) => file.name),
+      }),
+    ...(options.resume === undefined
+      ? {}
+      : {
+          seed: {
+            message: options.resume,
+            skipInitial: options.skipInitial ?? true,
+          },
+        }),
+  });
+
+  return target;
+};
 
 /** The message target service for one rendered message. */
 export class MessageTarget extends Context.Service<MessageTarget, DiscordMessageTarget>()(
@@ -161,7 +167,8 @@ export class MessageTarget extends Context.Service<MessageTarget, DiscordMessage
   static readonly layer = (
     ref: InteractionRef,
     options: MessageRenderOptions = {},
-  ): Layer.Layer<MessageTarget> => MessageTarget.fromTarget(new DiscordMessageTarget(ref, options));
+  ): Layer.Layer<MessageTarget> =>
+    MessageTarget.fromTarget(makeDiscordMessageTarget(ref, options));
 
   static readonly fromTarget = (target: DiscordMessageTarget): Layer.Layer<MessageTarget> =>
     Layer.succeed(MessageTarget, target);

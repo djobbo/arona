@@ -3,7 +3,7 @@ import { UiSchema } from "@effect/ui";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { ActionRow, Button, Container, Text } from "../components";
-import { DiscordGatewayClient } from "../gateway-client";
+import { makeDiscordClient } from "../core";
 import { RestOptions } from "../http";
 import {
   asChatInputCommandInteraction,
@@ -160,11 +160,7 @@ describe("SlashCommand", () => {
     });
 
     const channel = new FakeChannel();
-    const client = new DiscordGatewayClient({
-      token: "token",
-      clientId: "client",
-      intents: [],
-    });
+    const client = makeDiscordClient();
     const interaction = {
       commandName: "hello",
       isChatInputCommand: () => true,
@@ -181,7 +177,7 @@ describe("SlashCommand", () => {
     expect(command.json).toMatchObject({ name: "hello" });
     const text = findComponent(channel.sent[0], (component) => component.type === 10);
     expect(text?.content).toBe("Hello world");
-    await Effect.runPromise(client.destroy());
+    await Effect.runPromise(client.closeRoots);
   });
 
   it("creates a resumable session when the client has a store", async () => {
@@ -205,12 +201,8 @@ describe("SlashCommand", () => {
       },
       component: CommandView,
     });
-    const client = new DiscordGatewayClient({
-      token: "token",
-      clientId: "client",
-      intents: [],
-      sessions: store,
-    }).addCommands([command]);
+    const client = makeDiscordClient({ sessions: store });
+    client.addCommands([command]);
 
     const channel = new FakeChannel();
     await Effect.runPromise(
@@ -233,7 +225,7 @@ describe("SlashCommand", () => {
     expect(active[0]?.component).toBe("hello");
     expect(active[0]?.props).toEqual({ params: { name: "world" } });
     expect(active[0]?.state).toBeDefined();
-    await Effect.runPromise(client.destroy());
+    await Effect.runPromise(client.closeRoots);
   });
 
   it("resumes a command message after the client restarts", async () => {
@@ -266,13 +258,11 @@ describe("SlashCommand", () => {
       component: View,
     });
 
-    const makeClient = () =>
-      new DiscordGatewayClient({
-        token: "token",
-        clientId: "client",
-        intents: [],
-        sessions: store,
-      }).addCommands([command]);
+    const makeClient = () => {
+      const client = makeDiscordClient({ sessions: store });
+      client.addCommands([command]);
+      return client;
+    };
 
     const first = makeClient();
     const channel = new FakeChannel();
@@ -289,7 +279,7 @@ describe("SlashCommand", () => {
       ),
     );
     const customId = findButtonCustomId(channel.sent[0]);
-    await Effect.runPromise(first.destroy());
+    await Effect.runPromise(first.closeRoots);
 
     const second = makeClient();
     const edits: unknown[] = [];
@@ -324,6 +314,6 @@ describe("SlashCommand", () => {
 
     const text = findComponent(edits[0], (component) => component.type === 10);
     expect(text?.content).toBe("# Count: 1");
-    await Effect.runPromise(second.destroy());
+    await Effect.runPromise(second.closeRoots);
   });
 });
