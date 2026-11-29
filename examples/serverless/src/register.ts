@@ -1,19 +1,20 @@
 import { commandSummaries, reloadCommands } from "@arona/discord";
+import { Config, Effect, Option, Redacted } from "effect";
 import { counter } from "./commands/counter.ts";
 
-const token = process.env.DISCORD_APP_TOKEN;
-const clientId = process.env.DISCORD_APP_ID;
-const devGuildId = process.env.DISCORD_DEV_GUILD_ID;
-
-if (token === undefined || clientId === undefined) {
-  throw new Error("Set DISCORD_APP_TOKEN and DISCORD_APP_ID before registering commands.");
-}
+const config = Effect.runSync(
+  Config.all({
+    token: Config.Redacted("DISCORD_APP_TOKEN"),
+    clientId: Config.String("DISCORD_APP_ID"),
+    devGuildId: Config.option(Config.String("DISCORD_DEV_GUILD_ID")),
+  }),
+);
 
 console.log(`Registering ${commandSummaries([counter]).join(", ")}`);
 
 await reloadCommands({
-  token,
-  clientId,
-  ...(devGuildId === undefined ? {} : { devGuildId }),
+  token: Redacted.value(config.token),
+  clientId: config.clientId,
+  ...(Option.isNone(config.devGuildId) ? {} : { devGuildId: config.devGuildId.value }),
   commands: [counter],
 });

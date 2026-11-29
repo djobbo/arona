@@ -1,7 +1,8 @@
 import { createServer } from "node:http";
+import { Config, Effect } from "effect";
 import { handler } from "./app.ts";
 
-const port = Number(process.env.PORT ?? 3000);
+const port = Effect.runSync(Config.Number("PORT").pipe(Config.withDefault(3000)));
 
 const server = createServer(async (request, response) => {
   const chunks: Buffer[] = [];

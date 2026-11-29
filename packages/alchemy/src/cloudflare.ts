@@ -1,0 +1,128 @@
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import { d1SessionStore, type D1DatabaseLike, type KVNamespaceLike } from "@arona/cloudflare";
+import {
+  createInteractionsHandler,
+  DiscordWorkerClient,
+  type WorkerCommand,
+} from "@arona/discord/worker";
+import { Effect, Redacted } from "effect";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+
+/** The env values the Worker reads at runtime. */
+export interface DiscordCloudflareRuntimeEnv {
+  readonly DB: D1DatabaseLike;
+  readonly KV?: KVNamespaceLike | undefined;
+  readonly DISCORD_APP_TOKEN: string;
+  readonly DISCORD_PUBLIC_KEY: string;
+  readonly BUILD_ID?: string | undefined;
+}
+
+/** The values Alchemy puts into the Worker's env at deploy time. */
+export interface DiscordCloudflareBindings {
+  readonly DISCORD_APP_TOKEN: string | Redacted.Redacted<string>;
+  readonly DISCORD_PUBLIC_KEY: string;
+  readonly BUILD_ID?: string | undefined;
+}
+
+export interface DiscordCloudflareClientContext {
+  readonly db: D1DatabaseLike;
+  readonly kv?: KVNamespaceLike | undefined;
+  readonly env: DiscordCloudflareRuntimeEnv;
+}
+
+export interface DiscordCloudflareWorkerOptions {
+  /** Usually `import.meta.url` from the file exporting this Worker. */
+  readonly main: string;
+  readonly database: Cloudflare.D1.Database | Effect.Effect<Cloudflare.D1.Database, never, any>;
+  readonly cache?:
+    | Cloudflare.KV.Namespace
+    | Effect.Effect<Cloudflare.KV.Namespace, never, any>
+    | undefined;
+  /** Defaults to a D1-backed `DiscordWorkerClient` with these commands. */
+  readonly commands?: ReadonlyArray<WorkerCommand>;
+  /** Override how the client is built from the bound D1/KV resources. */
+  readonly client?: (context: DiscordCloudflareClientContext) => DiscordWorkerClient;
+  readonly env: DiscordCloudflareBindings;
+  readonly compatibility?:
+    | {
+        readonly flags?: ReadonlyArray<string> | undefined;
+        readonly date?: string | undefined;
+      }
+    | undefined;
+}
+
+const requireEnv = (env: Record<string, unknown>): DiscordCloudflareRuntimeEnv => {
+  const db = env["DB"];
+  const token = env["DISCORD_APP_TOKEN"];
+  const publicKey = env["DISCORD_PUBLIC_KEY"];
+  if (db === undefined) throw new Error("The Worker is missing its D1 DB binding");
+  if (typeof token !== "string" || token === "") {
+    throw new Error("The Worker is missing DISCORD_APP_TOKEN");
+  }
+  if (typeof publicKey !== "string" || publicKey === "") {
+    throw new Error("The Worker is missing DISCORD_PUBLIC_KEY");
+  }
+  return {
+    DB: db as D1DatabaseLike,
+    ...(env["KV"] === undefined ? {} : { KV: env["KV"] as KVNamespaceLike }),
+    DISCORD_APP_TOKEN: token,
+    DISCORD_PUBLIC_KEY: publicKey,
+    ...(typeof env["BUILD_ID"] === "string" ? { BUILD_ID: env["BUILD_ID"] } : {}),
+  };
+};
+
+/**
+ * An Effectful Cloudflare Worker for a Discord HTTP endpoint.
+ *
+ * Bind D1/KV in the Alchemy config; the Discord client is constructed once at
+ * Worker start, using the bound D1 store. Commands are passed in the same
+ * config, so the caller never writes a raw Worker module.
+ *
+ * The Worker uses inline acknowledgements. For slow work, build a custom
+ * `client` and use a separate raw Worker with `defer`/`waitUntil`.
+ */
+export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
+  Cloudflare.Worker(
+    id,
+    {
+      main: options.main,
+      env: {
+        DB: options.database,
+        ...(options.cache === undefined ? {} : { KV: options.cache }),
+        ...options.env,
+      },
+      ...(options.compatibility === undefined
+        ? {}
+        : { compatibility: options.compatibility as never }),
+    },
+    Effect.gen(function* () {
+      const runtime = requireEnv(yield* Cloudflare.WorkerEnvironment);
+      const client =
+        options.client?.({ db: runtime.DB, kv: runtime.KV, env: runtime }) ??
+        new DiscordWorkerClient({
+          sessions: d1SessionStore(runtime.DB),
+          ...(runtime.BUILD_ID === undefined ? {} : { build: runtime.BUILD_ID }),
+        }).addCommands(options.commands ?? []);
+
+      const handler = createInteractionsHandler({
+        client,
+        publicKey: runtime.DISCORD_PUBLIC_KEY,
+        token: runtime.DISCORD_APP_TOKEN,
+      });
+
+      return {
+        fetch: Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const source = (request as { source?: Request }).source;
+          if (source === undefined) {
+            return HttpServerResponse.fromWeb(
+              new Response("The Worker request has no Web source", { status: 500 }),
+            );
+          }
+          const response = yield* Effect.promise(() => handler(source));
+          return HttpServerResponse.fromWeb(response);
+        }),
+      };
+    }),
+  );

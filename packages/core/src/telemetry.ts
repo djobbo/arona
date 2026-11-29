@@ -1,4 +1,15 @@
-import { Cause, Effect, Exit, Fiber, Layer, ManagedRuntime, Metric, Option, Tracer } from "effect";
+import {
+  Cause,
+  Config,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  ManagedRuntime,
+  Metric,
+  Option,
+  Tracer,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import {
   OtlpExporter,
@@ -264,6 +275,40 @@ const trimEndpoint = (value: string | undefined): string | undefined => {
   return trimmed.replace(/\/+$/, "");
 };
 
+const optionalEnv = (name: string) => Config.option(Config.String(name));
+
+const processEnvConfig = Config.all({
+  OTEL_EXPORTER_OTLP_ENDPOINT: optionalEnv("OTEL_EXPORTER_OTLP_ENDPOINT"),
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalEnv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"),
+  OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: optionalEnv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"),
+  OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: optionalEnv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"),
+  ARONA_TELEMETRY: optionalEnv("ARONA_TELEMETRY"),
+  OTEL_SDK_DISABLED: optionalEnv("OTEL_SDK_DISABLED"),
+  ARONA_TELEMETRY_CONSOLE: optionalEnv("ARONA_TELEMETRY_CONSOLE"),
+  OTEL_TRACES_EXPORTER: optionalEnv("OTEL_TRACES_EXPORTER"),
+  OTEL_SERVICE_NAME: optionalEnv("OTEL_SERVICE_NAME"),
+  ARONA_SERVICE_NAME: optionalEnv("ARONA_SERVICE_NAME"),
+  OTEL_SERVICE_VERSION: optionalEnv("OTEL_SERVICE_VERSION"),
+  OTEL_EXPORTER_OTLP_HEADERS: optionalEnv("OTEL_EXPORTER_OTLP_HEADERS"),
+  ARONA_TELEMETRY_TRACES: optionalEnv("ARONA_TELEMETRY_TRACES"),
+  OTEL_METRICS_EXPORTER: optionalEnv("OTEL_METRICS_EXPORTER"),
+  ARONA_TELEMETRY_METRICS: optionalEnv("ARONA_TELEMETRY_METRICS"),
+  OTEL_LOGS_EXPORTER: optionalEnv("OTEL_LOGS_EXPORTER"),
+  ARONA_TELEMETRY_LOGS: optionalEnv("ARONA_TELEMETRY_LOGS"),
+  OTEL_EXPORTER_OTLP_COMPRESSION: optionalEnv("OTEL_EXPORTER_OTLP_COMPRESSION"),
+  OTEL_BSP_SCHEDULE_DELAY: optionalEnv("OTEL_BSP_SCHEDULE_DELAY"),
+  OTEL_METRIC_EXPORT_INTERVAL: optionalEnv("OTEL_METRIC_EXPORT_INTERVAL"),
+});
+
+const processEnv = (): Readonly<Record<string, string | undefined>> => {
+  const values = Effect.runSync(processEnvConfig);
+  const out: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (Option.isSome(value)) out[key] = value.value;
+  }
+  return out;
+};
+
 /**
  * Reads OTLP configuration from environment variables.
  *
@@ -275,7 +320,7 @@ const trimEndpoint = (value: string | undefined): string | undefined => {
  * print finished spans to the console instead of exporting them over OTLP.
  */
 export const configFromEnv = (
-  env: Readonly<Record<string, string | undefined>> = process.env,
+  env: Readonly<Record<string, string | undefined>> = processEnv(),
 ): TelemetryConfig => {
   const endpoint = trimEndpoint(env.OTEL_EXPORTER_OTLP_ENDPOINT);
   const tracesEndpoint = trimEndpoint(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT);

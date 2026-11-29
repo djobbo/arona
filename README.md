@@ -63,10 +63,18 @@ export const Counter = Discord.component({
     }),
 });
 
+const config = Effect.runSync(
+  Config.all({
+    token: Config.Redacted("DISCORD_APP_TOKEN"),
+    clientId: Config.String("DISCORD_APP_ID"),
+    devGuildId: Config.option(Config.String("DISCORD_DEV_GUILD_ID")),
+  }),
+);
+
 const client = new AronaDiscordClient({
-  token: process.env.DISCORD_APP_TOKEN!,
-  clientId: process.env.DISCORD_APP_ID!,
-  devGuildId: process.env.DISCORD_DEV_GUILD_ID,
+  token: Redacted.value(config.token),
+  clientId: config.clientId,
+  devGuildId: Option.getOrUndefined(config.devGuildId),
   intents: [GatewayIntentBits.Guilds],
 });
 
@@ -98,9 +106,16 @@ import {
 } from "@arona/slack";
 import { App } from "./app";
 
+const config = Effect.runSync(
+  Config.all({
+    token: Config.Redacted("SLACK_BOT_TOKEN"),
+    appToken: Config.Redacted("SLACK_APP_TOKEN"),
+  }),
+);
+
 const client = new AronaSlackClient({
-  token: process.env.SLACK_BOT_TOKEN!,
-  appToken: process.env.SLACK_APP_TOKEN!,
+  token: Redacted.value(config.token),
+  appToken: Redacted.value(config.appToken),
   socketMode: true,
 });
 

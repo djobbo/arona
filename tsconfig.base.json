@@ -23,6 +23,7 @@
       "@arona/core/cli": ["./packages/core/src/cli/index.ts"],
       "@arona/core/node": ["./packages/core/src/session-node.ts"],
       "@arona/cloudflare": ["./packages/cloudflare/src/index.ts"],
+      "@arona/alchemy": ["./packages/alchemy/src/index.ts"],
       "@arona/discord": ["./packages/discord/src/index.ts"],
       "@arona/discord/testing": ["./packages/discord/src/testing.ts"],
       "@arona/discord/worker": ["./packages/discord/src/worker.ts"],

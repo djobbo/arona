@@ -254,6 +254,9 @@ importers:
       '@alchemy.run/cloudflare':
         specifier: 2.0.0-beta.87
         version: 2.0.0-beta.87(@effect/platform-node@4.1.6(effect@4.1.6)(redis@6.4.0))(@types/node@26.6.10)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.10)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1))(alchemy@2.0.0-beta.87(@effect/platform-node@4.1.6(effect@4.1.6)(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.10)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1))(effect@4.1.6)(ws@8.23.0))(effect@4.1.6)(typescript@5.9.3)
+      '@arona/alchemy':
+        specifier: workspace:*
+        version: link:../../packages/alchemy
       '@arona/cloudflare':
         specifier: workspace:*
         version: link:../../packages/cloudflare
@@ -419,6 +422,34 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.10
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.10)(@vitest/ui@5.1.1)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1)
+
+  packages/alchemy:
+    dependencies:
+      '@arona/cloudflare':
+        specifier: workspace:*
+        version: link:../cloudflare
+      '@arona/discord':
+        specifier: workspace:*
+        version: link:../discord
+    devDependencies:
+      '@alchemy.run/cloudflare':
+        specifier: 2.0.0-beta.87
+        version: 2.0.0-beta.87(@effect/platform-node@4.1.6(effect@4.1.6)(redis@6.4.0))(@types/node@26.6.10)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.10)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1))(alchemy@2.0.0-beta.87(@effect/platform-node@4.1.6(effect@4.1.6)(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.10)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1))(effect@4.1.6)(ws@8.23.0))(effect@4.1.6)(typescript@5.9.3)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.10
+      alchemy:
+        specifier: 2.0.0-beta.87
+        version: 2.0.0-beta.87(@effect/platform-node@4.1.6(effect@4.1.6)(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.10)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1))(effect@4.1.6)(ws@8.23.0)
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
@@ -973,9 +1004,6 @@ packages:
     engines: {node: '>=16'}
     cpu: [x64]
     os: [win32]
-
-  '@cloudflare/workers-types@5.20261125.1':
-    resolution: {integrity: sha512-FBFIY/srJZZtZjxyH56AerZ0ZDbhr6Ifa5O707q0f7YzHmzqd+2zD3vG6d8cAcSDL/heJvsP7eEAsYRLFd7jpw==}
 
   '@cloudflare/workers-types@5.20261127.1':
     resolution: {integrity: sha512-G0vZByiP+V6JvPdyf1d7kPYow3yOk4vZV0PRiFhBeRjVjCT1uVJurKTpJca2WVTnb2TsicHdpC3KeHhwSciIlg==}
@@ -5008,8 +5036,6 @@ snapshots:
   '@cloudflare/workerd-windows-64@1.20261026.1':
     optional: true
 
-  '@cloudflare/workers-types@5.20261125.1': {}
-
   '@cloudflare/workers-types@5.20261127.1': {}
 
   '@ctrl/tinycolor@4.3.2': {}
@@ -5126,7 +5152,7 @@ snapshots:
 
   '@effect/sql-d1@4.1.6(effect@4.1.6)':
     dependencies:
-      '@cloudflare/workers-types': 5.20261125.1
+      '@cloudflare/workers-types': 5.20261127.1
       effect: 4.1.6
 
   '@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746(patch_hash=7f1c55936a0640c06471eca8f4d3736dffd90773dd79172c992749d28a3effe5)(effect@4.1.6)':

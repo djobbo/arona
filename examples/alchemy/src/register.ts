@@ -1,21 +1,23 @@
 import { registerWorkerCommands } from "@arona/discord/worker";
+import { Config, Effect, Option, Redacted } from "effect";
 import { counter } from "./counter.ts";
 
-const token = process.env.DISCORD_APP_TOKEN;
-const applicationId = process.env.DISCORD_APP_ID;
-const guildId = process.env.DISCORD_DEV_GUILD_ID;
+const config = Effect.runSync(
+  Config.all({
+    token: Config.Redacted("DISCORD_APP_TOKEN"),
+    applicationId: Config.String("DISCORD_APP_ID"),
+    guildId: Config.option(Config.String("DISCORD_DEV_GUILD_ID")),
+  }),
+);
 
-if (token === undefined || applicationId === undefined) {
-  throw new Error("Set DISCORD_APP_TOKEN and DISCORD_APP_ID before registering commands.");
-}
 if (counter.json === undefined) {
   throw new Error("The counter command has no registration JSON");
 }
 
 await registerWorkerCommands({
-  applicationId,
-  token,
-  ...(guildId === undefined ? {} : { guildId }),
+  applicationId: config.applicationId,
+  token: Redacted.value(config.token),
+  ...(Option.isNone(config.guildId) ? {} : { guildId: config.guildId.value }),
   commands: [counter.json],
 });
 

@@ -1,16 +1,26 @@
 import { Telemetry } from "@arona/core";
+import { Config, Effect, Redacted } from "effect";
 import { AronaSlackClient, renderMessage } from "@arona/slack";
 import { App } from "./app";
 
-if (process.env.NODE_ENV !== "production") {
+const config = Effect.runSync(
+  Config.all({
+    token: Config.Redacted("SLACK_BOT_TOKEN"),
+    appToken: Config.Redacted("SLACK_APP_TOKEN"),
+    port: Config.Number("SLACK_PORT").pipe(Config.withDefault(3000)),
+    nodeEnv: Config.String("NODE_ENV").pipe(Config.withDefault("development")),
+  }),
+);
+
+if (config.nodeEnv !== "production") {
   Telemetry.install(Telemetry.create({ console: true }));
 }
 
 const client = new AronaSlackClient({
-  token: process.env.SLACK_BOT_TOKEN!,
-  appToken: process.env.SLACK_APP_TOKEN!,
+  token: Redacted.value(config.token),
+  appToken: Redacted.value(config.appToken),
   socketMode: true,
-  port: Number(process.env.SLACK_PORT) || 3000,
+  port: config.port,
 });
 
 client.message(/hi/i, async ({ message }) => {

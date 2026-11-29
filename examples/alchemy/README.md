@@ -25,9 +25,13 @@ pnpm --filter @arona-ex/alchemy deploy
 
 The stack creates:
 
-- a D1 database with the migrations from `packages/cloudflare/migrations`
-- a KV namespace for optional caching
-- a Worker using `@arona/discord/worker` and `@arona/cloudflare`
+- a D1 database (`src/resources.ts`) with the migrations from `packages/cloudflare/migrations`
+- a KV namespace (`src/resources.ts`) for optional caching
+- a Worker declared by `Discord.Cloudflare.Worker` in `src/api.ts`
+
+`Discord.Cloudflare.Worker` binds D1/KV, constructs a `DiscordWorkerClient`
+at Worker start, and exposes the HTTP interaction fetch handler. There is no
+hand-written Worker module to keep in sync.
 
 After deploy, set the printed Worker URL (the `/` route) as the Discord
 application's Interactions Endpoint URL. Gateway and HTTP interactions are
@@ -50,23 +54,13 @@ endpoint. Use `DISCORD_DEV_GUILD_ID` for guild-scoped registration.
 
 ## Slow work
 
-The handler defaults to inline mode, which supports modals but must finish
-within Discord's three-second deadline. For slower work use:
-
-```ts
-createInteractionsHandler({
-  client,
-  publicKey,
-  token,
-  defer: true,
-  background: (work) => ctx.waitUntil(work),
-});
-```
-
-Deferred mode cannot open a modal as the initial response.
+`Discord.Cloudflare.Worker` uses inline mode: it supports modals but must
+finish within Discord's three-second deadline. For deferred processing, build
+a raw Worker with `createInteractionsHandler({ defer: true, background:
+(work) => ctx.waitUntil(work) })` and the same D1/KV resources.
 
 ## Limitations
 
-- Canvas and uploaded-file components are not supported by the Worker profile.
-- KV is optional; D1 is the authoritative store.
+- Canvas and File need a pre-rendered `url`; uploaded buffers are not supported by the Worker profile.
+- KV is bound for custom clients; the default D1-backed client does not use it as a cache.
 - Alchemy v2 is beta; pin the versions in `package.json`.

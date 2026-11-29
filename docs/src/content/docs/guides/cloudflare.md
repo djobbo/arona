@@ -27,29 +27,55 @@ Prefer deploy-time migrations in production.
 
 ## Alchemy v2
 
-Alchemy v2 is Effect-based and currently in beta. Declare the database and
-namespace next to the Worker, bind them through `env`, and construct the
-store inside the handler:
+Alchemy v2 is Effect-based and currently in beta. `@arona/alchemy` exposes
+`Discord.Cloudflare.Worker`, which binds D1/KV from the stack config and
+constructs a `DiscordWorkerClient` at Worker start:
+
+```ts
+// src/resources.ts
+import * as Cloudflare from "@alchemy.run/cloudflare";
+
+export const Database = Cloudflare.D1.Database("Sessions", {
+  migrations: "../../packages/cloudflare/migrations",
+});
+export const Cache = Cloudflare.KV.Namespace("SessionCache");
+```
+
+```ts
+// src/api.ts
+import { Discord } from "@arona/alchemy";
+import { Config, Effect } from "effect";
+import { counter } from "./counter";
+import { Cache, Database } from "./resources";
+
+const config = Effect.runSync(
+  Config.all({
+    token: Config.Redacted("DISCORD_APP_TOKEN"),
+    publicKey: Config.NonEmptyString("DISCORD_PUBLIC_KEY"),
+    build: Config.String("BUILD_ID").pipe(Config.withDefault("dev")),
+  }),
+);
+
+export default Discord.Cloudflare.Worker("Api", {
+  main: import.meta.url,
+  database: Database,
+  cache: Cache,
+  commands: [counter],
+  env: {
+    DISCORD_APP_TOKEN: config.token,
+    DISCORD_PUBLIC_KEY: config.publicKey,
+    BUILD_ID: config.build,
+  },
+  compatibility: { flags: ["nodejs_compat"], date: "2026-08-31" },
+});
+```
 
 ```ts
 // alchemy.run.ts
 import * as Alchemy from "alchemy";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Effect from "effect/Effect";
-import Worker from "./src/worker.ts";
-
-export const Database = Cloudflare.D1.Database("Sessions", {
-  migrations: "./migrations",
-});
-export const Cache = Cloudflare.KV.Namespace("SessionCache");
-
-export const Api = Cloudflare.Worker("Api", {
-  main: "./src/worker.ts",
-  compatibility: { flags: ["nodejs_compat"], date: "2026-08-31" },
-  env: { DB: Database, KV: Cache },
-});
-
-export type ApiEnv = Cloudflare.InferEnv<typeof Api>;
+import Api from "./src/api.ts";
 
 export default Alchemy.Stack(
   "AronaDiscord",
@@ -61,22 +87,9 @@ export default Alchemy.Stack(
 );
 ```
 
-```ts
-// src/worker.ts
-import { d1SessionStore } from "@arona/cloudflare";
-import type { ApiEnv } from "../alchemy.run.ts";
-
-export default {
-  async fetch(request: Request, env: ApiEnv) {
-    const sessions = d1SessionStore(env.DB);
-    // Pass `sessions` to the Arona client and createInteractionsHandler.
-  },
-};
-```
-
-If you use Alchemy's Effect bindings instead of `env`, the native handle is
-`yield* (yield* Cloudflare.D1.QueryDatabase(Database)).raw`; the same applies
-to `Cloudflare.KV.ReadWriteNamespace(Cache)`.
+The helper reads `DB`, `KV`, and the Discord env at Worker start. If you need
+a custom store or a preconfigured client, pass `client: ({ db, kv, env }) => new
+DiscordWorkerClient(...)` instead of `commands`.
 
 ## Worker profile
 

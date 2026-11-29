@@ -10,9 +10,16 @@ host, target, and Block Kit vocabulary are platform-specific.
 import { AronaSlackClient, renderMessage } from "@arona/slack";
 import { App } from "./app";
 
+const config = Effect.runSync(
+  Config.all({
+    token: Config.Redacted("SLACK_BOT_TOKEN"),
+    appToken: Config.Redacted("SLACK_APP_TOKEN"),
+  }),
+);
+
 const client = new AronaSlackClient({
-  token: process.env.SLACK_BOT_TOKEN!,
-  appToken: process.env.SLACK_APP_TOKEN!,
+  token: Redacted.value(config.token),
+  appToken: Redacted.value(config.appToken),
   socketMode: true,
 });
 

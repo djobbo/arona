@@ -99,12 +99,20 @@ instances whose state ships.
 ## Client setup
 
 ```ts
+const config = Effect.runSync(
+  Config.all({
+    token: Config.Redacted("DISCORD_APP_TOKEN"),
+    clientId: Config.String("DISCORD_APP_ID"),
+    build: Config.option(Config.String("BUILD_ID")),
+  }),
+);
+
 const client = new AronaDiscordClient({
-  token: process.env.DISCORD_APP_TOKEN!,
-  clientId: process.env.DISCORD_APP_ID!,
+  token: Redacted.value(config.token),
+  clientId: config.clientId,
   intents: [],
   sessions,
-  build: process.env.BUILD_ID,
+  build: Option.getOrUndefined(config.build),
 }).registerComponent("counter", Counter);
 ```
 
@@ -162,10 +170,17 @@ same `AronaDiscordClient` and session store:
 ```ts
 import { createInteractionsHandler } from "@arona/discord";
 
+const interactionConfig = Effect.runSync(
+  Config.all({
+    publicKey: Config.NonEmptyString("DISCORD_PUBLIC_KEY"),
+    token: Config.Redacted("DISCORD_APP_TOKEN"),
+  }),
+);
+
 const handler = createInteractionsHandler({
   client,
-  publicKey: process.env.DISCORD_PUBLIC_KEY!,
-  token: process.env.DISCORD_APP_TOKEN!,
+  publicKey: interactionConfig.publicKey,
+  token: Redacted.value(interactionConfig.token),
   // Inline: process before responding, so a modal can be the answer.
   // Finish within Discord's three-second deadline.
   defer: false,
