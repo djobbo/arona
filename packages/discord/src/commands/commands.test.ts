@@ -1,10 +1,17 @@
-import { layerMemory, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
+import { layerMemory, MessageSessionStore } from "@arona/core";
 import { UiSchema } from "@effect/ui";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { ActionRow, Button, Container, Text } from "../components";
 import { AronaDiscordClient } from "../client";
-import { FakeChannel, findButtonCustomId, findComponent } from "../testing";
+import {
+  asChatInputCommandInteraction,
+  asDiscordInteraction,
+  asSlashCommandInteraction,
+  FakeChannel,
+  findButtonCustomId,
+  findComponent,
+} from "../testing";
 import * as Discord from "../vocabulary";
 import { SlashCommandBuilder, getTypedInteraction } from "./command-builder";
 import { createSlashCommand } from "./create-slash-command";
@@ -28,10 +35,7 @@ describe("getTypedInteraction", () => {
       },
     };
 
-    const typed = getTypedInteraction(
-      command as SlashCommandBuilder<{ name: string; count?: number }>,
-      interaction as never,
-    );
+    const typed = getTypedInteraction(command, asChatInputCommandInteraction(interaction));
     expect(typed.params).toEqual({ name: "Ada", count: 2 });
   });
 });
@@ -99,7 +103,7 @@ describe("createSlashCommand", () => {
       send: (payload: unknown) => channel.send(payload),
     };
 
-    await command.handler(interaction as never);
+    await command.handler(asSlashCommandInteraction(interaction));
 
     expect(command.name).toBe("hello");
     expect((command.command as { name?: string }).name).toBe("hello");
@@ -111,7 +115,9 @@ describe("createSlashCommand", () => {
     const command = createSlashCommand("hello", {
       command: (builder) => builder.setDescription("Say hello"),
     });
-    await expect(command.handler({ commandName: "other" } as never)).resolves.toBeUndefined();
+    await expect(
+      command.handler(asSlashCommandInteraction({ commandName: "other", params: {} })),
+    ).resolves.toBeUndefined();
   });
 
   it("creates a resumable session when the client has a store", async () => {
@@ -149,14 +155,16 @@ describe("createSlashCommand", () => {
     };
 
     const channel = new FakeChannel();
-    await command.handler({
-      commandName: "hello",
-      params: { name: "world" },
-      client,
-      send: (payload: unknown) => channel.send(payload),
-    } as never);
+    await command.handler(
+      asSlashCommandInteraction({
+        commandName: "hello",
+        params: { name: "world" },
+        client,
+        send: (payload: unknown) => channel.send(payload),
+      }),
+    );
 
-    const active = await Effect.runPromise((store as MessageSessionStoreShape).listActive);
+    const active = await Effect.runPromise(store.listActive);
     expect(active).toHaveLength(1);
     expect(active[0]?.component).toBe("hello");
     expect(active[0]?.props).toEqual({ params: { name: "world" } });
@@ -206,12 +214,14 @@ describe("createSlashCommand", () => {
 
     const first = makeClient();
     const channel = new FakeChannel();
-    await command.handler({
-      commandName: "counter",
-      params: {},
-      client: first,
-      send: (payload: unknown) => channel.send(payload),
-    } as never);
+    await command.handler(
+      asSlashCommandInteraction({
+        commandName: "counter",
+        params: {},
+        client: first,
+        send: (payload: unknown) => channel.send(payload),
+      }),
+    );
     const customId = findButtonCustomId(channel.sent[0]);
     await first.destroy();
 
@@ -237,12 +247,13 @@ describe("createSlashCommand", () => {
       isModalSubmit: () => false,
       isAutocomplete: () => false,
       isRepliable: () => true,
+      reply: async () => undefined,
       deferUpdate: async () => {
         interaction.deferred = true;
       },
     };
 
-    await second.handleInteraction(interaction as never);
+    await second.handleInteraction(asDiscordInteraction(interaction));
 
     const text = findComponent(edits[0], (component) => component.type === 10);
     expect(text?.content).toBe("# Count: 1");

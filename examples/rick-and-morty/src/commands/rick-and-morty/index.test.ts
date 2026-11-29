@@ -1,8 +1,8 @@
 import { mountMessage } from "@arona/discord";
-import { FakeChannel, findComponent } from "@arona/discord/testing";
+import { FakeChannel, asDiscordInteraction, findComponent } from "@arona/discord/testing";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { App, SearchCharacters } from ".";
+import { App, SearchCharacters, type SearchResultValue } from ".";
 
 const character = {
   id: 1,
@@ -42,6 +42,9 @@ const loaded = (characters = [character, morty], page = 1, pages = 2) => ({
 
 const empty = { characters: [], pageMetadata: null };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
 const payload = (channel: FakeChannel) => channel.edits.at(-1) ?? channel.sent[0];
@@ -49,8 +52,8 @@ const payload = (channel: FakeChannel) => channel.edits.at(-1) ?? channel.sent[0
 const textContents = (value: unknown): string[] => {
   const out: string[] = [];
   const visit = (node: unknown) => {
-    if (!node || typeof node !== "object") return;
-    const record = node as Record<string, unknown>;
+    if (!isRecord(node)) return;
+    const record = node;
     if (record.type === 10 && typeof record.content === "string") out.push(record.content);
     for (const key of ["components", "items"]) {
       const children = record[key];
@@ -65,8 +68,8 @@ const textContents = (value: unknown): string[] => {
 const buttons = (value: unknown) => {
   const out: Array<Record<string, unknown>> = [];
   const visit = (node: unknown) => {
-    if (!node || typeof node !== "object") return;
-    const record = node as Record<string, unknown>;
+    if (!isRecord(node)) return;
+    const record = node;
     if (record.type === 2) out.push(record);
     for (const key of ["components", "items"]) {
       const children = record[key];
@@ -84,15 +87,17 @@ const fakeButton = (customId: string, showModal?: (builder: unknown) => Promise<
     replied: false,
     deferred: false,
     isButton: () => true,
+    isChatInputCommand: () => false,
     isAnySelectMenu: () => false,
     isModalSubmit: () => false,
     isRepliable: () => true,
+    reply: async () => undefined,
     ...(showModal === undefined ? {} : { showModal }),
     deferUpdate: async () => {
       interaction.deferred = true;
     },
   };
-  return interaction;
+  return asDiscordInteraction(interaction);
 };
 
 const fakeSelect = (customId: string, values: string[]) => {
@@ -103,14 +108,16 @@ const fakeSelect = (customId: string, values: string[]) => {
     deferred: false,
     isButton: () => false,
     isStringSelectMenu: () => true,
+    isChatInputCommand: () => false,
     isAnySelectMenu: () => true,
     isModalSubmit: () => false,
     isRepliable: () => true,
+    reply: async () => undefined,
     deferUpdate: async () => {
       interaction.deferred = true;
     },
   };
-  return interaction;
+  return asDiscordInteraction(interaction);
 };
 
 const fakeModal = (customId: string, values: Record<string, string>) => {
@@ -122,18 +129,20 @@ const fakeModal = (customId: string, values: Record<string, string>) => {
     replied: false,
     deferred: false,
     isButton: () => false,
+    isChatInputCommand: () => false,
     isAnySelectMenu: () => false,
     isModalSubmit: () => true,
     isRepliable: () => true,
+    reply: async () => undefined,
     deferUpdate: async () => {
       interaction.deferred = true;
     },
   };
-  return interaction;
+  return asDiscordInteraction(interaction);
 };
 
-const layerFor = (result: (args: { query: string; page: number }) => unknown) =>
-  SearchCharacters.toLayer((args) => Effect.succeed(result(args) as never));
+const layerFor = (result: (args: { query: string; page: number }) => SearchResultValue) =>
+  SearchCharacters.toLayer((args) => Effect.succeed(result(args)));
 
 describe("rick-and-morty example", () => {
   it("renders the search, character display, select, and navigation", async () => {
@@ -235,7 +244,7 @@ describe("rick-and-morty example", () => {
     await settle();
 
     const select = findComponent(payload(channel), (component) => component.type === 3);
-    await root.interactionListener(fakeSelect(String(select?.custom_id), ["2"]) as never);
+    await root.interactionListener(fakeSelect(String(select?.custom_id), ["2"]));
     await settle();
 
     const view = payload(channel);
@@ -263,7 +272,7 @@ describe("rick-and-morty example", () => {
     await settle();
 
     const next = buttons(payload(channel)).find((button) => button.label === ">");
-    await root.interactionListener(fakeButton(String(next?.custom_id)) as never);
+    await root.interactionListener(fakeButton(String(next?.custom_id)));
     await settle();
 
     const view = payload(channel);
@@ -296,7 +305,7 @@ describe("rick-and-morty example", () => {
 
     const search = buttons(payload(channel)).find((button) => button.label === "Search");
     const showModal = vi.fn(async (_builder: unknown) => undefined);
-    await root.interactionListener(fakeButton(String(search?.custom_id), showModal) as never);
+    await root.interactionListener(fakeButton(String(search?.custom_id), showModal));
 
     expect(showModal).toHaveBeenCalledOnce();
     const builder = showModal.mock.calls[0]?.[0] as {
@@ -306,7 +315,7 @@ describe("rick-and-morty example", () => {
     expect(modal.title).toBe("Search Character");
     expect(JSON.stringify(modal.components)).toContain("Search for a character by name");
 
-    await root.interactionListener(fakeModal(modal.custom_id, { search: "morty" }) as never);
+    await root.interactionListener(fakeModal(modal.custom_id, { search: "morty" }));
     await settle();
 
     const view = payload(channel);

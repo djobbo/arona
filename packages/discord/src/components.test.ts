@@ -30,8 +30,11 @@ import {
 } from "./components";
 import { buildModal } from "./serialize";
 import { mountMessage } from "./render";
-import { FakeChannel, findComponent } from "./testing";
+import { FakeChannel, asDiscordInteraction, findComponent } from "./testing";
 import * as Discord from "./vocabulary";
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
 describe("Discord components", () => {
   it("renders select menus with options and dispatches changes", async () => {
@@ -86,13 +89,15 @@ describe("Discord components", () => {
       replied: false,
       deferred: false,
       isButton: () => false,
+      isChatInputCommand: () => false,
       isStringSelectMenu: () => true,
+      reply: async () => undefined,
       isAnySelectMenu: () => true,
       isModalSubmit: () => false,
       isRepliable: () => true,
       deferUpdate: async () => {},
     };
-    await root.interactionListener(interaction as never);
+    await root.interactionListener(asDiscordInteraction(interaction));
     const text = findComponent(channel.edits[0], (component) => component.type === 10);
     expect(text?.content).toBe("Picked b");
     await root.unmount();
@@ -289,21 +294,25 @@ describe("new component helpers", () => {
     const select = findComponent(channel.sent[0], (component) => component.type === 5);
     expect(select).toBeDefined();
 
-    await root.interactionListener({
-      customId: select?.custom_id,
-      replied: false,
-      deferred: false,
-      isButton: () => false,
-      isStringSelectMenu: () => false,
-      isAnySelectMenu: () => true,
-      isUserSelectMenu: () => true,
-      isModalSubmit: () => false,
-      isRepliable: () => true,
-      deferUpdate: async () => {},
-      users: Object.assign(new Map([["user-1", {}]]), {
-        firstKey: () => "user-1",
+    await root.interactionListener(
+      asDiscordInteraction({
+        customId: select?.custom_id,
+        replied: false,
+        deferred: false,
+        isButton: () => false,
+        isChatInputCommand: () => false,
+        isStringSelectMenu: () => false,
+        reply: async () => undefined,
+        isAnySelectMenu: () => true,
+        isUserSelectMenu: () => true,
+        isModalSubmit: () => false,
+        isRepliable: () => true,
+        deferUpdate: async () => {},
+        users: Object.assign(new Map([["user-1", {}]]), {
+          firstKey: () => "user-1",
+        }),
       }),
-    } as never);
+    );
 
     const text = findComponent(channel.edits[0], (component) => component.type === 10);
     expect(text?.content).toBe("Picked user-1");
@@ -384,9 +393,11 @@ describe("new component helpers", () => {
 
     const modal = buildModal(modalNode).toJSON();
     expect(modal.components?.map((component) => component.type)).toEqual([10, 18, 18, 18, 18, 18]);
-    const labels = modal.components?.slice(1) as Array<{
-      component: { type: number };
-    }>;
+    const labels = (modal.components ?? []).slice(1).flatMap((component) => {
+      if (!isRecord(component) || !isRecord(component["component"])) return [];
+      const type = component["component"]["type"];
+      return typeof type === "number" ? [{ component: { type } }] : [];
+    });
     expect(labels.map((label) => label.component.type)).toEqual([4, 23, 22, 21, 19]);
     await root.unmount();
   });

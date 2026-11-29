@@ -1,12 +1,28 @@
 import { EMPTY_STRING } from "./constants";
 import { collectModals, inputCustomId, isModalField, modalValues } from "./modal";
 import type { DiscordNode } from "./node";
+import type { APIMessageTopLevelComponent } from "discord.js";
 import type { MessageSnapshot } from "./types";
 import type { DiscordWire } from "./wire";
 
 type Json = Record<string, unknown>;
 
 const value = (node: DiscordNode, name: string): unknown => node.props[name] ?? node.attrs[name];
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const isMessageComponent = (value: unknown): value is APIMessageTopLevelComponent =>
+  isRecord(value) && typeof value["type"] === "number";
+
+const messageComponents = (values: Json[]): ReadonlyArray<APIMessageTopLevelComponent> => {
+  const out: APIMessageTopLevelComponent[] = [];
+  for (const value of values) {
+    if (!isMessageComponent(value)) throw new Error("Invalid Discord message component");
+    out.push(value);
+  }
+  return out;
+};
 
 const stringValue = (node: DiscordNode, name: string): string | undefined => {
   const found = value(node, name);
@@ -441,7 +457,7 @@ const serializeTopLevelChildren = (nodes: ReadonlyArray<DiscordNode>): Json[] =>
 };
 
 export const serializeJsonMessage = (root: DiscordNode): MessageSnapshot => ({
-  components: serializeTopLevelChildren(root.children),
+  components: messageComponents(serializeTopLevelChildren(root.children)),
   files: [],
 });
 

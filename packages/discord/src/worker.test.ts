@@ -14,8 +14,16 @@ import {
   Text,
   TextInput,
 } from "./components";
+import type { AnyComponent } from "./interactions";
 import { mountJsonMessage, mountJsonSessionMessage } from "./render-worker";
-import { fakeButtonInteraction, FakeChannel, findButtonCustomId, findComponent } from "./testing";
+import {
+  asDiscordInteraction,
+  fakeButtonInteraction,
+  FakeChannel,
+  findButtonCustomId,
+  findComponent,
+} from "./testing";
+import type { WorkerInteractionRef } from "./types";
 import * as Discord from "./vocabulary";
 import { createWorkerCommand, DiscordWorkerClient } from "./worker";
 
@@ -73,11 +81,13 @@ const fakeInteraction = (client: DiscordWorkerClient, customId: string, message?
     isModalSubmit: () => false,
     isAutocomplete: () => false,
     isRepliable: () => true,
+    reply: async () => undefined,
+    showModal: async () => undefined,
     deferUpdate: async () => {
       interaction.deferred = true;
     },
   };
-  return interaction;
+  return asDiscordInteraction(interaction);
 };
 
 describe("Worker profile", () => {
@@ -92,7 +102,7 @@ describe("Worker profile", () => {
     );
 
     const customId = findButtonCustomId(payload);
-    await root.interactionListener(fakeButtonInteraction(customId) as never);
+    await root.interactionListener(fakeButtonInteraction(customId));
     expect(textOf(channel.edits[0])).toBe("# Count: 1");
     await root.unmount();
   });
@@ -144,16 +154,18 @@ describe("Worker profile", () => {
       replied: false,
       deferred: false,
       isButton: () => true,
+      isChatInputCommand: () => false,
       isAnySelectMenu: () => false,
       isModalSubmit: () => false,
       isRepliable: () => true,
+      reply: async () => undefined,
       deferUpdate: async () => undefined,
       showModal: async (modal: unknown) => {
         shown = modal;
       },
     };
 
-    await root.interactionListener(interaction as never);
+    await root.interactionListener(asDiscordInteraction(interaction));
     expect(shown).toBeDefined();
     expect(shown).toMatchObject({ title: "Edit" });
     await root.unmount();
@@ -196,12 +208,16 @@ describe("Worker profile", () => {
     const store = await memoryStore();
     const client = new DiscordWorkerClient({ sessions: store, build: "test" }).registerComponent(
       "WorkerCounter",
-      Counter as never,
+      Counter as AnyComponent,
     );
 
     const channel = new FakeChannel();
     const first = await mountJsonSessionMessage(
-      { send: (payload: unknown) => channel.send(payload), client } as never,
+      {
+        send: (payload: unknown) => channel.send(payload),
+        reply: (payload: unknown) => channel.send(payload),
+        client,
+      } satisfies WorkerInteractionRef,
       Counter,
       {},
       { store, componentKey: "WorkerCounter", sessionProps: {} },
@@ -212,12 +228,10 @@ describe("Worker profile", () => {
 
     const restarted = new DiscordWorkerClient({ sessions: store, build: "test" }).registerComponent(
       "WorkerCounter",
-      Counter as never,
+      Counter as AnyComponent,
     );
     const edits: unknown[] = [];
-    await restarted.handleInteraction(
-      fakeInteraction(restarted, customId, fakeMessage(edits)) as never,
-    );
+    await restarted.handleInteraction(fakeInteraction(restarted, customId, fakeMessage(edits)));
     expect(textOf(edits[0])).toBe("# Count: 1");
   });
 
@@ -244,12 +258,13 @@ describe("Worker profile", () => {
       isAutocomplete: () => false,
       isRepliable: () => true,
       send: (payload: unknown) => channel.send(payload),
+      reply: (payload: unknown) => channel.send(payload),
       replied: false,
       deferred: false,
       deferUpdate: async () => undefined,
     };
 
-    await client.handleInteraction(interaction as never);
+    await client.handleInteraction(asDiscordInteraction(interaction));
     expect(findComponent(channel.sent[0], (component) => component.type === 10)?.content).toBe(
       "# Count: 0",
     );

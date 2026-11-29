@@ -40,7 +40,7 @@ describe("SlackHost", () => {
     host.insertBefore(button, text, undefined);
     const message = InteractionMessage.Clicked();
     const dispatch = vi.fn(() => true);
-    host.setEvents(button, { click: message as never }, dispatch as never, {});
+    host.setEvents(button, { click: message }, dispatch, {});
     host.insertBefore(host.container, button, undefined);
     host.commit();
 

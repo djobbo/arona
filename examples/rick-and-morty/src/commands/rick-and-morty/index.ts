@@ -44,6 +44,8 @@ const SearchResult = Schema.Struct({
   pageMetadata: Schema.NullOr(PageMetadata),
 });
 
+export type SearchResultValue = typeof SearchResult.Type;
+
 const SearchResponse = Schema.Struct({
   info: Schema.optional(PageMetadata),
   results: Schema.optional(Schema.Array(Character)),

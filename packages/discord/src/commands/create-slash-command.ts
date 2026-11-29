@@ -35,16 +35,16 @@ const createCommandHost = (component: Component.Any) =>
       params: Schema.Unknown,
     }),
     model: Schema.Struct({}),
-    message: Schema.Never,
+    message: Schema.Unknown,
   }).make({
     init: () => ({}),
     update: ($) => $.model,
     view: (h) =>
       CommandProvider(h, {
         props: {
-          interaction: h.props.interaction as never,
+          interaction: h.props.interaction,
         },
-        view: () => component(h as never, { props: h.props.params } as never),
+        view: () => component(h, { props: h.props.params }),
       }),
   });
 
@@ -66,7 +66,7 @@ export const createSlashCommand = <Params = object>(
     ).setName(name),
     ...(Host === null || component === undefined
       ? {}
-      : { session: { key: name, component: Host as never, decodeProps } }),
+      : { session: { key: name, component: Host, decodeProps } }),
     handler: async (interaction: SlashCommandInteraction<Params>) => {
       if (interaction.commandName !== name) return;
 

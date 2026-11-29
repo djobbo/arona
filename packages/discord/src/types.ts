@@ -1,4 +1,5 @@
 import type {
+  APIMessageTopLevelComponent,
   Attachment as DiscordAttachment,
   AttachmentBuilder,
   ButtonInteraction,
@@ -17,6 +18,17 @@ import type {
 import type { TelemetryHandle } from "@arona/core";
 import type { DiscordNode } from "./node";
 
+/** The structural subset a Worker interaction exposes. */
+export interface WorkerInteractionRef {
+  readonly message?: Message | undefined;
+  readonly client?: unknown;
+  readonly isRepliable?: (() => boolean) | undefined;
+  reply(payload: unknown): Promise<unknown>;
+  editReply?(payload: unknown): Promise<unknown>;
+  send?(payload: unknown): Promise<unknown>;
+  edit?(payload: unknown): Promise<unknown>;
+}
+
 /** Anything Arona can render a message into. */
 export type InteractionRef =
   | SendableChannels
@@ -24,7 +36,8 @@ export type InteractionRef =
   | ChatInputCommandInteraction
   | ContextMenuCommandInteraction
   | ModalSubmitInteraction
-  | MessageComponentInteraction;
+  | MessageComponentInteraction
+  | WorkerInteractionRef;
 
 export interface MessageRenderOptions {
   /** Reply ephemerally. Only applies to interactions. */
@@ -44,7 +57,7 @@ export interface MessageRenderOptions {
 
 /** What the host hands the message target after each commit. */
 export interface MessageSnapshot {
-  readonly components: ReadonlyArray<unknown>;
+  readonly components: ReadonlyArray<APIMessageTopLevelComponent>;
   readonly files: ReadonlyArray<AttachmentBuilder>;
 }
 

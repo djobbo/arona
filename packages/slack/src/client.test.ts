@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { AronaSlackClient } from "./client";
-import type { SlackMessageRoot } from "./root";
+import { AronaSlackClient, type SlackMessageRootLike } from "./client";
 import { fakeAction } from "./testing";
 
 const fakeRoot = (actionId: string) => {
@@ -10,7 +9,7 @@ const fakeRoot = (actionId: string) => {
     host: { handles: (id: string) => id === actionId },
     interactionListener: listener,
     unmount: vi.fn(async () => undefined),
-  } as unknown as SlackMessageRoot;
+  } satisfies SlackMessageRootLike;
   return { root, listener };
 };
 

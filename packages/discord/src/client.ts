@@ -24,7 +24,13 @@ import {
 } from "./commands/helpers/reload-commands";
 import { mountSessionMessage } from "./render";
 import type { DiscordMessageRoot } from "./root";
-import type { InteractionRef } from "./types";
+import type { WorkerInteractionRef } from "./types";
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const isWorkerInteractionRef = (value: unknown): value is WorkerInteractionRef =>
+  isRecord(value) && typeof value["reply"] === "function";
 
 type AnyComponent = Component.Members<string, any, any, any, any, any, any, any>;
 
@@ -32,6 +38,16 @@ type AnyComponent = Component.Members<string, any, any, any, any, any, any, any>
 export interface ResumableComponentOptions {
   /** Rebuilds live props from the stored props and the current interaction. */
   readonly decodeProps?: (props: unknown, interaction: Interaction) => unknown;
+}
+
+/** The root capabilities the client stores and resumes. */
+export interface DiscordMessageRootLike {
+  readonly uuid: string;
+  readonly sessionId?: string | undefined;
+  readonly closed?: boolean | undefined;
+  readonly sessionVersion?: number | undefined;
+  interactionListener(interaction: Interaction): Promise<void>;
+  unmount(): Promise<void>;
 }
 
 export interface AronaDiscordClientOptions extends ClientOptions {
@@ -82,8 +98,8 @@ export class AronaDiscordClient extends Client {
   readonly #devGuildId: string | undefined;
   readonly #clientId: string;
   readonly #commands = new CommandRegistry<RegisteredCommand>();
-  readonly #interactionRoots = new Map<string, DiscordMessageRoot>();
-  readonly #sessionRoots = new Map<string, DiscordMessageRoot>();
+  readonly #interactionRoots = new Map<string, DiscordMessageRootLike>();
+  readonly #sessionRoots = new Map<string, DiscordMessageRootLike>();
   readonly #components = new Map<
     string,
     { readonly component: AnyComponent; readonly options: ResumableComponentOptions }
@@ -341,21 +357,17 @@ export class AronaDiscordClient extends Client {
     if (message === undefined) return undefined;
 
     const props = registered.options.decodeProps?.(session.props, interaction) ?? session.props;
+    if (!isWorkerInteractionRef(interaction)) return undefined;
 
-    const { root } = await mountSessionMessage(
-      interaction as unknown as InteractionRef,
-      registered.component,
-      props as never,
-      {
-        store,
-        session,
-        componentKey: session.component,
-        resume: message,
-        skipInitial: !heal,
-        ...(session.ephemeral ? { ephemeral: true } : {}),
-        telemetry: this.#telemetry,
-      },
-    );
+    const { root } = await mountSessionMessage(interaction, registered.component, props, {
+      store,
+      session,
+      componentKey: session.component,
+      resume: message,
+      skipInitial: !heal,
+      ...(session.ephemeral ? { ephemeral: true } : {}),
+      telemetry: this.#telemetry,
+    });
     return root;
   }
 
@@ -366,7 +378,7 @@ export class AronaDiscordClient extends Client {
     this.#sessionRoots.clear();
   }
 
-  addRoot(root: DiscordMessageRoot): this {
+  addRoot(root: DiscordMessageRootLike): this {
     this.#interactionRoots.set(root.uuid, root);
     if (root.sessionId !== undefined) this.#sessionRoots.set(root.sessionId, root);
     return this;

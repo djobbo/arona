@@ -14,6 +14,35 @@ const { DatabaseSync } = require("node:sqlite") as {
   DatabaseSync: new (path: string) => SqliteDatabase;
 };
 
+type SqlInputValue = null | number | bigint | string | Uint8Array;
+
+const toSqlInputValue = (value: unknown): SqlInputValue => {
+  if (
+    value === null ||
+    typeof value === "number" ||
+    typeof value === "bigint" ||
+    typeof value === "string" ||
+    value instanceof Uint8Array
+  ) {
+    return value;
+  }
+  if (typeof value === "boolean") return value ? 1 : 0;
+  throw new TypeError(`Unsupported SQLite value: ${typeof value}`);
+};
+
+const sqlValues = (values: ReadonlyArray<unknown>): ReadonlyArray<SqlInputValue> =>
+  values.map(toSqlInputValue);
+
+const asRow = <T>(value: unknown): T => {
+  if (value === undefined) throw new TypeError("Expected a SQLite row");
+  return value as T;
+};
+
+const asRows = <T>(value: ReadonlyArray<unknown>): T[] => {
+  if (!Array.isArray(value)) throw new TypeError("Expected SQLite rows");
+  return value as T[];
+};
+
 class SqliteStatement implements D1StatementLike {
   readonly #db: SqliteDatabase;
   readonly #sql: string;
@@ -30,16 +59,18 @@ class SqliteStatement implements D1StatementLike {
   }
 
   async first<T = unknown>(): Promise<T | null> {
-    return (this.#db.prepare(this.#sql).get(...(this.#values as never[])) as T) ?? null;
+    const row = this.#db.prepare(this.#sql).get(...sqlValues(this.#values));
+    return row === undefined ? null : asRow<T>(row);
   }
 
   async run() {
-    const result = this.#db.prepare(this.#sql).run(...(this.#values as never[]));
+    const result = this.#db.prepare(this.#sql).run(...sqlValues(this.#values));
     return { success: true, meta: { changes: Number(result.changes) } };
   }
 
   async all<T = unknown>() {
-    return { results: this.#db.prepare(this.#sql).all(...(this.#values as never[])) as T[] };
+    const rows = this.#db.prepare(this.#sql).all(...sqlValues(this.#values));
+    return { results: asRows<T>(rows) };
   }
 }
 

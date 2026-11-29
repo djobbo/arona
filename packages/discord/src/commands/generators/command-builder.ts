@@ -59,7 +59,6 @@ for (const { optionClass, djsOptionClass } of optionTypes) {
     methods: [
       {
         name: "setName",
-        leadingTrivia: "// @ts-expect-error - Type inference issues with discord.js",
         typeParameters: [
           {
             name: "N",
@@ -72,11 +71,10 @@ for (const { optionClass, djsOptionClass } of optionTypes) {
             type: "N",
           },
         ],
-        statements: `return super.setName(name) as ${optionClass}<N, Required>`,
+        statements: `return asObject<this & ${optionClass}<N, Required>>(super.setName(name))`,
       },
       {
         name: "setRequired",
-        leadingTrivia: "// @ts-expect-error - Type inference issues with discord.js",
         typeParameters: [
           {
             name: "Req",
@@ -89,7 +87,7 @@ for (const { optionClass, djsOptionClass } of optionTypes) {
             type: "Req",
           },
         ],
-        statements: `return super.setRequired(required) as ${optionClass}<Name, Req>`,
+        statements: `return asObject<this & ${optionClass}<Name, Req>>(super.setRequired(required))`,
       },
     ],
   });
@@ -226,11 +224,12 @@ file.addFunction({
         acc[name] = value
         return acc
       },
-      {} as Record<string, unknown>,
+      asObject<Record<string, unknown>>({}),
     )
   
-    ;(interaction as SlashCommandInteraction<Params>).params = params as Params
-    return interaction as SlashCommandInteraction<Params>
+    const typed = asObject<SlashCommandInteraction<Params>>(interaction)
+    typed.params = asObject<Params>(params)
+    return typed
   `,
 });
 

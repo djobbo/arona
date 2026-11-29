@@ -13,7 +13,7 @@ it("renders and updates the Alchemy counter", async () => {
   const { root } = await mountJsonMessage(channel.asRef(), Counter, {});
 
   const customId = findButtonCustomId(channel.sent[0]);
-  await root.interactionListener(fakeButtonInteraction(customId) as never);
+  await root.interactionListener(fakeButtonInteraction(customId));
 
   const text = findComponent(channel.edits[0], (component) => component.type === 10);
   expect(text?.content).toBe("# Count: 1");

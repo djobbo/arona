@@ -27,6 +27,51 @@ export const assertJsonPayload = (payload: DiscordPayload): void => {
   }
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const toUpdateMessageRequest = (value: unknown): Services.discord.UpdateMessageRequest =>
+  value as Services.discord.UpdateMessageRequest;
+
+const asUpdateMessageRequest = (value: unknown): Services.discord.UpdateMessageRequest => {
+  if (!isRecord(value)) throw new Error("Invalid Discord message update request");
+  return toUpdateMessageRequest(value);
+};
+
+const toUpdateOriginalWebhookMessageRequest = (
+  value: unknown,
+): Services.discord.UpdateOriginalWebhookMessageRequest =>
+  value as Services.discord.UpdateOriginalWebhookMessageRequest;
+
+const asUpdateOriginalWebhookMessageRequest = (
+  value: unknown,
+): Services.discord.UpdateOriginalWebhookMessageRequest => {
+  if (!isRecord(value)) throw new Error("Invalid Discord webhook update request");
+  return toUpdateOriginalWebhookMessageRequest(value);
+};
+
+const toExecuteWebhookRequestBody = (value: unknown): Services.discord.ExecuteWebhookRequestBody =>
+  value as Services.discord.ExecuteWebhookRequestBody;
+
+const asExecuteWebhookRequestBody = (
+  value: unknown,
+): Services.discord.ExecuteWebhookRequestBody => {
+  if (!isRecord(value)) throw new Error("Invalid Discord webhook body");
+  return toExecuteWebhookRequestBody(value);
+};
+
+const toCreateInteractionResponseRequestBody = (
+  value: unknown,
+): Services.discord.CreateInteractionResponseRequestBody =>
+  value as Services.discord.CreateInteractionResponseRequestBody;
+
+const asCreateInteractionResponseRequestBody = (
+  value: unknown,
+): Services.discord.CreateInteractionResponseRequestBody => {
+  if (!isRecord(value)) throw new Error("Invalid Discord interaction response body");
+  return toCreateInteractionResponseRequestBody(value);
+};
+
 const bodyOf = (payload: DiscordPayload): DiscordPayload => {
   assertJsonPayload(payload);
   const { files: _files, ...rest } = payload;
@@ -53,12 +98,12 @@ export class DiscordRest {
         ...(options.apiBase === undefined ? {} : { apiBaseUrl: options.apiBase }),
       }),
     );
-    this.#runtime = ManagedRuntime.make(layer) as never;
+    this.#runtime = ManagedRuntime.make(layer);
   }
 
   async #request<A, E, R>(effect: Effect.Effect<A, E, R>): Promise<A> {
     if (this.#closed) throw new Error("DiscordRest is closed");
-    return this.#runtime.runPromise(effect as never) as Promise<A>;
+    return this.#runtime.runPromise(effect);
   }
 
   editChannelMessage(
@@ -67,11 +112,13 @@ export class DiscordRest {
     payload: DiscordPayload,
   ): Promise<unknown> {
     return this.#request(
-      Services.discord.updateMessage({
-        channel_id: channelId,
-        message_id: messageId,
-        ...bodyOf(payload),
-      } as never),
+      Services.discord.updateMessage(
+        asUpdateMessageRequest({
+          channel_id: channelId,
+          message_id: messageId,
+          ...bodyOf(payload),
+        }),
+      ),
     );
   }
 
@@ -81,12 +128,14 @@ export class DiscordRest {
     payload: DiscordPayload,
   ): Promise<unknown> {
     return this.#request(
-      Services.discord.updateOriginalWebhookMessage({
-        webhook_id: applicationId,
-        webhook_token: interactionToken,
-        with_components: true,
-        ...bodyOf(payload),
-      } as never),
+      Services.discord.updateOriginalWebhookMessage(
+        asUpdateOriginalWebhookMessageRequest({
+          webhook_id: applicationId,
+          webhook_token: interactionToken,
+          with_components: true,
+          ...bodyOf(payload),
+        }),
+      ),
     );
   }
 
@@ -101,7 +150,7 @@ export class DiscordRest {
         webhook_token: interactionToken,
         wait: true,
         with_components: true,
-        body: bodyOf(payload) as never,
+        body: asExecuteWebhookRequestBody(bodyOf(payload)),
       }),
     );
   }
@@ -117,7 +166,7 @@ export class DiscordRest {
         interaction_id: interactionId,
         interaction_token: interactionToken,
         with_response: withResponse,
-        body: body as never,
+        body: asCreateInteractionResponseRequestBody(body),
       }),
     );
   }

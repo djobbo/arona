@@ -31,9 +31,18 @@ interface RootClient {
   registerComponent?(key: string, component: SessionComponent): unknown;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const isRootClient = (value: unknown): value is RootClient =>
+  isRecord(value) &&
+  typeof value["addRoot"] === "function" &&
+  typeof value["removeInteractionListener"] === "function";
+
 const clientOf = (ref: InteractionRef): RootClient | undefined => {
-  const client = (ref as unknown as { client?: RootClient }).client;
-  return client?.addRoot ? client : undefined;
+  if (!isRecord(ref)) return undefined;
+  const client = ref["client"];
+  return isRootClient(client) ? client : undefined;
 };
 
 /** Options for a message whose state is persisted between processes. */

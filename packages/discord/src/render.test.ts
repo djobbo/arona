@@ -47,7 +47,7 @@ describe("mountMessage", () => {
 
     const customId = findButtonCustomId(payload);
     const interaction = fakeButtonInteraction(customId);
-    await root.interactionListener(interaction as never);
+    await root.interactionListener(interaction);
 
     expect(interaction.deferred).toBe(true);
     expect(channel.edits).toHaveLength(1);
@@ -197,9 +197,7 @@ describe("Effect services", () => {
       App,
       {},
       {
-        layer: LoadGreeting.layer.pipe(
-          Layer.provide(Layer.succeed(Greeting, { value: "hello" })),
-        ) as never,
+        layer: LoadGreeting.layer.pipe(Layer.provide(Layer.succeed(Greeting, { value: "hello" }))),
       },
     );
 

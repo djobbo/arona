@@ -1,36 +1,44 @@
 import { BotMessageTarget } from "@arona/core";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
-import type { Message } from "discord.js";
+import type {
+  APIMessageTopLevelComponent,
+  AttachmentBuilder,
+  Interaction,
+  Message,
+} from "discord.js";
 import { EMPTY_STRING } from "./constants";
 import type { InteractionRef, MessageRenderOptions, MessageSnapshot } from "./types";
 
 const MESSAGE_FLAGS = 1 << 15;
 const EPHEMERAL_FLAG = 1 << 6;
 
-interface InteractionLike {
-  isRepliable(): boolean;
-  reply(payload: unknown): Promise<unknown>;
-  editReply?(payload: unknown): Promise<unknown>;
-}
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
-interface MessageLike {
-  edit(payload: unknown): Promise<unknown>;
-  reply(payload: unknown): Promise<unknown>;
-}
+const isInteraction = (ref: unknown): ref is Interaction =>
+  isRecord(ref) && typeof ref["isRepliable"] === "function" && typeof ref["reply"] === "function";
 
-const isInteraction = (ref: unknown): ref is InteractionLike =>
-  typeof (ref as { isRepliable?: unknown } | null | undefined)?.isRepliable === "function" &&
-  typeof (ref as { reply?: unknown } | null | undefined)?.reply === "function";
-
-const isMessage = (ref: unknown): ref is MessageLike =>
+const isMessage = (ref: unknown): ref is Message =>
   !isInteraction(ref) &&
-  typeof (ref as { edit?: unknown } | null | undefined)?.edit === "function" &&
-  typeof (ref as { reply?: unknown } | null | undefined)?.reply === "function";
+  isRecord(ref) &&
+  typeof ref["edit"] === "function" &&
+  typeof ref["reply"] === "function";
+
+const isSendable = (ref: unknown): ref is { send(payload: ReplyPayload): Promise<Message> } =>
+  isRecord(ref) && typeof ref["send"] === "function";
+
+const messageOfResponse = (response: unknown): Message | undefined => {
+  if (!isRecord(response)) return undefined;
+  const resource = response["resource"];
+  if (!isRecord(resource)) return undefined;
+  const message = resource["message"];
+  return isMessage(message) ? message : undefined;
+};
 
 type ReplyPayload = {
-  components: ReadonlyArray<unknown>;
-  files: ReadonlyArray<unknown>;
+  components: ReadonlyArray<APIMessageTopLevelComponent>;
+  files: ReadonlyArray<AttachmentBuilder>;
   content?: string;
   flags?: number;
 };
@@ -83,30 +91,30 @@ export class DiscordMessageTarget extends BotMessageTarget<Message, MessageSnaps
       const payload = this.#payload(snapshot, true);
 
       if (isMessage(this.#ref)) {
-        return (await this.#ref.reply(payload as never)) as Message;
+        return this.#ref.reply(payload);
       }
+
+      if (isSendable(this.#ref)) return this.#ref.send(payload);
 
       if (isInteraction(this.#ref)) {
         const response = await this.#ref.reply({
           ...payload,
           withResponse: true,
-        } as never);
-        const message =
-          (response as { resource?: { message?: Message } } | undefined)?.resource?.message ??
-          (response as unknown as Message | undefined);
+        });
+        const message = messageOfResponse(response);
         if (!message) throw new Error("Discord did not return a message");
         return message;
       }
 
-      return this.#ref.send(payload as never);
+      throw new Error("Unsupported Discord message reference");
     }
 
     if (this.#options.ephemeral && isInteraction(this.#ref) && this.#ref.editReply !== undefined) {
-      await this.#ref.editReply(this.#payload(snapshot, false) as never);
+      await this.#ref.editReply(this.#payload(snapshot, false));
       return current;
     }
 
-    await current.edit(this.#payload(snapshot, false) as never);
+    await current.edit(this.#payload(snapshot, false));
     return current;
   }
 }

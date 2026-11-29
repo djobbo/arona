@@ -1,7 +1,14 @@
 import { Telemetry, TelemetryMetrics, TelemetrySpans, type TelemetryHandle } from "@arona/core";
 import { App, type AppOptions } from "@slack/bolt";
-import type { SlackMessageRoot } from "./root";
 import type { SlackActionPayload, SlackMessageEvent } from "./types";
+
+/** The root capabilities the client needs to route interactions. */
+export interface SlackMessageRootLike {
+  readonly uuid: string;
+  readonly host: { handles(actionId: string): boolean };
+  interactionListener(payload: SlackActionPayload): Promise<void>;
+  unmount(): Promise<void>;
+}
 
 export interface AronaSlackClientOptions extends AppOptions {
   /**
@@ -19,7 +26,7 @@ export interface AronaSlackClientOptions extends AppOptions {
  * `renderMessage(message, ...)` can find the Web API client.
  */
 export class AronaSlackClient extends App {
-  readonly #interactionRoots = new Map<string, SlackMessageRoot>();
+  readonly #interactionRoots = new Map<string, SlackMessageRootLike>();
   readonly #telemetry: TelemetryHandle;
 
   constructor({ telemetry, ...options }: AronaSlackClientOptions = {}) {
@@ -118,7 +125,7 @@ export class AronaSlackClient extends App {
       },
     );
 
-  addRoot(root: SlackMessageRoot): this {
+  addRoot(root: SlackMessageRootLike): this {
     this.#interactionRoots.set(root.uuid, root);
     return this;
   }

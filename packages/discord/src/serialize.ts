@@ -6,6 +6,7 @@ import {
   ChannelSelectMenuBuilder,
   CheckboxBuilder,
   CheckboxGroupBuilder,
+  Colors,
   ContainerBuilder,
   FileBuilder,
   FileUploadBuilder,
@@ -15,7 +16,6 @@ import {
   MentionableSelectMenuBuilder,
   ModalBuilder,
   RadioGroupBuilder,
-  resolveColor,
   RoleSelectMenuBuilder,
   SectionBuilder,
   SeparatorBuilder,
@@ -26,6 +26,21 @@ import {
   TextInputStyle,
   ThumbnailBuilder,
   UserSelectMenuBuilder,
+} from "discord.js";
+import type {
+  APIActionRowComponent,
+  APIChannelSelectComponent,
+  APIContainerComponent,
+  APIComponentInMessageActionRow,
+  APILabelComponent,
+  APIMediaGalleryComponent,
+  APIMessageTopLevelComponent,
+  APIMentionableSelectComponent,
+  APIRoleSelectComponent,
+  APISectionComponent,
+  APIStringSelectComponent,
+  APIUserSelectComponent,
+  ComponentEmojiResolvable,
 } from "discord.js";
 import { Resvg } from "@resvg/resvg-js";
 import { EMPTY_STRING } from "./constants";
@@ -39,6 +54,39 @@ import type { DiscordWire } from "./wire";
 type Json = object;
 
 const value = (node: DiscordNode, name: string): unknown => node.props[name] ?? node.attrs[name];
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const asArray = <T>(value: ReadonlyArray<unknown>): T[] => {
+  if (!Array.isArray(value)) throw new Error("Expected an array");
+  return value as T[];
+};
+
+const asObject = <T>(value: unknown): T => {
+  if (typeof value !== "object" || value === null) throw new Error("Expected an object");
+  return value as T;
+};
+
+const attachmentValue = (node: DiscordNode): Attachment | undefined => {
+  const file = value(node, "file");
+  return typeof file === "object" && file !== null ? asObject<Attachment>(file) : undefined;
+};
+
+const emojiValue = (node: DiscordNode): ComponentEmojiResolvable | undefined => {
+  const emoji = value(node, "emoji");
+  if (typeof emoji === "string") return emoji;
+  if (!isRecord(emoji)) return undefined;
+  const id = emoji["id"];
+  const name = emoji["name"];
+  const animated = emoji["animated"];
+  if (typeof id !== "string") return undefined;
+  return {
+    id,
+    ...(typeof name === "string" ? { name } : {}),
+    ...(typeof animated === "boolean" ? { animated } : {}),
+  };
+};
 
 const stringValue = (node: DiscordNode, name: string): string | undefined => {
   const found = value(node, name);
@@ -95,7 +143,7 @@ const buttonStyle = (node: DiscordNode): InteractionButtonStyle => {
     return found;
   }
   if (typeof found === "string" && found in buttonStyles) {
-    return buttonStyles[found] as InteractionButtonStyle;
+    return buttonStyles[found] ?? ButtonStyle.Secondary;
   }
   return ButtonStyle.Secondary;
 };
@@ -127,7 +175,7 @@ const mediaItem = (node: DiscordNode, emit: Emit): Json | null => {
     }).toJSON();
   }
 
-  const file = value(node, "file") as Attachment | undefined;
+  const file = attachmentValue(node);
   if (file) {
     const attachment = createAttachment(file, stringValue(node, "name"));
     emit.files.push(attachment.data);
@@ -148,7 +196,7 @@ const thumbnailItem = (node: DiscordNode, emit: Emit): Json | null => {
 
   let mediaUrl = url;
   if (!mediaUrl) {
-    const file = value(node, "file") as Attachment | undefined;
+    const file = attachmentValue(node);
     if (!file) return null;
     const attachment = createAttachment(file, stringValue(node, "name"));
     emit.files.push(attachment.data);
@@ -189,7 +237,7 @@ const canvasItem = (node: DiscordNode, emit: Emit): Json | null => {
 const serializeButton = (node: DiscordNode): Json | null => {
   const label = stringValue(node, "label") ?? labelOf(node);
   const disabled = booleanValue(node, "disabled") ?? false;
-  const emoji = value(node, "emoji");
+  const emoji = emojiValue(node);
   const customId = node.customId ?? stringValue(node, "customId") ?? node.id;
 
   const labelValue = label || (emoji === undefined ? EMPTY_STRING : undefined);
@@ -197,7 +245,7 @@ const serializeButton = (node: DiscordNode): Json | null => {
     customId,
     style: buttonStyle(node),
     ...(labelValue !== undefined ? { label: labelValue } : {}),
-    ...(emoji !== undefined ? { emoji: emoji as never } : {}),
+    ...(emoji !== undefined ? { emoji } : {}),
     disabled,
   };
   return new ButtonBuilder(data).toJSON();
@@ -216,18 +264,18 @@ const serializeLinkButton = (node: DiscordNode): Json | null => {
   }).toJSON();
 };
 
-const serializeOption = (node: DiscordNode): Json | null => {
+const serializeOption = (node: DiscordNode): APIStringSelectComponent["options"][number] | null => {
   const optionValue = stringValue(node, "value");
   if (!optionValue) return null;
   const description = stringValue(node, "description");
-  const emoji = value(node, "emoji");
+  const emoji = emojiValue(node);
 
   return new StringSelectMenuOptionBuilder({
     value: optionValue,
     label: stringValue(node, "label") ?? labelOf(node) ?? optionValue,
     default: booleanValue(node, "selected") ?? false,
     ...(description ? { description } : {}),
-    ...(emoji !== undefined ? { emoji: emoji as never } : {}),
+    ...(emoji !== undefined ? { emoji } : {}),
   }).toJSON();
 };
 
@@ -287,7 +335,7 @@ const serializeStringSelect = (node: DiscordNode): Json | null => {
   const options = node.children
     .filter((child) => child.tag === "option")
     .map(serializeOption)
-    .filter((option): option is Json => option !== null);
+    .filter((option): option is APIStringSelectComponent["options"][number] => option !== null);
 
   if (options.length === 0) {
     console.warn(`Select ${node.id} has no options and was skipped.`);
@@ -296,7 +344,7 @@ const serializeStringSelect = (node: DiscordNode): Json | null => {
 
   return new StringSelectMenuBuilder({
     ...selectBaseData(node),
-    options: options as never,
+    options,
   }).toJSON();
 };
 
@@ -304,7 +352,12 @@ const serializeUserSelect = (node: DiscordNode): Json => {
   const values = defaultValues(node, "user");
   return new UserSelectMenuBuilder({
     ...selectBaseData(node),
-    ...(values.length > 0 ? { default_values: values as never } : {}),
+    ...(values.length > 0
+      ? {
+          default_values:
+            asArray<NonNullable<APIUserSelectComponent["default_values"]>[number]>(values),
+        }
+      : {}),
   }).toJSON();
 };
 
@@ -312,7 +365,12 @@ const serializeRoleSelect = (node: DiscordNode): Json => {
   const values = defaultValues(node, "role");
   return new RoleSelectMenuBuilder({
     ...selectBaseData(node),
-    ...(values.length > 0 ? { default_values: values as never } : {}),
+    ...(values.length > 0
+      ? {
+          default_values:
+            asArray<NonNullable<APIRoleSelectComponent["default_values"]>[number]>(values),
+        }
+      : {}),
   }).toJSON();
 };
 
@@ -320,7 +378,12 @@ const serializeMentionableSelect = (node: DiscordNode): Json => {
   const values = [...defaultValues(node, "user"), ...defaultValues(node, "role")];
   return new MentionableSelectMenuBuilder({
     ...selectBaseData(node),
-    ...(values.length > 0 ? { default_values: values as never } : {}),
+    ...(values.length > 0
+      ? {
+          default_values:
+            asArray<NonNullable<APIMentionableSelectComponent["default_values"]>[number]>(values),
+        }
+      : {}),
   }).toJSON();
 };
 
@@ -329,8 +392,18 @@ const serializeChannelSelect = (node: DiscordNode): Json => {
   const channelTypes = arrayValue(node, "channelTypes");
   return new ChannelSelectMenuBuilder({
     ...selectBaseData(node),
-    ...(values.length > 0 ? { default_values: values as never } : {}),
-    ...(channelTypes ? { channel_types: channelTypes as never } : {}),
+    ...(values.length > 0
+      ? {
+          default_values:
+            asArray<NonNullable<APIChannelSelectComponent["default_values"]>[number]>(values),
+        }
+      : {}),
+    ...(channelTypes
+      ? {
+          channel_types:
+            asArray<NonNullable<APIChannelSelectComponent["channel_types"]>[number]>(channelTypes),
+        }
+      : {}),
   }).toJSON();
 };
 
@@ -393,12 +466,15 @@ const serializeSection = (node: DiscordNode, emit: Emit): Json[] => {
     throw new Error(`Section ${node.id} has no accessory`);
   }
 
+  const components =
+    textComponents.length > 0
+      ? textComponents
+      : [new TextDisplayBuilder({ content: EMPTY_STRING }).toJSON()];
+
   return [
     new SectionBuilder({
-      components: (textComponents.length > 0
-        ? textComponents
-        : [new TextDisplayBuilder({ content: EMPTY_STRING }).toJSON()]) as never,
-      accessory: accessory as never,
+      components: asArray<APISectionComponent["components"][number]>(components),
+      accessory: asObject<APISectionComponent["accessory"]>(accessory),
     }).toJSON(),
   ];
 };
@@ -426,7 +502,22 @@ const serializeActionRow = (node: DiscordNode): Json | null => {
   if (components.length > 5) {
     throw new Error(`Action row ${node.id} can contain at most 5 components`);
   }
-  return new ActionRowBuilder({ components: components as never }).toJSON();
+  return new ActionRowBuilder({
+    components:
+      asArray<APIActionRowComponent<APIComponentInMessageActionRow>["components"][number]>(
+        components,
+      ),
+  }).toJSON();
+};
+
+const accentColorValue = (value: string): number | undefined => {
+  const trimmed = value.trim();
+  const hex = /^#([0-9a-f]{6})$/i.exec(trimmed);
+  if (hex?.[1] !== undefined) return Number.parseInt(hex[1], 16);
+  const named = Object.entries(Colors).find(
+    ([name]) => name.toLowerCase() === trimmed.toLowerCase(),
+  );
+  return named?.[1];
 };
 
 const serializeContainer = (node: DiscordNode, emit: Emit): Json | null => {
@@ -434,18 +525,19 @@ const serializeContainer = (node: DiscordNode, emit: Emit): Json | null => {
   if (components.length === 0) return null;
 
   const accentColor = stringValue(node, "accentColor");
+  const accent = accentColor === undefined ? undefined : accentColorValue(accentColor);
   const spoiler = booleanValue(node, "spoiler");
 
   return new ContainerBuilder({
-    components: components as never,
-    ...(accentColor ? { accent_color: resolveColor(accentColor as never) } : {}),
+    components: asArray<APIContainerComponent["components"][number]>(components),
+    ...(accent === undefined ? {} : { accent_color: accent }),
     ...(spoiler !== undefined ? { spoiler } : {}),
   }).toJSON();
 };
 
 const serializeFile = (node: DiscordNode, emit: Emit): Json | null => {
   const url = stringValue(node, "url");
-  const file = value(node, "file") as Attachment | undefined;
+  const file = attachmentValue(node);
   const spoiler = booleanValue(node, "spoiler");
   if (url) {
     return new FileBuilder({
@@ -476,7 +568,9 @@ const serializeGallery = (node: DiscordNode, emit: Emit): Json | null => {
     .filter((item): item is Json => item !== null);
 
   if (items.length === 0) return null;
-  return new MediaGalleryBuilder({ items: items as never }).toJSON();
+  return new MediaGalleryBuilder({
+    items: asArray<APIMediaGalleryComponent["items"][number]>(items),
+  }).toJSON();
 };
 
 const actionOnlyTags = new Set([
@@ -526,7 +620,7 @@ const serializeTopLevelChildren = (nodes: ReadonlyArray<DiscordNode>, emit: Emit
         out.push(
           new SeparatorBuilder({
             divider: booleanValue(node, "divider") ?? true,
-            ...(spacing !== undefined ? { spacing: spacing as never } : {}),
+            ...(spacing === 1 || spacing === 2 ? { spacing } : {}),
           }).toJSON(),
         );
         break;
@@ -580,7 +674,7 @@ export const serializeMessage = (root: DiscordNode): MessageSnapshot => {
   const emit: Emit = { files: [] };
   const components = serializeTopLevelChildren(root.children, emit);
   return {
-    components: components.length > 0 ? components : [],
+    components: asArray<APIMessageTopLevelComponent>(components),
     files: emit.files,
   };
 };
@@ -637,7 +731,9 @@ const buildCheckboxGroup = (node: DiscordNode): CheckboxGroupBuilder => {
   const required = booleanValue(node, "required");
   return new CheckboxGroupBuilder({
     custom_id: inputCustomId(node),
-    options: requireGroupOptions(node) as never,
+    options: asArray<NonNullable<ReturnType<CheckboxGroupBuilder["toJSON"]>["options"]>[number]>(
+      requireGroupOptions(node),
+    ),
     ...(minValues !== undefined ? { min_values: minValues } : {}),
     ...(maxValues !== undefined ? { max_values: maxValues } : {}),
     ...(required !== undefined ? { required } : {}),
@@ -648,7 +744,9 @@ const buildRadioGroup = (node: DiscordNode): RadioGroupBuilder => {
   const required = booleanValue(node, "required");
   return new RadioGroupBuilder({
     custom_id: inputCustomId(node),
-    options: requireGroupOptions(node) as never,
+    options: asArray<NonNullable<ReturnType<RadioGroupBuilder["toJSON"]>["options"]>[number]>(
+      requireGroupOptions(node),
+    ),
     ...(required !== undefined ? { required } : {}),
   });
 };
@@ -662,7 +760,14 @@ const buildFileUpload = (node: DiscordNode): FileUploadBuilder => {
     custom_id: inputCustomId(node),
     ...(minValues !== undefined ? { min_values: minValues } : {}),
     ...(maxValues !== undefined ? { max_values: maxValues } : {}),
-    ...(fileTypes ? { file_types: fileTypes as never } : {}),
+    ...(fileTypes
+      ? {
+          file_types:
+            asArray<NonNullable<ReturnType<FileUploadBuilder["toJSON"]>["file_types"]>[number]>(
+              fileTypes,
+            ),
+        }
+      : {}),
     ...(required !== undefined ? { required } : {}),
   });
 };
@@ -702,7 +807,7 @@ const buildLabel = (labelNode: DiscordNode, field: DiscordNode): LabelBuilder =>
   return new LabelBuilder({
     label,
     ...(description ? { description } : {}),
-    component: buildModalField(field) as never,
+    component: asObject<APILabelComponent["component"]>(buildModalField(field)),
   });
 };
 

@@ -32,7 +32,7 @@ export const registerWorkerCommands = async (
   );
   const runtime = ManagedRuntime.make(layer);
   try {
-    const body = options.commands as never;
+    const body = [...options.commands];
     if (options.guildId === undefined) {
       await runtime.runPromise(
         Services.discord.bulkSetApplicationCommands({

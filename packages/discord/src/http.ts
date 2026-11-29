@@ -1,5 +1,5 @@
-import type { Interaction } from "discord.js";
 import type { InteractionsClient } from "./interactions";
+import { asDiscordInteraction } from "./interaction-adapter";
 import { assertJsonPayload, DiscordRest, type DiscordPayload } from "./rest";
 
 /** Discord interaction callback types used by the HTTP adapter. */
@@ -737,7 +737,7 @@ export const createInteractionsHandler = (options: DiscordInteractionsHandlerOpt
       });
       const work = (async () => {
         try {
-          await options.client.handleInteraction(interaction as unknown as Interaction, {
+          await options.client.handleInteraction(asDiscordInteraction(interaction), {
             fresh: true,
           });
         } finally {
@@ -761,7 +761,7 @@ export const createInteractionsHandler = (options: DiscordInteractionsHandlerOpt
     });
 
     try {
-      await options.client.handleInteraction(interaction as unknown as Interaction, {
+      await options.client.handleInteraction(asDiscordInteraction(interaction), {
         fresh: true,
       });
     } catch (error) {

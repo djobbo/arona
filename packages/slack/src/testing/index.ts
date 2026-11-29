@@ -41,15 +41,32 @@ export const blocksOf = (
   request: SlackPostMessageRequest | SlackUpdateRequest | undefined,
 ): ReadonlyArray<KnownBlock> => request?.blocks ?? [];
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const isSlackActionPayload = (value: unknown): value is SlackActionPayload => {
+  if (!isRecord(value)) return false;
+  const { action, body, payload, ack, respond, say } = value;
+  if (!isRecord(action) || typeof action.type !== "string") return false;
+  if (typeof action.action_id !== "string") return false;
+  if (!isRecord(payload)) return false;
+  if (!isRecord(body) || body.type !== "block_actions") return false;
+  if (!isRecord(body.user)) return false;
+  if (typeof body.user.id !== "string" || typeof body.user.username !== "string") return false;
+  return typeof ack === "function" && typeof respond === "function" && typeof say === "function";
+};
+
 /** A fake block action with a recorded ack. */
 export const fakeAction = (actionId: string) => {
   const acks: unknown[] = [];
-  const payload = {
-    action: {
-      type: "button",
-      action_id: actionId,
-      block_id: "block",
-    },
+  const action = {
+    type: "button",
+    action_id: actionId,
+    block_id: "block",
+  };
+  const candidate: unknown = {
+    action,
+    payload: action,
     body: {
       type: "block_actions",
       actions: [],
@@ -61,7 +78,8 @@ export const fakeAction = (actionId: string) => {
     },
     respond: async () => undefined,
     say: async () => undefined,
-  } as unknown as SlackActionPayload;
+  };
+  if (!isSlackActionPayload(candidate)) throw new Error("Invalid fake Slack action payload");
 
-  return { payload, acks };
+  return { payload: candidate, acks };
 };

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { AronaDiscordClient } from "./client";
 import { ActionRow, Button, Container, Label, Modal, Text, TextInput } from "./components";
 import { createSlashCommand } from "./commands/create-slash-command";
+import type { AnyComponent } from "./interactions";
 import {
   createInteractionsHandler,
   RestModalFields,
@@ -18,7 +19,8 @@ import { FakeChannel, findButtonCustomId, findComponent } from "./testing";
 import * as Discord from "./vocabulary";
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-const publicHex = (publicKey.export({ format: "der", type: "spki" }) as Buffer)
+const publicDer = publicKey.export({ format: "der", type: "spki" });
+const publicHex = (Buffer.isBuffer(publicDer) ? publicDer : Buffer.from(publicDer))
   .subarray(-32)
   .toString("hex");
 const timestamp = "1700000000";
@@ -65,8 +67,10 @@ const Counter = Discord.component({
     }),
 });
 
-const textOf = (payload: unknown): string | undefined =>
-  findComponent(payload, (component) => component.type === 10)?.content as string | undefined;
+const textOf = (payload: unknown): string | undefined => {
+  const content = findComponent(payload, (component) => component.type === 10)?.content;
+  return typeof content === "string" ? content : undefined;
+};
 
 interface ApiCall {
   readonly url: string;
@@ -167,7 +171,7 @@ describe("HTTP interactions", () => {
     const customId = findButtonCustomId(channel.sent[0]);
     await first.root.unmount();
 
-    const client = makeClient(store).registerComponent("HttpCounter", Counter as never);
+    const client = makeClient(store).registerComponent("HttpCounter", Counter as AnyComponent);
     const handler = createInteractionsHandler({
       client,
       publicKey: publicHex,
@@ -294,7 +298,7 @@ describe("HTTP interactions", () => {
     const customId = findButtonCustomId(channel.sent[0]);
     await first.root.unmount();
 
-    const client = makeClient(store).registerComponent("HttpForm", Form as never);
+    const client = makeClient(store).registerComponent("HttpForm", Form as AnyComponent);
     const handler = createInteractionsHandler({
       client,
       publicKey: publicHex,

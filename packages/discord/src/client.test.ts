@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { SlashCommandBuilder } from "./commands/command-builder";
-import { AronaDiscordClient } from "./client";
+import { AronaDiscordClient, type DiscordMessageRootLike } from "./client";
 
 const command = {
   name: "ping",
@@ -40,9 +40,9 @@ describe("AronaDiscordClient", () => {
       uuid: "root-1",
       unmount: async () => {},
       interactionListener: async () => {},
-    };
+    } satisfies DiscordMessageRootLike;
 
-    client.addRoot(root as never);
+    client.addRoot(root);
     expect(client.removeInteractionListener("root-1")).toBe(client);
     await client.destroy();
   });

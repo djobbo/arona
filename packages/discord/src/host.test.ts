@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { DiscordHost, layer as hostLayer } from "./host";
 import { nodeWire } from "./serialize";
 import { DiscordMessageTarget, MessageTarget } from "./target";
-import { FakeChannel } from "./testing";
+import { FakeChannel, asDiscordInteraction } from "./testing";
 import { Host } from "./vocabulary";
 
 type InteractionMessage = Data.TaggedEnum<{ Clicked: {} }>;
@@ -18,7 +18,9 @@ const fakeInteraction = (customId: string) => {
     deferred: false,
     deferredUpdates: 0,
     isButton: () => true,
+    isChatInputCommand: () => false,
     isStringSelectMenu: () => false,
+    reply: async () => undefined,
     isAnySelectMenu: () => false,
     isModalSubmit: () => false,
     isRepliable: () => true,
@@ -61,7 +63,7 @@ describe("DiscordHost", () => {
     host.insertBefore(host.container, modal, undefined);
 
     const interaction = fakeInteraction("modal");
-    host.interaction = interaction as never;
+    host.interaction = asDiscordInteraction(interaction);
     host.commit();
     host.commit();
 
@@ -74,12 +76,13 @@ describe("DiscordHost", () => {
     const button = host.createElement("button");
     const message = InteractionMessage.Clicked();
     const dispatch = vi.fn(() => true);
-    host.setEvents(button, { click: message as never }, dispatch as never, {});
+    host.setEvents(button, { click: message }, dispatch, {});
     host.insertBefore(host.container, button, undefined);
     host.commit();
 
-    const interaction = fakeInteraction(button.customId as string);
-    const handled = await host.dispatchInteraction(interaction as never);
+    if (typeof button.customId !== "string") throw new Error("Missing custom id");
+    const interaction = fakeInteraction(button.customId);
+    const handled = await host.dispatchInteraction(asDiscordInteraction(interaction));
 
     expect(handled).toBe(true);
     expect(dispatch).toHaveBeenCalledOnce();
@@ -90,7 +93,7 @@ describe("DiscordHost", () => {
     const host = new DiscordHost({ wire: nodeWire, prefix: "test" });
     host.commit();
     const interaction = fakeInteraction("missing");
-    expect(await host.dispatchInteraction(interaction as never)).toBe(false);
+    expect(await host.dispatchInteraction(asDiscordInteraction(interaction))).toBe(false);
     expect(interaction.deferredUpdates).toBe(0);
   });
 

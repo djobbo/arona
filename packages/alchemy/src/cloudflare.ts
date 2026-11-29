@@ -52,11 +52,24 @@ export interface DiscordCloudflareWorkerOptions {
     | undefined;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const isD1DatabaseLike = (value: unknown): value is D1DatabaseLike =>
+  isRecord(value) && typeof value["prepare"] === "function";
+
+const isKVNamespaceLike = (value: unknown): value is KVNamespaceLike =>
+  isRecord(value) &&
+  typeof value["get"] === "function" &&
+  typeof value["put"] === "function" &&
+  typeof value["delete"] === "function" &&
+  typeof value["list"] === "function";
+
 const requireEnv = (env: Record<string, unknown>): DiscordCloudflareRuntimeEnv => {
   const db = env["DB"];
   const token = env["DISCORD_APP_TOKEN"];
   const publicKey = env["DISCORD_PUBLIC_KEY"];
-  if (db === undefined) throw new Error("The Worker is missing its D1 DB binding");
+  if (!isD1DatabaseLike(db)) throw new Error("The Worker is missing its D1 DB binding");
   if (typeof token !== "string" || token === "") {
     throw new Error("The Worker is missing DISCORD_APP_TOKEN");
   }
@@ -64,8 +77,14 @@ const requireEnv = (env: Record<string, unknown>): DiscordCloudflareRuntimeEnv =
     throw new Error("The Worker is missing DISCORD_PUBLIC_KEY");
   }
   return {
-    DB: db as D1DatabaseLike,
-    ...(env["KV"] === undefined ? {} : { KV: env["KV"] as KVNamespaceLike }),
+    DB: db,
+    ...(env["KV"] === undefined
+      ? {}
+      : isKVNamespaceLike(env["KV"])
+        ? { KV: env["KV"] }
+        : (() => {
+            throw new Error("The Worker has an invalid KV binding");
+          })()),
     DISCORD_APP_TOKEN: token,
     DISCORD_PUBLIC_KEY: publicKey,
     ...(typeof env["BUILD_ID"] === "string" ? { BUILD_ID: env["BUILD_ID"] } : {}),
@@ -94,7 +113,16 @@ export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
       },
       ...(options.compatibility === undefined
         ? {}
-        : { compatibility: options.compatibility as never }),
+        : {
+            compatibility: {
+              ...(options.compatibility.date === undefined
+                ? {}
+                : { date: options.compatibility.date }),
+              ...(options.compatibility.flags === undefined
+                ? {}
+                : { flags: [...options.compatibility.flags] }),
+            },
+          }),
     },
     Effect.gen(function* () {
       const runtime = requireEnv(yield* Cloudflare.WorkerEnvironment);

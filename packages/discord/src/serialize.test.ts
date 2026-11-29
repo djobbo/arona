@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { DiscordNode } from "./node";
-import { modalValues } from "./modal";
+import type { Attachment } from "discord.js";
+import { modalValues, type ModalSubmitFieldsLike, type ModalSubmitInteractionLike } from "./modal";
 import { buildModal, serializeMessage } from "./serialize";
 
 const node = (tag: string, id = tag) => new DiscordNode(tag, id);
@@ -11,6 +12,24 @@ const child = (parent: DiscordNode, tag: string, props: Record<string, unknown> 
   parent.append(created);
   return created;
 };
+
+const modalInteraction = (
+  fields: Partial<ModalSubmitFieldsLike> = {},
+): ModalSubmitInteractionLike => ({
+  fields: {
+    getTextInputValue: () => "",
+    getStringSelectValues: () => [],
+    getSelectedUsers: () => undefined,
+    getSelectedRoles: () => undefined,
+    getSelectedChannels: () => undefined,
+    getSelectedMentionables: () => undefined,
+    getCheckbox: () => false,
+    getCheckboxGroup: () => [],
+    getRadioGroup: () => null,
+    getUploadedFiles: () => undefined,
+    ...fields,
+  },
+});
 
 const appendText = (parent: DiscordNode, content: string) => {
   const created = new DiscordNode("#text", `${parent.id}-text-${parent.children.length}`, true);
@@ -169,11 +188,12 @@ describe("buildModal", () => {
       { type: 18, label: "Bio", component: { type: 4, custom_id: "input-2" } },
     ]);
 
-    const values = modalValues(modal, {
-      fields: {
+    const values = modalValues(
+      modal,
+      modalInteraction({
         getTextInputValue: (customId: string) => (customId === "input-1" ? "Ada" : "Engineer"),
-      },
-    } as never);
+      }),
+    );
     expect(values.values).toEqual({ name: "Ada", bio: "Engineer" });
   });
 
@@ -397,22 +417,23 @@ describe("new modal components", () => {
       name: "attachments",
     }).customId = "attachments-input";
 
-    const values = modalValues(root, {
-      fields: {
+    const values = modalValues(
+      root,
+      modalInteraction({
         getTextInputValue: () => "Ada",
         getCheckbox: () => true,
         getCheckboxGroup: () => ["a", "b"],
         getRadioGroup: () => "pro",
         getSelectedUsers: () => new Map([["user-1", {}]]),
-        getSelectedMentions: () => undefined,
         getSelectedMentionables: () => ({
           users: new Map([["user-2", {}]]),
           members: new Map([["member-2", {}]]),
           roles: new Map([["role-2", {}]]),
         }),
-        getUploadedFiles: () => new Map([["file-1", { id: "file-1", name: "a.png" }]]),
-      },
-    } as never);
+        getUploadedFiles: () =>
+          new Map([["file-1", { id: "file-1", name: "a.png" } as Attachment]]),
+      }),
+    );
 
     expect(values.values).toEqual({ name: "Ada" });
     expect(values.checkboxes).toEqual({ subscribe: true });

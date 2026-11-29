@@ -83,7 +83,7 @@ const rowToSession = (row: Row): MessageSession => {
     status: row.status,
     component: row.component,
     build: row.build,
-    props: JSON.parse(row.props) as unknown,
+    props: JSON.parse(row.props),
     state:
       row.state === null || row.state === ""
         ? undefined
@@ -335,11 +335,13 @@ const d1Store = (db: D1DatabaseLike, clock: () => number = Date.now): MessageSes
       [now],
     ).pipe(Effect.map(changesOf)),
 
-  listActive: all<Row>(
-    db,
-    `SELECT ${COLUMNS} FROM ${TABLE}
-       WHERE status != 'closed' AND (expires_at IS NULL OR expires_at > ?)`,
-    [clock()],
+  listActive: Effect.suspend(() =>
+    all<Row>(
+      db,
+      `SELECT ${COLUMNS} FROM ${TABLE}
+         WHERE status != 'closed' AND (expires_at IS NULL OR expires_at > ?)`,
+      [clock()],
+    ),
   ).pipe(Effect.map((rows) => rows.map(rowToSession))),
 
   acquire: (id, owner, ttlMs) =>

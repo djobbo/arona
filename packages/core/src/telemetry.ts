@@ -105,6 +105,27 @@ export interface TelemetryConfig {
 
 export type TelemetryLayer = Layer.Layer<any, never, never>;
 
+const asTelemetryLayer = (layer: unknown): TelemetryLayer => {
+  if (typeof layer !== "object" || layer === null) {
+    throw new Error("Invalid telemetry layer");
+  }
+  return layer as TelemetryLayer;
+};
+
+const asFlusherLayer = (layer: unknown): Layer.Layer<OtlpExporter.Flusher, never, never> => {
+  if (typeof layer !== "object" || layer === null) {
+    throw new Error("Invalid telemetry flusher layer");
+  }
+  return layer as Layer.Layer<OtlpExporter.Flusher, never, never>;
+};
+
+const asSpanHandler = (handler: unknown): TelemetryHandle["span"] => {
+  if (typeof handler !== "function") {
+    throw new Error("Invalid telemetry span handler");
+  }
+  return handler as TelemetryHandle["span"];
+};
+
 /** Wraps an arbitrary rejection so the Effect failure channel stays tagged. */
 class TelemetryPromiseError extends Data.TaggedError("TelemetryPromiseError")<{
   readonly cause: unknown;
@@ -420,12 +441,14 @@ class ConsoleSpan extends Tracer.NativeSpan {
  *
  * Spans are indented by nesting depth and include duration and attributes.
  */
-export const consoleTracerLayer: TelemetryLayer = Layer.succeed(
-  Tracer.Tracer,
-  Tracer.make({
-    span: (options) => new ConsoleSpan(options),
-  }),
-) as unknown as TelemetryLayer;
+export const consoleTracerLayer: TelemetryLayer = asTelemetryLayer(
+  Layer.succeed(
+    Tracer.Tracer,
+    Tracer.make({
+      span: (options) => new ConsoleSpan(options),
+    }),
+  ),
+);
 
 /** The default OTLP/HTTP collector endpoint, used when telemetry is explicitly enabled. */
 export const defaultEndpoint = "http://localhost:4318";
@@ -456,7 +479,7 @@ const endpointFor = (
  */
 export const layer = (config: TelemetryConfig = configFromEnv()): TelemetryLayer => {
   const enabled = config.enabled ?? config.console === true;
-  if (!enabled) return Layer.empty as unknown as TelemetryLayer;
+  if (!enabled) return asTelemetryLayer(Layer.empty);
 
   const resource = {
     ...(config.serviceName === undefined ? {} : { serviceName: config.serviceName }),
@@ -529,27 +552,29 @@ export const layer = (config: TelemetryConfig = configFromEnv()): TelemetryLayer
 
   const combined = exporters.reduce(
     (all, exporter) => Layer.merge(all, exporter),
-    Layer.empty as unknown as Layer.Layer<any, never, any>,
+    asTelemetryLayer(Layer.empty),
   );
 
-  return Layer.merge(combined, OtlpExporter.layerFlusher).pipe(
-    Layer.provide(OtlpSerialization.layerJson),
-    Layer.provide(FetchHttpClient.layer),
-  ) as unknown as TelemetryLayer;
+  return asTelemetryLayer(
+    Layer.merge(combined, OtlpExporter.layerFlusher).pipe(
+      Layer.provide(OtlpSerialization.layerJson),
+      Layer.provide(FetchHttpClient.layer),
+    ),
+  );
 };
 
 const disabledTelemetry: TelemetryHandle = {
   enabled: false,
   config: { enabled: false },
-  layer: Layer.empty as unknown as TelemetryLayer,
+  layer: asTelemetryLayer(Layer.empty),
   run: (effect) => Effect.runPromise(effect),
   runFork: (effect) => Effect.runFork(effect),
   withSpan: (effect) => effect,
-  span: ((name: string, optionsOrFn: unknown, maybeFn?: () => Promise<unknown>) => {
+  span: asSpanHandler((name: string, optionsOrFn: unknown, maybeFn?: () => Promise<unknown>) => {
     const fn = typeof optionsOrFn === "function" ? optionsOrFn : maybeFn;
     if (!fn) return Promise.reject(new Error(`Missing telemetry span function for ${name}`));
     return fn();
-  }) as TelemetryHandle["span"],
+  }),
   counter: () => {},
   histogram: () => {},
   flush: async () => {},
@@ -584,7 +609,7 @@ const makeRuntimeTelemetry = ({ runtime, config }: RuntimeTelemetryOptions): Tel
       );
     });
 
-  const span: TelemetryHandle["span"] = ((
+  const span: TelemetryHandle["span"] = (
     name: string,
     optionsOrFn: TelemetrySpanOptions | (() => Promise<unknown>),
     maybeFn?: () => Promise<unknown>,
@@ -621,7 +646,7 @@ const makeRuntimeTelemetry = ({ runtime, config }: RuntimeTelemetryOptions): Tel
         );
       }),
     );
-  }) as TelemetryHandle["span"];
+  };
 
   const counter: TelemetryHandle["counter"] = (name, value = 1, attributes) => {
     if (disposed) return;
@@ -664,9 +689,7 @@ export const createTelemetry = (config: TelemetryConfig = configFromEnv()): Tele
   if (!(config.enabled ?? config.console === true)) return disabledTelemetry;
   const telemetryLayer = layer(config);
   return makeRuntimeTelemetry({
-    runtime: ManagedRuntime.make(
-      telemetryLayer as unknown as Layer.Layer<OtlpExporter.Flusher, never, never>,
-    ),
+    runtime: ManagedRuntime.make(asFlusherLayer(telemetryLayer)),
     config,
   });
 };

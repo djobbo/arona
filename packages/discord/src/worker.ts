@@ -19,9 +19,9 @@ import type { Interaction } from "discord.js";
 import { Effect, Layer, Option, Schema } from "effect";
 import { CommandProvider } from "./commands/command-provider";
 import type { AnyComponent, InteractionsClient, ResumableComponentOptions } from "./interactions";
+import { asRestInteraction } from "./interaction-adapter";
 import { mountJsonSessionMessage } from "./render-worker";
 import type { DiscordMessageRoot } from "./root";
-import type { InteractionRef } from "./types";
 import * as Discord from "./vocabulary";
 import { jsonWire } from "./wire-json";
 
@@ -46,6 +46,12 @@ export interface DiscordWorkerClientOptions {
   readonly build?: string | undefined;
 }
 
+const isWorkerInteractionRef = (value: unknown): value is import("./types").WorkerInteractionRef =>
+  typeof value === "object" &&
+  value !== null &&
+  "reply" in value &&
+  typeof value.reply === "function";
+
 const createCommandHost = (component: Component.Any) =>
   Discord.component({
     name: "WorkerCommandHost",
@@ -54,14 +60,14 @@ const createCommandHost = (component: Component.Any) =>
       params: Schema.Unknown,
     }),
     model: Schema.Struct({}),
-    message: Schema.Never,
+    message: Schema.Unknown,
   }).make({
     init: () => ({}),
     update: ($) => $.model,
     view: (h) =>
       CommandProvider(h, {
-        props: { interaction: h.props.interaction as never },
-        view: () => component(h as never, { props: h.props.params } as never),
+        props: { interaction: h.props.interaction },
+        view: () => component(h, { props: h.props.params }),
       }),
   });
 
@@ -84,8 +90,7 @@ export const createWorkerCommand = (name: string, options: WorkerCommandOptions)
     interaction: current,
     params: (stored as { params?: unknown } | undefined)?.params,
   });
-  const session =
-    Host === undefined ? undefined : { key: name, component: Host as never, decodeProps };
+  const session = Host === undefined ? undefined : { key: name, component: Host, decodeProps };
 
   const handler =
     options.handler ??
@@ -98,8 +103,11 @@ export const createWorkerCommand = (name: string, options: WorkerCommandOptions)
       const params = Object.fromEntries(
         (options.params ?? []).map((key) => [key, interaction.options.get(key)?.value]),
       );
+      if (!isWorkerInteractionRef(interaction)) {
+        throw new Error("The Worker interaction cannot be used as a message reference");
+      }
       await mountJsonSessionMessage(
-        interaction as unknown as InteractionRef,
+        interaction,
         Host,
         { interaction, params },
         {
@@ -222,7 +230,7 @@ export class DiscordWorkerClient implements InteractionsClient {
     if (interaction.isChatInputCommand()) {
       const command = this.#commands.get(interaction.commandName);
       if (command) {
-        await command.handler(interaction as unknown as import("./http").RestInteraction);
+        await command.handler(asRestInteraction(interaction));
         return;
       }
     }
@@ -298,25 +306,21 @@ export class DiscordWorkerClient implements InteractionsClient {
     if (store === undefined) return undefined;
     const registered = this.#components.get(session.component);
     if (registered === undefined) return undefined;
-    const message = "message" in interaction ? (interaction.message as never) : undefined;
+    if (!("reply" in interaction) || typeof interaction.reply !== "function") return undefined;
+    const message = "message" in interaction ? (interaction.message ?? undefined) : undefined;
     if (message === undefined) return undefined;
     const props = registered.options.decodeProps?.(session.props, interaction) ?? session.props;
 
-    const { root } = await mountJsonSessionMessage(
-      interaction as unknown as InteractionRef,
-      registered.component,
-      props as never,
-      {
-        store,
-        session,
-        componentKey: session.component,
-        resume: message,
-        skipInitial: !heal,
-        ...(this.#build === undefined ? {} : { build: this.#build }),
-        ...(session.ephemeral ? { ephemeral: true } : {}),
-        wire: jsonWire,
-      },
-    );
+    const { root } = await mountJsonSessionMessage(interaction, registered.component, props, {
+      store,
+      session,
+      componentKey: session.component,
+      resume: message,
+      skipInitial: !heal,
+      ...(this.#build === undefined ? {} : { build: this.#build }),
+      ...(session.ephemeral ? { ephemeral: true } : {}),
+      wire: jsonWire,
+    });
     return root;
   }
 }

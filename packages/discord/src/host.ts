@@ -6,7 +6,7 @@ import {
   type TelemetryHandle,
 } from "@arona/core";
 import { Renderer } from "@effect/ui";
-import type { Interaction } from "discord.js";
+import { ModalBuilder, type Interaction, type MessageComponentInteraction } from "discord.js";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -15,6 +15,18 @@ import type { MessageSnapshot, ModalRequest } from "./types";
 import { DiscordMessageTarget, MessageTarget } from "./target";
 import { Host } from "./vocabulary";
 import type { DiscordWire } from "./wire";
+
+type ModalPayload = Parameters<MessageComponentInteraction["showModal"]>[0];
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const isModalPayload = (value: unknown): value is ModalPayload =>
+  value instanceof ModalBuilder ||
+  (isRecord(value) &&
+    typeof value["custom_id"] === "string" &&
+    typeof value["title"] === "string" &&
+    Array.isArray(value["components"]));
 
 const interactiveTags = new Set([
   "button",
@@ -220,7 +232,11 @@ export const create = (
       ) {
         return;
       }
-      interaction.showModal(builder as never).catch((error: unknown) => {
+      if (!isModalPayload(builder)) {
+        console.error("Failed to show modal", new Error("Invalid modal payload"));
+        return;
+      }
+      interaction.showModal(builder).catch((error: unknown) => {
         console.error("Failed to show modal", error);
       });
     },

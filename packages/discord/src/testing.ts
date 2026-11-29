@@ -1,4 +1,15 @@
+import { asDiscordInteraction } from "./interaction-adapter";
+
+export {
+  asChatInputCommandInteraction,
+  asDiscordInteraction,
+  asDiscordMessage,
+  asSlashCommandInteraction,
+} from "./interaction-adapter";
 import type { InteractionRef } from "./types";
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
 export interface FakeMessage {
   id: string;
@@ -24,7 +35,7 @@ export class FakeChannel {
       return root;
     },
     removeInteractionListener(uuid: string) {
-      this.roots = this.roots.filter((root) => (root as { uuid: string }).uuid !== uuid);
+      this.roots = this.roots.filter((root) => !isRecord(root) || root["uuid"] !== uuid);
       return this;
     },
   };
@@ -32,6 +43,10 @@ export class FakeChannel {
   async send(payload: unknown): Promise<FakeMessage> {
     this.sent.push(payload);
     return this.#message();
+  }
+
+  async reply(payload: unknown): Promise<FakeMessage> {
+    return this.send(payload);
   }
 
   #message(): FakeMessage {
@@ -50,7 +65,7 @@ export class FakeChannel {
   }
 
   asRef(): InteractionRef {
-    return this as unknown as InteractionRef;
+    return this;
   }
 }
 
@@ -89,7 +104,22 @@ export const findButtonCustomId = (payload: unknown): string => {
   return customId;
 };
 
-export const fakeButtonInteraction = (customId: string) => {
+export type FakeButtonInteraction = import("discord.js").Interaction & {
+  readonly deferredUpdates: ReadonlyArray<unknown>;
+  deferred: boolean;
+};
+
+const toFakeButtonInteraction = (value: unknown): FakeButtonInteraction =>
+  value as FakeButtonInteraction;
+
+const asFakeButtonInteraction = (value: unknown): FakeButtonInteraction => {
+  if (!isRecord(value) || typeof value["customId"] !== "string") {
+    throw new Error("Invalid fake button interaction");
+  }
+  return toFakeButtonInteraction(value);
+};
+
+export const fakeButtonInteraction = (customId: string): FakeButtonInteraction => {
   const deferred: unknown[] = [];
   const interaction = {
     customId,
@@ -97,14 +127,16 @@ export const fakeButtonInteraction = (customId: string) => {
     deferred: false,
     deferredUpdates: deferred,
     isButton: () => true,
+    isChatInputCommand: () => false,
     isStringSelectMenu: () => false,
     isAnySelectMenu: () => false,
     isModalSubmit: () => false,
     isRepliable: () => true,
+    reply: async () => undefined,
     deferUpdate: async () => {
       interaction.deferred = true;
       deferred.push(true);
     },
   };
-  return interaction;
+  return asFakeButtonInteraction(asDiscordInteraction(interaction));
 };

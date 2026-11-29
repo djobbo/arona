@@ -252,9 +252,7 @@ const buildModalTree = (spec: ModalSpec): DiscordNode => {
 const modalOutcome = (spec: ModalSpec, worker: boolean) => {
   const modal = buildModalTree(spec);
   try {
-    const value = worker
-      ? buildJsonModal(modal)
-      : (buildModal(modal) as unknown as { toJSON(): unknown }).toJSON();
+    const value = worker ? buildJsonModal(modal) : buildModal(modal).toJSON();
     return { ok: true as const, shape: shape(value) };
   } catch (error) {
     return { ok: false as const, error: String(error) };

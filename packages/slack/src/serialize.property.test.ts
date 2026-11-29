@@ -1,4 +1,5 @@
 import { BotNode } from "@arona/core";
+import type { KnownBlock } from "@slack/types";
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import { serializeBlocks } from "./serialize";
@@ -140,29 +141,13 @@ const build = (specs: ReadonlyArray<Spec>): BotNode => {
   return root;
 };
 
-type Block = {
-  readonly type: string;
-  readonly block_id?: string;
-  readonly text?: { readonly type: string; readonly text: string };
-  readonly accessory?: {
-    readonly type: string;
-    readonly action_id?: string;
-    readonly text?: { readonly text: string };
-  };
-  readonly elements?: ReadonlyArray<{
-    readonly type: string;
-    readonly action_id?: string;
-    readonly text?: { readonly text: string };
-  }>;
-};
-
 describe("slack block invariants", () => {
   it("only emits structurally valid blocks", () => {
     fc.assert(
       fc.property(fc.array(specArb, { maxLength: 5 }), (specs) => {
-        let blocks: ReadonlyArray<Block>;
+        let blocks: ReadonlyArray<KnownBlock>;
         try {
-          blocks = serializeBlocks(build(specs)) as unknown as ReadonlyArray<Block>;
+          blocks = serializeBlocks(build(specs));
         } catch {
           return;
         }
@@ -175,8 +160,10 @@ describe("slack block invariants", () => {
             expect(block.text?.text.length).toBeGreaterThan(0);
             if (block.accessory !== undefined) {
               expect(block.accessory.type).toBe("button");
-              expect(block.accessory.action_id).toBeTruthy();
-              expect(block.accessory.text?.text.length).toBeGreaterThan(0);
+              if (block.accessory.type === "button") {
+                expect(block.accessory.action_id).toBeTruthy();
+                expect(block.accessory.text.text.length).toBeGreaterThan(0);
+              }
             }
           }
           if (block.type === "actions") {
@@ -184,8 +171,10 @@ describe("slack block invariants", () => {
             expect(block.elements?.length ?? 0).toBeLessThanOrEqual(25);
             for (const element of block.elements ?? []) {
               expect(element.type).toBe("button");
-              expect(element.action_id).toBeTruthy();
-              expect(element.text?.text.length).toBeGreaterThan(0);
+              if (element.type === "button") {
+                expect(element.action_id).toBeTruthy();
+                expect(element.text.text.length).toBeGreaterThan(0);
+              }
             }
           }
         }

@@ -106,9 +106,9 @@ const copyOnWriteStore = (): Effect.Effect<MessageSessionStoreShape> =>
         Ref.get(ref).pipe(
           Effect.map((sessions) => {
             for (const session of sessions.values()) {
-              if (session.message?.id === messageId) return session.id;
+              if (session.message?.id === messageId) return Option.some(session.id);
             }
-            return undefined;
+            return Option.none<string>();
           }),
         ),
       close: (id: string) => write(id, true).pipe(Effect.asVoid),
@@ -117,7 +117,7 @@ const copyOnWriteStore = (): Effect.Effect<MessageSessionStoreShape> =>
       acquire: (_id: string, _owner: string, _ttlMs: number) => Effect.succeed(true),
       renew: (_id: string, _owner: string, _ttlMs: number) => Effect.succeed(true),
       release: (_id: string, _owner: string) => Effect.void,
-    } as unknown as MessageSessionStoreShape;
+    } satisfies MessageSessionStoreShape;
   });
 
 const measure = async (label: string, store: MessageSessionStoreShape): Promise<void> => {

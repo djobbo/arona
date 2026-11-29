@@ -10,7 +10,15 @@ import { describe, expect, it } from "vite-plus/test";
 import { ActionRow, Button, Container, Text } from "./components";
 import { AronaDiscordClient } from "./client";
 import { mountSessionMessage } from "./render";
-import { FakeChannel, fakeButtonInteraction, findButtonCustomId, findComponent } from "./testing";
+import {
+  asDiscordInteraction,
+  asDiscordMessage,
+  FakeChannel,
+  fakeButtonInteraction,
+  findButtonCustomId,
+  findComponent,
+} from "./testing";
+import type { AnyComponent } from "./interactions";
 import * as Discord from "./vocabulary";
 
 const CounterMessage = UiSchema.TaggedEnum({ ClickedIncrement: {} });
@@ -58,6 +66,10 @@ const fakeMessage = (edits: unknown[]) => ({
     edits.push(payload);
     return fakeMessage(edits);
   },
+  reply: async (payload: unknown) => {
+    edits.push(payload);
+    return fakeMessage(edits);
+  },
 });
 
 const fakeInteraction = (client: AronaDiscordClient, customId: string, message: unknown) => {
@@ -73,11 +85,12 @@ const fakeInteraction = (client: AronaDiscordClient, customId: string, message: 
     isModalSubmit: () => false,
     isAutocomplete: () => false,
     isRepliable: () => true,
+    reply: async () => undefined,
     deferUpdate: async () => {
       interaction.deferred = true;
     },
   };
-  return interaction;
+  return asDiscordInteraction(interaction);
 };
 
 describe("resumable messages", () => {
@@ -101,7 +114,7 @@ describe("resumable messages", () => {
     const customId = findButtonCustomId(channel.sent[0]);
     expect(customId).toBe(`ar1.${session.id}.0.a0`);
 
-    await root.interactionListener(fakeButtonInteraction(customId) as never);
+    await root.interactionListener(fakeButtonInteraction(customId));
     expect(textOf(channel.edits[0])).toBe("# Step: 1");
 
     const updated = await recordOf(store, session.id);
@@ -126,7 +139,7 @@ describe("resumable messages", () => {
     );
 
     const firstId = findButtonCustomId(channel.sent[0]);
-    await first.root.interactionListener(fakeButtonInteraction(firstId) as never);
+    await first.root.interactionListener(fakeButtonInteraction(firstId));
     expect(textOf(channel.edits[0])).toBe("# Step: 1");
     const record = await recordOf(store, first.session.id);
     await first.root.unmount();
@@ -140,14 +153,14 @@ describe("resumable messages", () => {
         store,
         componentKey: "SessionCounter",
         session: record,
-        resume: fakeMessage(edits) as never,
+        resume: asDiscordMessage(fakeMessage(edits)),
         skipInitial: true,
       },
     );
 
     expect(edits).toHaveLength(0);
     const resumedId = findButtonCustomId(channel.edits[0]);
-    await resumed.root.interactionListener(fakeButtonInteraction(resumedId) as never);
+    await resumed.root.interactionListener(fakeButtonInteraction(resumedId));
     expect(textOf(edits[0])).toBe("# Step: 2");
 
     const after = await recordOf(store, record.id);
@@ -177,12 +190,12 @@ describe("resumable messages", () => {
         clientId: "client",
         intents: [],
         sessions: store,
-      }).registerComponent("SessionCounter", Counter as never);
+      }).registerComponent("SessionCounter", Counter as AnyComponent);
 
     const firstClient = makeClient();
     const firstEdits: unknown[] = [];
     await firstClient.handleInteraction(
-      fakeInteraction(firstClient, initialId, fakeMessage(firstEdits)) as never,
+      fakeInteraction(firstClient, initialId, fakeMessage(firstEdits)),
     );
     expect(textOf(firstEdits[0])).toBe("# Step: 1");
 
@@ -194,7 +207,7 @@ describe("resumable messages", () => {
     const secondEdits: unknown[] = [];
     const versionOneId = findButtonCustomId(firstEdits[0]);
     await secondClient.handleInteraction(
-      fakeInteraction(secondClient, versionOneId, fakeMessage(secondEdits)) as never,
+      fakeInteraction(secondClient, versionOneId, fakeMessage(secondEdits)),
     );
     expect(textOf(secondEdits[0])).toBe("# Step: 2");
 
@@ -204,9 +217,7 @@ describe("resumable messages", () => {
 
     const healer = makeClient();
     const healedEdits: unknown[] = [];
-    await healer.handleInteraction(
-      fakeInteraction(healer, initialId, fakeMessage(healedEdits)) as never,
-    );
+    await healer.handleInteraction(fakeInteraction(healer, initialId, fakeMessage(healedEdits)));
     expect(textOf(healedEdits[0])).toBe("# Step: 2");
 
     const afterHeal = await recordOf(store, initial.session.id);

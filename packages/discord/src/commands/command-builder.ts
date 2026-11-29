@@ -17,18 +17,21 @@ import {
 } from "discord.js";
 import type { ChatInputCommandInteraction } from "discord.js";
 
+const asObject = <T>(value: unknown): T => {
+  if (typeof value !== "object" || value === null) throw new Error("Expected an object");
+  return value as T;
+};
+
 export class SlashCommandStringOption<
   Name extends string = never,
   Required extends boolean = false,
 > extends DJSSlashCommandStringOption {
-  // @ts-expect-error - Type inference issues with discord.js
   setName<N extends string>(name: N) {
-    return super.setName(name) as SlashCommandStringOption<N, Required>;
+    return asObject<this & SlashCommandStringOption<N, Required>>(super.setName(name));
   }
 
-  // @ts-expect-error - Type inference issues with discord.js
   setRequired<Req extends boolean>(required: Req) {
-    return super.setRequired(required) as SlashCommandStringOption<Name, Req>;
+    return asObject<this & SlashCommandStringOption<Name, Req>>(super.setRequired(required));
   }
 }
 
@@ -36,14 +39,12 @@ export class SlashCommandIntegerOption<
   Name extends string = never,
   Required extends boolean = false,
 > extends DJSSlashCommandIntegerOption {
-  // @ts-expect-error - Type inference issues with discord.js
   setName<N extends string>(name: N) {
-    return super.setName(name) as SlashCommandIntegerOption<N, Required>;
+    return asObject<this & SlashCommandIntegerOption<N, Required>>(super.setName(name));
   }
 
-  // @ts-expect-error - Type inference issues with discord.js
   setRequired<Req extends boolean>(required: Req) {
-    return super.setRequired(required) as SlashCommandIntegerOption<Name, Req>;
+    return asObject<this & SlashCommandIntegerOption<Name, Req>>(super.setRequired(required));
   }
 }
 
@@ -51,14 +52,12 @@ export class SlashCommandBooleanOption<
   Name extends string = never,
   Required extends boolean = false,
 > extends DJSSlashCommandBooleanOption {
-  // @ts-expect-error - Type inference issues with discord.js
   setName<N extends string>(name: N) {
-    return super.setName(name) as SlashCommandBooleanOption<N, Required>;
+    return asObject<this & SlashCommandBooleanOption<N, Required>>(super.setName(name));
   }
 
-  // @ts-expect-error - Type inference issues with discord.js
   setRequired<Req extends boolean>(required: Req) {
-    return super.setRequired(required) as SlashCommandBooleanOption<Name, Req>;
+    return asObject<this & SlashCommandBooleanOption<Name, Req>>(super.setRequired(required));
   }
 }
 
@@ -66,14 +65,12 @@ export class SlashCommandUserOption<
   Name extends string = never,
   Required extends boolean = false,
 > extends DJSSlashCommandUserOption {
-  // @ts-expect-error - Type inference issues with discord.js
   setName<N extends string>(name: N) {
-    return super.setName(name) as SlashCommandUserOption<N, Required>;
+    return asObject<this & SlashCommandUserOption<N, Required>>(super.setName(name));
   }
 
-  // @ts-expect-error - Type inference issues with discord.js
   setRequired<Req extends boolean>(required: Req) {
-    return super.setRequired(required) as SlashCommandUserOption<Name, Req>;
+    return asObject<this & SlashCommandUserOption<Name, Req>>(super.setRequired(required));
   }
 }
 
@@ -81,14 +78,12 @@ export class SlashCommandChannelOption<
   Name extends string = never,
   Required extends boolean = false,
 > extends DJSSlashCommandChannelOption {
-  // @ts-expect-error - Type inference issues with discord.js
   setName<N extends string>(name: N) {
-    return super.setName(name) as SlashCommandChannelOption<N, Required>;
+    return asObject<this & SlashCommandChannelOption<N, Required>>(super.setName(name));
   }
 
-  // @ts-expect-error - Type inference issues with discord.js
   setRequired<Req extends boolean>(required: Req) {
-    return super.setRequired(required) as SlashCommandChannelOption<Name, Req>;
+    return asObject<this & SlashCommandChannelOption<Name, Req>>(super.setRequired(required));
   }
 }
 
@@ -96,14 +91,12 @@ export class SlashCommandRoleOption<
   Name extends string = never,
   Required extends boolean = false,
 > extends DJSSlashCommandRoleOption {
-  // @ts-expect-error - Type inference issues with discord.js
   setName<N extends string>(name: N) {
-    return super.setName(name) as SlashCommandRoleOption<N, Required>;
+    return asObject<this & SlashCommandRoleOption<N, Required>>(super.setName(name));
   }
 
-  // @ts-expect-error - Type inference issues with discord.js
   setRequired<Req extends boolean>(required: Req) {
-    return super.setRequired(required) as SlashCommandRoleOption<Name, Req>;
+    return asObject<this & SlashCommandRoleOption<Name, Req>>(super.setRequired(required));
   }
 }
 
@@ -111,14 +104,12 @@ export class SlashCommandMentionableOption<
   Name extends string = never,
   Required extends boolean = false,
 > extends DJSSlashCommandMentionableOption {
-  // @ts-expect-error - Type inference issues with discord.js
   setName<N extends string>(name: N) {
-    return super.setName(name) as SlashCommandMentionableOption<N, Required>;
+    return asObject<this & SlashCommandMentionableOption<N, Required>>(super.setName(name));
   }
 
-  // @ts-expect-error - Type inference issues with discord.js
   setRequired<Req extends boolean>(required: Req) {
-    return super.setRequired(required) as SlashCommandMentionableOption<Name, Req>;
+    return asObject<this & SlashCommandMentionableOption<Name, Req>>(super.setRequired(required));
   }
 }
 
@@ -126,14 +117,12 @@ export class SlashCommandNumberOption<
   Name extends string = never,
   Required extends boolean = false,
 > extends DJSSlashCommandNumberOption {
-  // @ts-expect-error - Type inference issues with discord.js
   setName<N extends string>(name: N) {
-    return super.setName(name) as SlashCommandNumberOption<N, Required>;
+    return asObject<this & SlashCommandNumberOption<N, Required>>(super.setName(name));
   }
 
-  // @ts-expect-error - Type inference issues with discord.js
   setRequired<Req extends boolean>(required: Req) {
-    return super.setRequired(required) as SlashCommandNumberOption<Name, Req>;
+    return asObject<this & SlashCommandNumberOption<Name, Req>>(super.setRequired(required));
   }
 }
 
@@ -141,14 +130,12 @@ export class SlashCommandAttachmentOption<
   Name extends string = never,
   Required extends boolean = false,
 > extends DJSSlashCommandAttachmentOption {
-  // @ts-expect-error - Type inference issues with discord.js
   setName<N extends string>(name: N) {
-    return super.setName(name) as SlashCommandAttachmentOption<N, Required>;
+    return asObject<this & SlashCommandAttachmentOption<N, Required>>(super.setName(name));
   }
 
-  // @ts-expect-error - Type inference issues with discord.js
   setRequired<Req extends boolean>(required: Req) {
-    return super.setRequired(required) as SlashCommandAttachmentOption<Name, Req>;
+    return asObject<this & SlashCommandAttachmentOption<Name, Req>>(super.setRequired(required));
   }
 }
 
@@ -497,47 +484,45 @@ export function getTypedInteraction<Params>(
   command: SlashCommandBuilder<Params>,
   interaction: ChatInputCommandInteraction,
 ): SlashCommandInteraction<Params> {
-  const params = command.params.reduce(
-    (acc, { name, type }) => {
-      let value = null;
-      switch (type) {
-        case ApplicationCommandOptionType.String:
-          value = interaction.options.getString(name);
-          break;
-        case ApplicationCommandOptionType.Integer:
-          value = interaction.options.getInteger(name);
-          break;
-        case ApplicationCommandOptionType.Boolean:
-          value = interaction.options.getBoolean(name);
-          break;
-        case ApplicationCommandOptionType.User:
-          value = interaction.options.getUser(name);
-          break;
-        case ApplicationCommandOptionType.Channel:
-          value = interaction.options.getChannel(name);
-          break;
-        case ApplicationCommandOptionType.Role:
-          value = interaction.options.getRole(name);
-          break;
-        case ApplicationCommandOptionType.Mentionable:
-          value = interaction.options.getMentionable(name);
-          break;
-        case ApplicationCommandOptionType.Number:
-          value = interaction.options.getNumber(name);
-          break;
-        case ApplicationCommandOptionType.Attachment:
-          value = interaction.options.getAttachment(name);
-          break;
-        default:
-          value = interaction.options.get(name)?.value;
-          break;
-      }
-      acc[name] = value;
-      return acc;
-    },
-    {} as Record<string, unknown>,
-  );
+  const params = command.params.reduce((acc, { name, type }) => {
+    let value = null;
+    switch (type) {
+      case ApplicationCommandOptionType.String:
+        value = interaction.options.getString(name);
+        break;
+      case ApplicationCommandOptionType.Integer:
+        value = interaction.options.getInteger(name);
+        break;
+      case ApplicationCommandOptionType.Boolean:
+        value = interaction.options.getBoolean(name);
+        break;
+      case ApplicationCommandOptionType.User:
+        value = interaction.options.getUser(name);
+        break;
+      case ApplicationCommandOptionType.Channel:
+        value = interaction.options.getChannel(name);
+        break;
+      case ApplicationCommandOptionType.Role:
+        value = interaction.options.getRole(name);
+        break;
+      case ApplicationCommandOptionType.Mentionable:
+        value = interaction.options.getMentionable(name);
+        break;
+      case ApplicationCommandOptionType.Number:
+        value = interaction.options.getNumber(name);
+        break;
+      case ApplicationCommandOptionType.Attachment:
+        value = interaction.options.getAttachment(name);
+        break;
+      default:
+        value = interaction.options.get(name)?.value;
+        break;
+    }
+    acc[name] = value;
+    return acc;
+  }, asObject<Record<string, unknown>>({}));
 
-  (interaction as SlashCommandInteraction<Params>).params = params as Params;
-  return interaction as SlashCommandInteraction<Params>;
+  const typed = asObject<SlashCommandInteraction<Params>>(interaction);
+  typed.params = asObject<Params>(params);
+  return typed;
 }
