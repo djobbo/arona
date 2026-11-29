@@ -10,7 +10,10 @@ import type {
 } from "./types";
 
 /** A Slack client operation failed. */
-export class SlackClientError extends Schema.TaggedError<SlackClientError, { readonly brand: unique symbol }>()("SlackClientError", {
+export class SlackClientError extends Schema.TaggedError<
+  SlackClientError,
+  { readonly brand: unique symbol }
+>()("SlackClientError", {
   operation: Schema.String,
   message: Schema.String,
   cause: Schema.Defect(),
@@ -244,11 +247,10 @@ export class AronaSlackClient {
 
   destroy(): Effect.Effect<void, SlackClientError> {
     return Effect.gen({ self: this }, function* () {
-      yield* Effect.forEach(
-        [...this.#interactionRoots.values()],
-        (root) => root.close,
-        { discard: true, concurrency: "unbounded" },
-      );
+      yield* Effect.forEach([...this.#interactionRoots.values()], (root) => root.close, {
+        discard: true,
+        concurrency: "unbounded",
+      });
       this.#interactionRoots.clear();
       yield* Effect.tryPromise({
         try: () => this.#app.stop(),

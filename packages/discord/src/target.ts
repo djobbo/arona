@@ -101,15 +101,15 @@ export class DiscordMessageTarget extends BotMessageTarget<DiscordMessage, Messa
         const payload = this.#payload(snapshot, true);
 
         if (isMessage(this.#ref)) {
-          return this.#ref.reply(payload).pipe(
-            Effect.mapError(targetError("Discord did not return a message")),
-          );
+          return this.#ref
+            .reply(payload)
+            .pipe(Effect.mapError(targetError("Discord did not return a message")));
         }
 
         if (isSendable(this.#ref)) {
-          return this.#ref.send(payload).pipe(
-            Effect.mapError(targetError("Discord did not return a message")),
-          );
+          return this.#ref
+            .send(payload)
+            .pipe(Effect.mapError(targetError("Discord did not return a message")));
         }
 
         if (isInteraction(this.#ref)) {
@@ -137,7 +137,11 @@ export class DiscordMessageTarget extends BotMessageTarget<DiscordMessage, Messa
         );
       }
 
-      if (this.#options.ephemeral && isInteraction(this.#ref) && this.#ref.editReply !== undefined) {
+      if (
+        this.#options.ephemeral &&
+        isInteraction(this.#ref) &&
+        this.#ref.editReply !== undefined
+      ) {
         return this.#ref
           .editReply(this.#payload(snapshot, false))
           .pipe(Effect.as(current), Effect.mapError(targetError("Discord edit failed")));

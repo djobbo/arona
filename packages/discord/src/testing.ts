@@ -144,9 +144,9 @@ export const fakeButtonInteraction = (customId: string): FakeButtonInteraction =
     reply: () => Effect.undefined,
     showModal: () => Effect.void,
     deferUpdate: Effect.sync(() => {
-        interaction.deferred = true;
-        deferred.push(true);
-      }),
+      interaction.deferred = true;
+      deferred.push(true);
+    }),
   };
   return asFakeButtonInteraction(interaction);
 };

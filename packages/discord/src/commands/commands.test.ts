@@ -216,13 +216,13 @@ describe("SlashCommand", () => {
     await Effect.runPromise(
       command.handler(
         asDiscordInteraction({
-        commandName: "hello",
-        isChatInputCommand: () => true,
-        client,
-        options: new RestOptions({
-          options: [{ name: "name", type: ApplicationCommandOptionType.String, value: "world" }],
-        }),
-        send: (payload: unknown) => channel.send(payload),
+          commandName: "hello",
+          isChatInputCommand: () => true,
+          client,
+          options: new RestOptions({
+            options: [{ name: "name", type: ApplicationCommandOptionType.String, value: "world" }],
+          }),
+          send: (payload: unknown) => channel.send(payload),
         }),
         client,
       ),
@@ -316,8 +316,8 @@ describe("SlashCommand", () => {
       isRepliable: () => true,
       reply: () => Effect.undefined,
       deferUpdate: Effect.sync(() => {
-          interaction.deferred = true;
-        }),
+        interaction.deferred = true;
+      }),
     };
 
     await Effect.runPromise(second.handleInteraction(asDiscordInteraction(interaction)));

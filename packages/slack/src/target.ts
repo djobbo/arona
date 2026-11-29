@@ -42,9 +42,7 @@ export class SlackMessageTarget extends BotMessageTarget<SlackMessage, ReadonlyA
 
       if (!current) {
         const threadTs =
-          this.#options.replyInThread === false
-            ? undefined
-            : (this.#ref.thread_ts ?? this.#ref.ts);
+          this.#options.replyInThread === false ? undefined : (this.#ref.thread_ts ?? this.#ref.ts);
 
         return this.#client.chat
           .postMessage({

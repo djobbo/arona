@@ -695,12 +695,10 @@ export class RestInteraction implements DiscordInteraction {
       ephemeral: (Number(record.flags ?? 0) & EPHEMERAL_FLAG) !== 0,
       edit: (payload) => this.#editMessage(payload, String(record.id ?? "")),
       reply: (payload) =>
-        this.#rest
-          .createMessage(record.channel_id ?? this.#raw.channel_id ?? "", payload)
-          .pipe(
-            Effect.map((message) => this.#adopt(message)),
-            Effect.mapError((cause) => restError("createMessage", cause)),
-          ),
+        this.#rest.createMessage(record.channel_id ?? this.#raw.channel_id ?? "", payload).pipe(
+          Effect.map((message) => this.#adopt(message)),
+          Effect.mapError((cause) => restError("createMessage", cause)),
+        ),
     });
   }
 
@@ -837,12 +835,10 @@ export class RestInteraction implements DiscordInteraction {
   }
 
   followUp(payload: DiscordPayload): Effect.Effect<RestMessage, DiscordMessageError> {
-    return this.#rest
-      .followUp(this.applicationId, this.token, payload)
-      .pipe(
-        Effect.map((body) => this.#adopt(body)),
-        Effect.mapError((cause) => restError("followUp", cause)),
-      );
+    return this.#rest.followUp(this.applicationId, this.token, payload).pipe(
+      Effect.map((body) => this.#adopt(body)),
+      Effect.mapError((cause) => restError("followUp", cause)),
+    );
   }
 
   readonly deferUpdate: Effect.Effect<void, DiscordMessageError> = Effect.gen(
@@ -882,9 +878,7 @@ export class RestInteraction implements DiscordInteraction {
   showModal(modal: unknown): Effect.Effect<void, DiscordMessageError> {
     return Effect.gen({ self: this }, function* () {
       if (this.#mode === "deferred" || this.#responded) {
-        return yield* messageError(
-          "An interaction cannot show a modal after it was acknowledged",
-        );
+        return yield* messageError("An interaction cannot show a modal after it was acknowledged");
       }
       this.#modal = true;
       this.#replied = true;
@@ -1035,20 +1029,18 @@ export const createInteractionsHandler =
           respond: () => {},
           initialResponseSent: true,
         });
-        const work = options.client
-          .handleInteraction(interaction, { fresh: true })
-          .pipe(
-            Effect.ensuring(
-              options.client
-                .releaseSessionRoots
-                .pipe(Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause))))),
+        const work = options.client.handleInteraction(interaction, { fresh: true }).pipe(
+          Effect.ensuring(
+            options.client.releaseSessionRoots.pipe(
+              Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
             ),
-            Effect.catchCause((cause) =>
-              Effect.sync(() => {
-                onError(Cause.squash(cause));
-              }),
-            ),
-          );
+          ),
+          Effect.catchCause((cause) =>
+            Effect.sync(() => {
+              onError(Cause.squash(cause));
+            }),
+          ),
+        );
         yield* options.background === undefined
           ? Effect.forkDetach(work).pipe(Effect.asVoid)
           : options.background(work);
@@ -1071,9 +1063,9 @@ export const createInteractionsHandler =
           .handleInteraction(interaction, { fresh: true })
           .pipe(
             Effect.ensuring(
-              options.client
-                .releaseSessionRoots
-                .pipe(Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause))))),
+              options.client.releaseSessionRoots.pipe(
+                Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
+              ),
             ),
           ),
       );

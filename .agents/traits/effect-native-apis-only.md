@@ -17,4 +17,5 @@ purpose: Keeps the whole codebase Effect-native so dependency injection,
   interruption, retries, tracing, and resource safety compose consistently
   instead of breaking at Promise boundaries.
 ---
+
 Arona migrated its public render, command, session, REST, gateway, Slack, Cloudflare, CLI, and example entrypoints to Effects. Layers replace process-wide runtimes; Schema defines persisted sessions and typed errors; Deferred/Queue/Semaphore/Scope replace Promise coordination and setTimeout timers. Promise interop is limited to adapter modules for external SDKs.

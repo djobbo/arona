@@ -110,11 +110,12 @@ Register commands from typed JSON with `registerWorkerCommands` (dfx's
 bulk-set endpoint):
 
 ```ts
-yield* registerWorkerCommands({
-  applicationId,
-  guildId, // optional
-  commands: [counter.json],
-}).pipe(Effect.provide(DiscordRest.layer({ token })));
+yield *
+  registerWorkerCommands({
+    applicationId,
+    guildId, // optional
+    commands: [counter.json],
+  }).pipe(Effect.provide(DiscordRest.layer({ token })));
 ```
 
 Worker limitations:

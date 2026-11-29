@@ -25,9 +25,9 @@ const fakeInteraction = (customId: string) => {
     isModalSubmit: () => false,
     isRepliable: () => true,
     deferUpdate: Effect.sync(() => {
-        interaction.deferred = true;
-        interaction.deferredUpdates++;
-      }),
+      interaction.deferred = true;
+      interaction.deferredUpdates++;
+    }),
     showModal: vi.fn(() => Effect.void),
   };
   return interaction;

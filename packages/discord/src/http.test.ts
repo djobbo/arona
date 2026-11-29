@@ -176,16 +176,18 @@ describe("HTTP interactions", () => {
   it("resumes a component inline and returns the update as the response", async () => {
     const store = await memoryStore();
     const channel = new FakeChannel();
-    const first = await Effect.runPromise(mountSessionMessage(
-      channel.asRef(),
-      Counter,
-      {},
-      {
-        store,
-        componentKey: "HttpCounter",
-        sessionProps: {},
-      },
-    ));
+    const first = await Effect.runPromise(
+      mountSessionMessage(
+        channel.asRef(),
+        Counter,
+        {},
+        {
+          store,
+          componentKey: "HttpCounter",
+          sessionProps: {},
+        },
+      ),
+    );
     const customId = findButtonCustomId(channel.sent[0]);
     await Effect.runPromise(first.root.close);
 
@@ -299,16 +301,18 @@ describe("HTTP interactions", () => {
 
     const store = await memoryStore();
     const channel = new FakeChannel();
-    const first = await Effect.runPromise(mountSessionMessage(
-      channel.asRef(),
-      Form,
-      {},
-      {
-        store,
-        componentKey: "HttpForm",
-        sessionProps: {},
-      },
-    ));
+    const first = await Effect.runPromise(
+      mountSessionMessage(
+        channel.asRef(),
+        Form,
+        {},
+        {
+          store,
+          componentKey: "HttpForm",
+          sessionProps: {},
+        },
+      ),
+    );
     const customId = findButtonCustomId(channel.sent[0]);
     await Effect.runPromise(first.root.close);
 
@@ -326,7 +330,9 @@ describe("HTTP interactions", () => {
       data: { custom_id: customId, component_type: 2 },
       message: { id: "message", channel_id: "channel", flags: 0 },
     });
-    const opened = (await (await runHandler(handler, signedRequest(openBody), api.apiBase)).json()) as {
+    const opened = (await (
+      await runHandler(handler, signedRequest(openBody), api.apiBase)
+    ).json()) as {
       type: number;
       data: any;
     };
@@ -353,7 +359,9 @@ describe("HTTP interactions", () => {
       },
       message: { id: "message", channel_id: "channel", flags: 0 },
     });
-    const submitted = (await (await runHandler(handler, signedRequest(submitBody), api.apiBase)).json()) as {
+    const submitted = (await (
+      await runHandler(handler, signedRequest(submitBody), api.apiBase)
+    ).json()) as {
       type: number;
       data: unknown;
     };
@@ -371,8 +379,8 @@ describe("HTTP interactions", () => {
       publicKey: publicHex,
       autocomplete: (interaction) =>
         Effect.sync(() => {
-        focused = interaction.options.getFocused()?.name;
-        return [{ name: "Ada", value: "ada" }];
+          focused = interaction.options.getFocused()?.name;
+          return [{ name: "Ada", value: "ada" }];
         }),
     });
 
@@ -495,20 +503,24 @@ describe("HTTP interactions", () => {
     const body = JSON.stringify({ type: 1 });
     const signature = sign(null, Buffer.from(timestamp + body), privateKey).toString("hex");
     expect(
-      await Effect.runPromise(verifyDiscordSignature({
-        publicKey: publicHex,
-        signature,
-        timestamp,
-        body,
-      })),
+      await Effect.runPromise(
+        verifyDiscordSignature({
+          publicKey: publicHex,
+          signature,
+          timestamp,
+          body,
+        }),
+      ),
     ).toBe(true);
     expect(
-      await Effect.runPromise(verifyDiscordSignature({
-        publicKey: publicHex,
-        signature,
-        timestamp: "1",
-        body,
-      })),
+      await Effect.runPromise(
+        verifyDiscordSignature({
+          publicKey: publicHex,
+          signature,
+          timestamp: "1",
+          body,
+        }),
+      ),
     ).toBe(false);
   });
 });

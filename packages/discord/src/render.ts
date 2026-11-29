@@ -86,11 +86,7 @@ export const mountMessageScoped = <
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: MountMessageOptions = {},
-) =>
-  Effect.acquireRelease(
-    mountMessage(ref, component, props, options),
-    ({ root }) => root.close,
-  );
+) => Effect.acquireRelease(mountMessage(ref, component, props, options), ({ root }) => root.close);
 
 /** Renders a component into a Discord message and yields the message. */
 export const renderMessage = <
@@ -106,8 +102,12 @@ export const renderMessage = <
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: MountMessageOptions = {},
-): Effect.Effect<DiscordMessage, import("./errors").DiscordMessageError | import("@arona/core").MessageMountError | import("@arona/core").MessageTargetError> =>
-  mountMessage(ref, component, props, options).pipe(Effect.map(({ message }) => message));
+): Effect.Effect<
+  DiscordMessage,
+  | import("./errors").DiscordMessageError
+  | import("@arona/core").MessageMountError
+  | import("@arona/core").MessageTargetError
+> => mountMessage(ref, component, props, options).pipe(Effect.map(({ message }) => message));
 
 /** @deprecated Use `mountMessage` when you need the root. */
 export const render = mountMessage;

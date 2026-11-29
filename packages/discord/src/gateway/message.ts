@@ -54,21 +54,17 @@ export class GatewayMessage extends RestMessage {
         ...(raw.guild_id === undefined ? {} : { guildId: raw.guild_id }),
         client,
         send: (payload: unknown) =>
-          rest
-            .createMessage(channelId, payload as never)
-            .pipe(
-              Effect.map(adopt),
-              Effect.mapError((cause) => error("createMessage", cause)),
-            ),
+          rest.createMessage(channelId, payload as never).pipe(
+            Effect.map(adopt),
+            Effect.mapError((cause) => error("createMessage", cause)),
+          ),
       },
       raw,
       edit: (payload) =>
-        rest
-          .updateMessage(channelId, id, payload as never)
-          .pipe(
-            Effect.map(adopt),
-            Effect.mapError((cause) => error("updateMessage", cause)),
-          ),
+        rest.updateMessage(channelId, id, payload as never).pipe(
+          Effect.map(adopt),
+          Effect.mapError((cause) => error("updateMessage", cause)),
+        ),
       reply: (payload) =>
         rest
           .createMessage(channelId, {

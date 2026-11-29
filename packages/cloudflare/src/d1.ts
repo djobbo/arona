@@ -85,10 +85,7 @@ const rowToSession = (row: Row): MessageSession => {
     component: row.component,
     build: row.build,
     props: JSON.parse(row.props),
-    state:
-      row.state === null || row.state === ""
-        ? undefined
-        : JSON.parse(row.state),
+    state: row.state === null || row.state === "" ? undefined : JSON.parse(row.state),
     ...(message === undefined ? {} : { message }),
     ephemeral: row.ephemeral === 1,
     createdAt: row.created_at,
@@ -211,7 +208,10 @@ export const migrateD1 = (db: D1DatabaseLike): Effect.Effect<void, SessionStoreE
     discard: true,
   });
 
-const d1Store = (db: D1DatabaseLike, clock: () => number = nowMillis): MessageSessionStoreShape => ({
+const d1Store = (
+  db: D1DatabaseLike,
+  clock: () => number = nowMillis,
+): MessageSessionStoreShape => ({
   create: (session) =>
     runBound(
       db,

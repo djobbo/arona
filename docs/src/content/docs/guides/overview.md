@@ -263,10 +263,10 @@ Modal(h, {
 `mountMessage` returns a `DiscordMessageRoot` alongside the Discord message. Release it explicitly:
 
 ```ts
-const { message, root } = yield* mountMessage(interaction, App, props);
+const { message, root } = yield * mountMessage(interaction, App, props);
 
 // Later
-yield* root.close; // idempotent
+yield * root.close; // idempotent
 ```
 
 `root.close` closes the root Scope, clears `unmountAfter`, removes the root from

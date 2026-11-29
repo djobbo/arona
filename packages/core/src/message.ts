@@ -117,9 +117,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   }
 
   /** Routes one platform interaction through the root's serialized handler. */
-  get interactionListener(): (
-    interaction: Interaction,
-  ) => Effect.Effect<void, unknown> {
+  get interactionListener(): (interaction: Interaction) => Effect.Effect<void, unknown> {
     return (interaction) =>
       this.#interactionLock.withPermits(1)(
         Effect.suspend(() => {

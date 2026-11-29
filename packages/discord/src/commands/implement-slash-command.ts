@@ -99,8 +99,7 @@ export const bind = <Name extends string, Params>(
     Effect.gen(function* () {
       const params = yield* Effect.try({
         try: () => contract.parse(interaction.options),
-        catch: (cause) =>
-          new InvalidCommandParams({ command: contract.name, cause }),
+        catch: (cause) => new InvalidCommandParams({ command: contract.name, cause }),
       });
       const props = { interaction, params };
 

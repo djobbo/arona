@@ -1,14 +1,6 @@
 import { TelemetrySpans, withSpan } from "@arona/core";
 import { NodeSocket } from "@effect/platform-node";
-import {
-  Cause,
-  Deferred,
-  Effect,
-  Exit,
-  Option,
-  Scope,
-  Stream,
-} from "effect";
+import { Cause, Deferred, Effect, Exit, Option, Scope, Stream } from "effect";
 import type * as Socket from "effect/socket/Socket";
 import {
   commandSummaries,
@@ -23,9 +15,7 @@ import { RestInteraction, type RawDiscordInteraction } from "./http";
 import { DiscordRest } from "./rest";
 import { nodeWire } from "./wire-node";
 
-type Listener = (
-  ...args: ReadonlyArray<unknown>
-) => void | Effect.Effect<void, unknown>;
+type Listener = (...args: ReadonlyArray<unknown>) => void | Effect.Effect<void, unknown>;
 
 /** The typed events Arona emits. */
 export interface DiscordGatewayClientEvents {
@@ -177,10 +167,7 @@ export class DiscordGatewayClient extends DiscordClientCore {
       if (this.#user !== undefined) return this.#user;
       if (this.#ready !== undefined) return yield* Deferred.await(this.#ready);
 
-      const ready = Deferred.makeUnsafe<
-        DiscordUser,
-        import("./gateway/client").GatewayError
-      >();
+      const ready = Deferred.makeUnsafe<DiscordUser, import("./gateway/client").GatewayError>();
       this.#ready = ready;
       yield* Effect.forkIn(this.#scope)(
         this.#startGateway(ready).pipe(Effect.provide(NodeSocket.layerWebSocketConstructor)),
@@ -242,9 +229,7 @@ export class DiscordGatewayClient extends DiscordClientCore {
         });
         yield* Effect.forkIn(this.#scope)(
           this.handleInteraction(interaction).pipe(
-            Effect.catchCause((cause) =>
-              Effect.sync(() => console.error(Cause.squash(cause))),
-            ),
+            Effect.catchCause((cause) => Effect.sync(() => console.error(Cause.squash(cause)))),
           ),
         );
         yield* this.#emit(name, interaction);

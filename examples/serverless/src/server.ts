@@ -42,9 +42,7 @@ const program = Effect.gen(function* () {
   yield* Effect.acquireRelease(
     Effect.sync(() =>
       server.listen(port, () => {
-        console.log(
-          `HTTP interaction endpoint listening on http://localhost:${port}/interactions`,
-        );
+        console.log(`HTTP interaction endpoint listening on http://localhost:${port}/interactions`);
       }),
     ),
     (server) =>

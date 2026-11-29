@@ -51,9 +51,7 @@ class Recorder extends BotMessageTarget<number, number> {
   }
 }
 
-const withTarget = <A, E>(
-  run: (target: Recorder) => Effect.Effect<A, E>,
-): Effect.Effect<A, E> =>
+const withTarget = <A, E>(run: (target: Recorder) => Effect.Effect<A, E>): Effect.Effect<A, E> =>
   Effect.scoped(
     Effect.gen(function* () {
       const target = new Recorder();

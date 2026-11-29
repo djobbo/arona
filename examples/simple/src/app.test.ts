@@ -60,22 +60,22 @@ describe("simple example", () => {
     await Effect.runPromise(
       root.interactionListener(
         asDiscordInteraction({
-        customId: modal.customId,
-        replied: false,
-        deferred: false,
-        isButton: () => false,
-        isStringSelectMenu: () => false,
-        isAnySelectMenu: () => false,
-        isChatInputCommand: () => false,
-        isModalSubmit: () => true,
-        isRepliable: () => true,
-        reply: () => Effect.undefined,
-        deferUpdate: Effect.void,
-        fields: {
-          getTextInputValue: () => "submitted",
-          getCheckbox: () => true,
-          getRadioGroup: () => "pro",
-        },
+          customId: modal.customId,
+          replied: false,
+          deferred: false,
+          isButton: () => false,
+          isStringSelectMenu: () => false,
+          isAnySelectMenu: () => false,
+          isChatInputCommand: () => false,
+          isModalSubmit: () => true,
+          isRepliable: () => true,
+          reply: () => Effect.undefined,
+          deferUpdate: Effect.void,
+          fields: {
+            getTextInputValue: () => "submitted",
+            getCheckbox: () => true,
+            getRadioGroup: () => "pro",
+          },
         }),
       ),
     );

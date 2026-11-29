@@ -18,7 +18,9 @@ describe("counter example", () => {
     const payload = channel.sent[0] as { files: Array<{ name: string }> };
     expect(payload.files.map((file) => file.name)).toContain("counter.png");
 
-    await Effect.runPromise(root.interactionListener(fakeButtonInteraction(findButtonCustomId(channel.sent[0]))));
+    await Effect.runPromise(
+      root.interactionListener(fakeButtonInteraction(findButtonCustomId(channel.sent[0]))),
+    );
 
     expect(findComponent(channel.edits[0], (c) => c.type === 10)?.content).toBe("# Step: `1`");
     await Effect.runPromise(root.close);

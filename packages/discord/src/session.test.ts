@@ -89,8 +89,8 @@ const fakeInteraction = (client: DiscordGatewayClient, customId: string, message
     isRepliable: () => true,
     reply: () => Effect.undefined,
     deferUpdate: Effect.sync(() => {
-        interaction.deferred = true;
-      }),
+      interaction.deferred = true;
+    }),
   };
   return asDiscordInteraction(interaction);
 };
@@ -99,12 +99,14 @@ describe("resumable messages", () => {
   it("persists state after mount and after each interaction", async () => {
     const store = await memoryStore();
     const channel = new FakeChannel();
-    const { message, root, session } = await Effect.runPromise(mountSessionMessage(
-      channel.asRef(),
-      Counter,
-      {},
-      { store, componentKey: "SessionCounter", sessionProps: {} },
-    ));
+    const { message, root, session } = await Effect.runPromise(
+      mountSessionMessage(
+        channel.asRef(),
+        Counter,
+        {},
+        { store, componentKey: "SessionCounter", sessionProps: {} },
+      ),
+    );
 
     expect(message.id).toBe("message");
     const initial = await recordOf(store, session.id);
@@ -129,16 +131,18 @@ describe("resumable messages", () => {
   it("resumes a message in a fresh mount and continues from its state", async () => {
     const store = await memoryStore();
     const channel = new FakeChannel();
-    const first = await Effect.runPromise(mountSessionMessage(
-      channel.asRef(),
-      Counter,
-      {},
-      {
-        store,
-        componentKey: "SessionCounter",
-        sessionProps: {},
-      },
-    ));
+    const first = await Effect.runPromise(
+      mountSessionMessage(
+        channel.asRef(),
+        Counter,
+        {},
+        {
+          store,
+          componentKey: "SessionCounter",
+          sessionProps: {},
+        },
+      ),
+    );
 
     const firstId = findButtonCustomId(channel.sent[0]);
     await Effect.runPromise(first.root.interactionListener(fakeButtonInteraction(firstId)));
@@ -147,18 +151,20 @@ describe("resumable messages", () => {
     await Effect.runPromise(first.root.close);
 
     const edits: unknown[] = [];
-    const resumed = await Effect.runPromise(mountSessionMessage(
-      channel.asRef(),
-      Counter,
-      {},
-      {
-        store,
-        componentKey: "SessionCounter",
-        session: record,
-        resume: asDiscordMessage(fakeMessage(edits)),
-        skipInitial: true,
-      },
-    ));
+    const resumed = await Effect.runPromise(
+      mountSessionMessage(
+        channel.asRef(),
+        Counter,
+        {},
+        {
+          store,
+          componentKey: "SessionCounter",
+          session: record,
+          resume: asDiscordMessage(fakeMessage(edits)),
+          skipInitial: true,
+        },
+      ),
+    );
 
     expect(edits).toHaveLength(0);
     const resumedId = findButtonCustomId(channel.edits[0]);
@@ -173,16 +179,18 @@ describe("resumable messages", () => {
   it("resumes from a restarted client and heals a stale interaction", async () => {
     const store = await memoryStore();
     const channel = new FakeChannel();
-    const initial = await Effect.runPromise(mountSessionMessage(
-      channel.asRef(),
-      Counter,
-      {},
-      {
-        store,
-        componentKey: "SessionCounter",
-        sessionProps: {},
-      },
-    ));
+    const initial = await Effect.runPromise(
+      mountSessionMessage(
+        channel.asRef(),
+        Counter,
+        {},
+        {
+          store,
+          componentKey: "SessionCounter",
+          sessionProps: {},
+        },
+      ),
+    );
     const initialId = findButtonCustomId(channel.sent[0]);
     await Effect.runPromise(initial.root.close);
 
@@ -196,9 +204,11 @@ describe("resumable messages", () => {
 
     const firstClient = makeClient();
     const firstEdits: unknown[] = [];
-    await Effect.runPromise(firstClient.handleInteraction(
-      fakeInteraction(firstClient, initialId, fakeMessage(firstEdits)),
-    ));
+    await Effect.runPromise(
+      firstClient.handleInteraction(
+        fakeInteraction(firstClient, initialId, fakeMessage(firstEdits)),
+      ),
+    );
     expect(textOf(firstEdits[0])).toBe("# Step: 1");
 
     const afterFirst = await recordOf(store, initial.session.id);
@@ -208,9 +218,11 @@ describe("resumable messages", () => {
     const secondClient = makeClient();
     const secondEdits: unknown[] = [];
     const versionOneId = findButtonCustomId(firstEdits[0]);
-    await Effect.runPromise(secondClient.handleInteraction(
-      fakeInteraction(secondClient, versionOneId, fakeMessage(secondEdits)),
-    ));
+    await Effect.runPromise(
+      secondClient.handleInteraction(
+        fakeInteraction(secondClient, versionOneId, fakeMessage(secondEdits)),
+      ),
+    );
     expect(textOf(secondEdits[0])).toBe("# Step: 2");
 
     const afterSecond = await recordOf(store, initial.session.id);

@@ -49,9 +49,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
 const isRootClient = (value: unknown): value is RootClient =>
-  isRecord(value) &&
-  "addRoot" in value &&
-  "removeInteractionListener" in value;
+  isRecord(value) && "addRoot" in value && "removeInteractionListener" in value;
 
 const clientOf = (ref: InteractionRef): RootClient | undefined => {
   if (!isRecord(ref)) return undefined;
@@ -277,7 +275,9 @@ export const mountSessionMessageWith = <
             Effect.ensuring(
               store
                 .release(sessionId, owner)
-                .pipe(Effect.catchCause((cause) => Effect.logWarning("Session lease release", cause))),
+                .pipe(
+                  Effect.catchCause((cause) => Effect.logWarning("Session lease release", cause)),
+                ),
             ),
           );
         }),

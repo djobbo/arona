@@ -79,10 +79,9 @@ describe("message root lifecycle", () => {
             }),
           snapshot: Effect.succeed({}),
         });
-        yield* Effect.all(
-          [root.interactionListener(1), root.interactionListener(2)],
-          { concurrency: "unbounded" },
-        );
+        yield* Effect.all([root.interactionListener(1), root.interactionListener(2)], {
+          concurrency: "unbounded",
+        });
         expect(maxRunning).toBe(1);
         yield* root.close;
       }),

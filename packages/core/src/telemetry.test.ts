@@ -2,12 +2,12 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { Telemetry, configFromEnv, layer, withSpan } from "./telemetry";
 
-class TestFailure extends Schema.TaggedError<
-  TestFailure,
-  { readonly brand: unique symbol }
->()("TestFailure", {
-  message: Schema.String,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    message: Schema.String,
+  },
+) {}
 
 describe("configFromEnv", () => {
   it("is disabled without an endpoint", () => {
@@ -130,8 +130,7 @@ describe("telemetry layers", () => {
             const lines = log.mock.calls.map((call) => String(call[0]));
             expect(
               lines.some(
-                (line) =>
-                  line.includes("console.child") && line.includes("messaging.system=test"),
+                (line) => line.includes("console.child") && line.includes("messaging.system=test"),
               ),
             ).toBe(true);
             expect(lines.some((line) => line.includes("console.parent"))).toBe(true);

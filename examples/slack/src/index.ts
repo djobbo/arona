@@ -18,9 +18,7 @@ const program = Effect.gen(function* () {
     port: config.port,
   });
 
-  client.message(/hi/i, ({ message }) =>
-    renderMessage(message, App, {}).pipe(Effect.asVoid),
-  );
+  client.message(/hi/i, ({ message }) => renderMessage(message, App, {}).pipe(Effect.asVoid));
 
   yield* client.start();
   return yield* Effect.never;

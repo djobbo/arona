@@ -89,9 +89,7 @@ export interface DiscordClientCoreOptions {
 export const isWorkerInteractionRef = (
   value: unknown,
 ): value is import("./types").WorkerInteractionRef =>
-  typeof value === "object" &&
-  value !== null &&
-  "reply" in value;
+  typeof value === "object" && value !== null && "reply" in value;
 
 /**
  * The transport-neutral Discord client core: command registry, session
@@ -324,9 +322,7 @@ export class DiscordClientCore implements InteractionsClient {
       if (stale) {
         if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
           yield* interaction.deferUpdate.pipe(
-            Effect.catchCause((cause) =>
-              Effect.sync(() => console.error(Cause.squash(cause))),
-            ),
+            Effect.catchCause((cause) => Effect.sync(() => console.error(Cause.squash(cause)))),
           );
         }
         return true;

@@ -26,7 +26,10 @@ export interface DiscordPayload {
 }
 
 /** A REST operation failed. */
-export class DiscordRestError extends Schema.TaggedError<DiscordRestError, { readonly brand: unique symbol }>()("DiscordRestError", {
+export class DiscordRestError extends Schema.TaggedError<
+  DiscordRestError,
+  { readonly brand: unique symbol }
+>()("DiscordRestError", {
   operation: Schema.String,
   message: Schema.String,
   cause: Schema.Defect(),
@@ -188,10 +191,7 @@ const makeRest = (): Effect.Effect<DiscordRestShape, never, DiscordREST> =>
           "createMessage",
           withFiles(
             payload.files,
-            rest.createMessage(
-              channelId,
-              attachmentBody(payload) as Discord.MessageCreateRequest,
-            ),
+            rest.createMessage(channelId, attachmentBody(payload) as Discord.MessageCreateRequest),
           ),
         ),
       updateMessage: (channelId, messageId, payload) =>

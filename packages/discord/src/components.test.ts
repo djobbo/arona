@@ -297,21 +297,21 @@ describe("new component helpers", () => {
     await Effect.runPromise(
       root.interactionListener(
         asDiscordInteraction({
-        customId: select?.custom_id,
-        replied: false,
-        deferred: false,
-        isButton: () => false,
-        isChatInputCommand: () => false,
-        isStringSelectMenu: () => false,
-        reply: () => Effect.undefined,
-        isAnySelectMenu: () => true,
-        isUserSelectMenu: () => true,
-        isModalSubmit: () => false,
-        isRepliable: () => true,
-        deferUpdate: Effect.void,
-        users: Object.assign(new Map([["user-1", {}]]), {
-          firstKey: () => "user-1",
-        }),
+          customId: select?.custom_id,
+          replied: false,
+          deferred: false,
+          isButton: () => false,
+          isChatInputCommand: () => false,
+          isStringSelectMenu: () => false,
+          reply: () => Effect.undefined,
+          isAnySelectMenu: () => true,
+          isUserSelectMenu: () => true,
+          isModalSubmit: () => false,
+          isRepliable: () => true,
+          deferUpdate: Effect.void,
+          users: Object.assign(new Map([["user-1", {}]]), {
+            firstKey: () => "user-1",
+          }),
         }),
       ),
     );

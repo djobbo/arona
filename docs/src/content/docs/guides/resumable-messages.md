@@ -59,34 +59,36 @@ needs those operations; `update` is the concurrency primitive.
 import { mountSessionMessage } from "@arona/discord";
 import { Effect } from "effect";
 
-const sessions = yield* MessageSessionStore.pipe(
-  Effect.provide(layerFileNode("./.arona/sessions")),
-);
+const sessions =
+  yield * MessageSessionStore.pipe(Effect.provide(layerFileNode("./.arona/sessions")));
 
-const { root, session } = yield* mountSessionMessage(
-  interaction,
-  Counter,
-  {},
-  {
-    store: sessions,
-    componentKey: "counter",
-    sessionProps: {}, // must be serialisable for a durable store
-  },
-);
+const { root, session } =
+  yield *
+  mountSessionMessage(
+    interaction,
+    Counter,
+    {},
+    {
+      store: sessions,
+      componentKey: "counter",
+      sessionProps: {}, // must be serialisable for a durable store
+    },
+  );
 
 // Later, after a restart, pass the loaded record and the existing message:
-yield* mountSessionMessage(
-  interaction,
-  Counter,
-  {},
-  {
-    store: sessions,
-    componentKey: "counter",
-    session,
-    resume: interaction.message,
-    skipInitial: true,
-  },
-);
+yield *
+  mountSessionMessage(
+    interaction,
+    Counter,
+    {},
+    {
+      store: sessions,
+      componentKey: "counter",
+      session,
+      resume: interaction.message,
+      skipInitial: true,
+    },
+  );
 ```
 
 The first mount sends the message and stores its initial state at version `0`.

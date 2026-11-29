@@ -86,8 +86,8 @@ const fakeInteraction = (client: DiscordWorkerClient, customId: string, message?
     reply: () => Effect.undefined,
     showModal: () => Effect.void,
     deferUpdate: Effect.sync(() => {
-        interaction.deferred = true;
-      }),
+      interaction.deferred = true;
+    }),
   };
   return asDiscordInteraction(interaction);
 };
@@ -217,13 +217,13 @@ describe("Worker profile", () => {
     const channel = new FakeChannel();
     const first = await Effect.runPromise(
       mountJsonSessionMessage(
-      {
-        send: (payload: unknown) => channel.send(payload),
-        reply: (payload: unknown) => channel.send(payload),
-        client,
-      } satisfies WorkerInteractionRef,
-      Counter,
-      {},
+        {
+          send: (payload: unknown) => channel.send(payload),
+          reply: (payload: unknown) => channel.send(payload),
+          client,
+        } satisfies WorkerInteractionRef,
+        Counter,
+        {},
         { store, componentKey: "WorkerCounter", sessionProps: {} },
       ),
     );
@@ -236,7 +236,9 @@ describe("Worker profile", () => {
       Counter as AnyComponent,
     );
     const edits: unknown[] = [];
-    await Effect.runPromise(restarted.handleInteraction(fakeInteraction(restarted, customId, fakeMessage(edits))));
+    await Effect.runPromise(
+      restarted.handleInteraction(fakeInteraction(restarted, customId, fakeMessage(edits))),
+    );
     expect(textOf(edits[0])).toBe("# Count: 1");
   });
 

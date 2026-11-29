@@ -14,7 +14,10 @@ import type {
 } from "./types";
 
 /** The Slack renderer could not find a Web API client. */
-export class SlackRenderError extends Schema.TaggedError<SlackRenderError, { readonly brand: unique symbol }>()("SlackRenderError", {
+export class SlackRenderError extends Schema.TaggedError<
+  SlackRenderError,
+  { readonly brand: unique symbol }
+>()("SlackRenderError", {
   message: Schema.String,
 }) {}
 
@@ -70,7 +73,9 @@ export const mountMessage = <
   options: MountMessageOptions = {},
 ): Effect.Effect<
   { readonly message: SlackMessage; readonly root: SlackMessageRoot },
-  SlackRenderError | import("@arona/core").MessageMountError | import("@arona/core").MessageTargetError,
+  | SlackRenderError
+  | import("@arona/core").MessageMountError
+  | import("@arona/core").MessageTargetError,
   never
 > =>
   Effect.gen(function* () {
@@ -135,7 +140,9 @@ export const renderMessage = <
   options: MountMessageOptions = {},
 ): Effect.Effect<
   SlackMessage,
-  SlackRenderError | import("@arona/core").MessageMountError | import("@arona/core").MessageTargetError
+  | SlackRenderError
+  | import("@arona/core").MessageMountError
+  | import("@arona/core").MessageTargetError
 > => mountMessage(ref, component, props, options).pipe(Effect.map(({ message }) => message));
 
 /** @deprecated Use `mountMessage` when you need the root. */

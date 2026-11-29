@@ -5,10 +5,13 @@ import { Duration, Effect, Exit, Queue, Schema, Scope, Semaphore } from "effect"
 import { createAronaViteConfig } from "./config";
 
 /** A CLI operation failed. */
-export class CliError extends Schema.TaggedError<CliError, { readonly brand: unique symbol }>()("CliError", {
-  message: Schema.String,
-  cause: Schema.Defect(),
-}) {}
+export class CliError extends Schema.TaggedError<CliError, { readonly brand: unique symbol }>()(
+  "CliError",
+  {
+    message: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {}
 
 export interface DevOptions {
   /** Arguments forwarded to the bot process. */

@@ -23,7 +23,10 @@ import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "./telemetry";
 type AnyComponent = Component.Members<string, any, any, any, any, any, any, any>;
 
 /** The renderer could not be mounted or its first target message failed. */
-export class MessageMountError extends Schema.TaggedError<MessageMountError, { readonly brand: unique symbol }>()("MessageMountError", {
+export class MessageMountError extends Schema.TaggedError<
+  MessageMountError,
+  { readonly brand: unique symbol }
+>()("MessageMountError", {
   message: Schema.String,
   cause: Schema.Defect(),
 }) {}

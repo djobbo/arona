@@ -43,8 +43,10 @@ export class DiscordHost extends BaseBotHost {
   readonly #wire: DiscordWire;
   #nodesByCustomId = new Map<string, DiscordNode>();
   #waiters: Array<Deferred.Deferred<void>> = [];
-  #pendingModals: Array<{ readonly interaction: DiscordInteraction; readonly request: ModalRequest }> =
-    [];
+  #pendingModals: Array<{
+    readonly interaction: DiscordInteraction;
+    readonly request: ModalRequest;
+  }> = [];
 
   interaction: DiscordInteraction | null = null;
   modalShownFor: DiscordInteraction | null = null;
@@ -117,7 +119,9 @@ export class DiscordHost extends BaseBotHost {
   }
 
   /** Routes an interaction to the rendered node that owns it. */
-  dispatchInteraction(interaction: DiscordInteraction): Effect.Effect<boolean, DiscordMessageError> {
+  dispatchInteraction(
+    interaction: DiscordInteraction,
+  ): Effect.Effect<boolean, DiscordMessageError> {
     const type = Match.value(interaction).pipe(
       Match.when(
         (current) => current.isButton(),
@@ -201,23 +205,23 @@ export class DiscordHost extends BaseBotHost {
   }
 
   readonly #flushModals: Effect.Effect<void, DiscordMessageError> = Effect.suspend(() => {
-      const pending = this.#pendingModals;
-      this.#pendingModals = [];
-      return Effect.forEach(
-        pending,
-        ({ interaction, request }) => {
-          if (
-            !interaction.isRepliable() ||
-            interaction.isModalSubmit() ||
-            (typeof interaction.isAutocomplete === "function" && interaction.isAutocomplete())
-          ) {
-            return Effect.void;
-          }
-          return interaction.showModal(request.builder).pipe(Effect.asVoid);
-        },
-        { discard: true },
-      );
-    });
+    const pending = this.#pendingModals;
+    this.#pendingModals = [];
+    return Effect.forEach(
+      pending,
+      ({ interaction, request }) => {
+        if (
+          !interaction.isRepliable() ||
+          interaction.isModalSubmit() ||
+          (typeof interaction.isAutocomplete === "function" && interaction.isAutocomplete())
+        ) {
+          return Effect.void;
+        }
+        return interaction.showModal(request.builder).pipe(Effect.asVoid);
+      },
+      { discard: true },
+    );
+  });
 
   #acknowledge(interaction: DiscordInteraction): Effect.Effect<void, DiscordMessageError> {
     return Effect.suspend(() => {
@@ -225,9 +229,7 @@ export class DiscordHost extends BaseBotHost {
         return Effect.void;
       }
       return interaction.deferUpdate.pipe(
-        Effect.catchCause((cause) =>
-          Effect.logError("Failed to acknowledge interaction", cause),
-        ),
+        Effect.catchCause((cause) => Effect.logError("Failed to acknowledge interaction", cause)),
       );
     });
   }
@@ -239,7 +241,10 @@ export interface DiscordHostLayerOptions {
 }
 
 /** Creates a host wired to a message target. */
-export const create = (target: DiscordMessageTarget, options: DiscordHostLayerOptions): DiscordHost =>
+export const create = (
+  target: DiscordMessageTarget,
+  options: DiscordHostLayerOptions,
+): DiscordHost =>
   new DiscordHost({
     ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
     wire: options.wire,

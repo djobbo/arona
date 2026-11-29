@@ -3,13 +3,13 @@ import { targetMachine, transition, type TargetState } from "./state-machine";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "./telemetry";
 
 /** A target could not create or edit a platform message. */
-export class MessageTargetError extends Schema.TaggedError<MessageTargetError, { readonly brand: unique symbol }>()(
-  "MessageTargetError",
-  {
-    message: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {}
+export class MessageTargetError extends Schema.TaggedError<
+  MessageTargetError,
+  { readonly brand: unique symbol }
+>()("MessageTargetError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
 /** What a platform target must provide to the shared message lifecycle. */
 export interface MessageTarget<Message, Snapshot> {
@@ -37,7 +37,10 @@ export interface MessageTarget<Message, Snapshot> {
  * Platforms implement `send` for their edit API and `fingerprint` to skip
  * snapshots that did not actually change.
  */
-export abstract class BotMessageTarget<Message, Snapshot> implements MessageTarget<Message, Snapshot> {
+export abstract class BotMessageTarget<Message, Snapshot> implements MessageTarget<
+  Message,
+  Snapshot
+> {
   /** The platform this target sends to, such as `discord` or `slack`. */
   readonly platform: string;
   readonly #ready = Deferred.makeUnsafe<Message, MessageTargetError>();
@@ -236,4 +239,3 @@ export abstract class BotMessageTarget<Message, Snapshot> implements MessageTarg
     );
   }
 }
-

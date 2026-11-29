@@ -81,10 +81,7 @@ const buttons = (value: unknown) => {
   return out;
 };
 
-const fakeButton = (
-  customId: string,
-  showModal?: (builder: unknown) => Effect.Effect<void>,
-) => {
+const fakeButton = (customId: string, showModal?: (builder: unknown) => Effect.Effect<void>) => {
   const interaction = {
     customId,
     replied: false,
@@ -97,8 +94,8 @@ const fakeButton = (
     reply: () => Effect.undefined,
     ...(showModal === undefined ? {} : { showModal }),
     deferUpdate: Effect.sync(() => {
-        interaction.deferred = true;
-      }),
+      interaction.deferred = true;
+    }),
   };
   return asDiscordInteraction(interaction);
 };
@@ -117,8 +114,8 @@ const fakeSelect = (customId: string, values: string[]) => {
     isRepliable: () => true,
     reply: () => Effect.undefined,
     deferUpdate: Effect.sync(() => {
-        interaction.deferred = true;
-      }),
+      interaction.deferred = true;
+    }),
   };
   return asDiscordInteraction(interaction);
 };
@@ -138,8 +135,8 @@ const fakeModal = (customId: string, values: Record<string, string>) => {
     isRepliable: () => true,
     reply: () => Effect.undefined,
     deferUpdate: Effect.sync(() => {
-        interaction.deferred = true;
-      }),
+      interaction.deferred = true;
+    }),
   };
   return asDiscordInteraction(interaction);
 };
@@ -150,14 +147,16 @@ const layerFor = (result: (args: { query: string; page: number }) => SearchResul
 describe("rick-and-morty example", () => {
   it("renders the search, character display, select, and navigation", async () => {
     const channel = new FakeChannel();
-    const { root } = await Effect.runPromise(mountMessage(
-      channel.asRef(),
-      App,
-      { query: "rick" },
-      {
-        layer: layerFor(() => loaded()),
-      },
-    ));
+    const { root } = await Effect.runPromise(
+      mountMessage(
+        channel.asRef(),
+        App,
+        { query: "rick" },
+        {
+          layer: layerFor(() => loaded()),
+        },
+      ),
+    );
 
     await settle();
     const view = payload(channel);
@@ -205,14 +204,16 @@ describe("rick-and-morty example", () => {
 
   it("shows the empty state when the query returns no characters", async () => {
     const channel = new FakeChannel();
-    const { root } = await Effect.runPromise(mountMessage(
-      channel.asRef(),
-      App,
-      { query: "missing" },
-      {
-        layer: layerFor(() => empty),
-      },
-    ));
+    const { root } = await Effect.runPromise(
+      mountMessage(
+        channel.asRef(),
+        App,
+        { query: "missing" },
+        {
+          layer: layerFor(() => empty),
+        },
+      ),
+    );
 
     await settle();
     const view = payload(channel);
@@ -236,14 +237,16 @@ describe("rick-and-morty example", () => {
 
   it("updates the character display when the selection changes", async () => {
     const channel = new FakeChannel();
-    const { root } = await Effect.runPromise(mountMessage(
-      channel.asRef(),
-      App,
-      { query: "rick" },
-      {
-        layer: layerFor(() => loaded()),
-      },
-    ));
+    const { root } = await Effect.runPromise(
+      mountMessage(
+        channel.asRef(),
+        App,
+        { query: "rick" },
+        {
+          layer: layerFor(() => loaded()),
+        },
+      ),
+    );
     await settle();
 
     const select = findComponent(payload(channel), (component) => component.type === 3);
@@ -264,14 +267,16 @@ describe("rick-and-morty example", () => {
 
   it("navigates pages with the arrow buttons", async () => {
     const channel = new FakeChannel();
-    const { root } = await Effect.runPromise(mountMessage(
-      channel.asRef(),
-      App,
-      { query: "rick" },
-      {
-        layer: layerFor(({ page }) => loaded(page === 1 ? [character, morty] : [summer], page)),
-      },
-    ));
+    const { root } = await Effect.runPromise(
+      mountMessage(
+        channel.asRef(),
+        App,
+        { query: "rick" },
+        {
+          layer: layerFor(({ page }) => loaded(page === 1 ? [character, morty] : [summer], page)),
+        },
+      ),
+    );
     await settle();
 
     const next = buttons(payload(channel)).find((button) => button.label === ">");
@@ -294,21 +299,27 @@ describe("rick-and-morty example", () => {
 
   it("opens the search modal and searches on submit", async () => {
     const channel = new FakeChannel();
-    const { root } = await Effect.runPromise(mountMessage(
-      channel.asRef(),
-      App,
-      { query: "rick" },
-      {
-        layer: layerFor(({ query }) =>
-          query === "morty" ? { characters: [morty], pageMetadata: pageMetadata(1, 1) } : loaded(),
-        ),
-      },
-    ));
+    const { root } = await Effect.runPromise(
+      mountMessage(
+        channel.asRef(),
+        App,
+        { query: "rick" },
+        {
+          layer: layerFor(({ query }) =>
+            query === "morty"
+              ? { characters: [morty], pageMetadata: pageMetadata(1, 1) }
+              : loaded(),
+          ),
+        },
+      ),
+    );
     await settle();
 
     const search = buttons(payload(channel)).find((button) => button.label === "Search");
     const showModal = vi.fn((_builder: unknown) => Effect.void);
-    await Effect.runPromise(root.interactionListener(fakeButton(String(search?.custom_id), showModal)));
+    await Effect.runPromise(
+      root.interactionListener(fakeButton(String(search?.custom_id), showModal)),
+    );
 
     expect(showModal).toHaveBeenCalledOnce();
     const modal = showModal.mock.calls[0]?.[0] as {
@@ -319,7 +330,9 @@ describe("rick-and-morty example", () => {
     expect(modal.title).toBe("Search Character");
     expect(JSON.stringify(modal.components)).toContain("Search for a character by name");
 
-    await Effect.runPromise(root.interactionListener(fakeModal(modal.custom_id, { search: "morty" })));
+    await Effect.runPromise(
+      root.interactionListener(fakeModal(modal.custom_id, { search: "morty" })),
+    );
     await settle();
 
     const view = payload(channel);
