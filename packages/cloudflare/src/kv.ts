@@ -1,4 +1,7 @@
 import {
+  advanceError,
+  advanceSession,
+  checkSessionMutable,
   MessageSessionStore,
   type MessageSession,
   type MessageSessionStoreShape,
@@ -134,12 +137,15 @@ const allSessions = (
  * same version and overwrite each other. Use `layerD1` when correctness under
  * concurrency matters.
  */
-const kvStore = (kv: KVNamespaceLike): MessageSessionStoreShape => ({
+const kvStore = (
+  kv: KVNamespaceLike,
+  clock: () => number = Date.now,
+): MessageSessionStoreShape => ({
   create: (session) =>
     Effect.gen(function* () {
       const existing = yield* read(kv, session.id);
       if (Option.isSome(existing)) {
-        return yield* Effect.fail(new SessionAlreadyExists({ id: session.id }));
+        return yield* new SessionAlreadyExists({ id: session.id });
       }
       yield* writeSession(kv, session);
     }),
@@ -149,64 +155,62 @@ const kvStore = (kv: KVNamespaceLike): MessageSessionStoreShape => ({
   update: (id, expectedVersion, update) =>
     Effect.gen(function* () {
       const found = yield* read(kv, id);
-      if (Option.isNone(found)) return yield* Effect.fail(new SessionNotFound({ id }));
+      if (Option.isNone(found)) return yield* new SessionNotFound({ id });
       const current = found.value;
+      const blocked = checkSessionMutable(current, clock());
+      if (blocked !== undefined) return yield* blocked;
       if (current.version !== expectedVersion) {
-        return yield* Effect.fail(
-          new SessionConflict({
-            id,
-            expected: expectedVersion,
-            actual: current.version,
-          }),
-        );
+        return yield* new SessionConflict({
+          id,
+          expected: expectedVersion,
+          actual: current.version,
+        });
       }
-      const next: MessageSession = {
-        ...update(current),
-        id,
-        createdAt: current.createdAt,
-        version: expectedVersion + 1,
-        updatedAt: Date.now(),
-      };
-      yield* writeSession(kv, next);
-      return next;
+      const advanced = advanceSession(current, { type: "update", now: clock(), update });
+      if (advanced._tag !== "ok") return yield* advanceError(id, advanced);
+      yield* writeSession(kv, advanced.session);
+      return advanced.session;
     }),
 
   setState: (id, expectedVersion, state) =>
     Effect.gen(function* () {
       const found = yield* read(kv, id);
-      if (Option.isNone(found)) return yield* Effect.fail(new SessionNotFound({ id }));
+      if (Option.isNone(found)) return yield* new SessionNotFound({ id });
       const current = found.value;
+      const blocked = checkSessionMutable(current, clock());
+      if (blocked !== undefined) return yield* blocked;
       if (current.version !== expectedVersion) {
-        return yield* Effect.fail(
-          new SessionConflict({
-            id,
-            expected: expectedVersion,
-            actual: current.version,
-          }),
-        );
+        return yield* new SessionConflict({
+          id,
+          expected: expectedVersion,
+          actual: current.version,
+        });
       }
-      const next: MessageSession = {
-        ...current,
-        status: "active",
-        state,
-        updatedAt: Date.now(),
-      };
-      yield* writeSession(kv, next);
-      return next;
+      const advanced = advanceSession(current, { type: "setState", now: clock(), state });
+      if (advanced._tag !== "ok") return yield* advanceError(id, advanced);
+      yield* writeSession(kv, advanced.session);
+      return advanced.session;
     }),
 
   attachMessage: (id, message) =>
     Effect.gen(function* () {
       const found = yield* read(kv, id);
-      if (Option.isNone(found)) return yield* Effect.fail(new SessionNotFound({ id }));
+      if (Option.isNone(found)) return yield* new SessionNotFound({ id });
       const current = found.value;
+      const blocked = checkSessionMutable(current, clock());
+      if (blocked !== undefined) return yield* blocked;
+      const advanced = advanceSession(current, {
+        type: "attachMessage",
+        now: clock(),
+        message,
+      });
+      if (advanced._tag !== "ok") return yield* advanceError(id, advanced);
       const previous = current.message?.id;
-      const next: MessageSession = { ...current, message, updatedAt: Date.now() };
-      yield* writeSession(kv, next);
+      yield* writeSession(kv, advanced.session);
       if (previous !== undefined && previous !== message.id) {
         yield* deleteMessageIndex(kv, previous);
       }
-      return next;
+      return advanced.session;
     }),
 
   findByMessage: (messageId) =>
@@ -221,18 +225,12 @@ const kvStore = (kv: KVNamespaceLike): MessageSessionStoreShape => ({
   close: (id) =>
     Effect.gen(function* () {
       const found = yield* read(kv, id);
-      if (Option.isNone(found)) return yield* Effect.fail(new SessionNotFound({ id }));
-      const current = found.value;
-      const next: MessageSession = {
-        ...current,
-        status: "closed",
-        version: current.version + 1,
-        updatedAt: Date.now(),
-      };
-      yield* put(kv, next);
-      if (current.message !== undefined) {
-        yield* deleteMessageIndex(kv, current.message.id);
-      }
+      if (Option.isNone(found)) return yield* new SessionNotFound({ id });
+      const advanced = advanceSession(found.value, { type: "close", now: clock() });
+      if (advanced._tag !== "ok") return yield* Effect.die(new Error(`close(${id}) cannot fail`));
+      // Keep the message index until sweep, matching the other stores: a late
+      // interaction can still find the record and observe that it is closed.
+      yield* put(kv, advanced.session);
     }),
 
   sweep: (now) =>
@@ -258,22 +256,23 @@ const kvStore = (kv: KVNamespaceLike): MessageSessionStoreShape => ({
       return removed;
     }),
 
-  listActive: () =>
-    allSessions(kv).pipe(
-      Effect.map((sessions) =>
-        sessions.filter(
-          (session) =>
-            session.status !== "closed" &&
-            (session.expiresAt === undefined || session.expiresAt > Date.now()),
-        ),
+  listActive: allSessions(kv).pipe(
+    Effect.map((sessions) =>
+      sessions.filter(
+        (session) =>
+          session.status !== "closed" &&
+          (session.expiresAt === undefined || session.expiresAt > clock()),
       ),
     ),
+  ),
 
   acquire: (id, owner, ttlMs) =>
     Effect.gen(function* () {
       const session = yield* read(kv, id);
-      if (Option.isNone(session)) return yield* Effect.fail(new SessionNotFound({ id }));
-      const now = Date.now();
+      if (Option.isNone(session)) return yield* new SessionNotFound({ id });
+      const now = clock();
+      const blocked = checkSessionMutable(session.value, now);
+      if (blocked !== undefined) return yield* blocked;
       const held = yield* readLease(kv, id);
       if (held !== undefined && held.until > now && held.owner !== owner) return false;
       yield* writeLease(kv, id, { owner, until: now + ttlMs });
@@ -283,9 +282,11 @@ const kvStore = (kv: KVNamespaceLike): MessageSessionStoreShape => ({
   renew: (id, owner, ttlMs) =>
     Effect.gen(function* () {
       const session = yield* read(kv, id);
-      if (Option.isNone(session)) return yield* Effect.fail(new SessionNotFound({ id }));
+      if (Option.isNone(session)) return yield* new SessionNotFound({ id });
+      const now = clock();
+      const blocked = checkSessionMutable(session.value, now);
+      if (blocked !== undefined) return yield* blocked;
       const held = yield* readLease(kv, id);
-      const now = Date.now();
       if (held?.owner !== owner || held.until <= now) return false;
       yield* writeLease(kv, id, { owner, until: now + ttlMs });
       return true;
@@ -303,7 +304,10 @@ const kvStore = (kv: KVNamespaceLike): MessageSessionStoreShape => ({
 });
 
 /** A KV-backed store. Prefer D1 under concurrent traffic. */
-export const kvSessionStore = (kv: KVNamespaceLike): MessageSessionStoreShape => kvStore(kv);
+export const kvSessionStore = (
+  kv: KVNamespaceLike,
+  clock: () => number = Date.now,
+): MessageSessionStoreShape => kvStore(kv, clock);
 
 export const layerKv = (kv: KVNamespaceLike): Layer.Layer<MessageSessionStore> =>
   Layer.succeed(MessageSessionStore, kvStore(kv));

@@ -1,4 +1,7 @@
 import {
+  advanceError,
+  advanceSession,
+  checkSessionMutable,
   MessageSessionStore,
   type MessageSession,
   type MessageSessionStatus,
@@ -189,14 +192,12 @@ const conflictOrMissing = (
 ): Effect.Effect<never, SessionStoreError | SessionNotFound | SessionConflict> =>
   Effect.gen(function* () {
     const found = yield* getRow(db, id);
-    if (Option.isNone(found)) return yield* Effect.fail(new SessionNotFound({ id }));
-    return yield* Effect.fail(
-      new SessionConflict({
-        id,
-        expected,
-        actual: found.value.version,
-      }),
-    );
+    if (Option.isNone(found)) return yield* new SessionNotFound({ id });
+    return yield* new SessionConflict({
+      id,
+      expected,
+      actual: found.value.version,
+    });
   });
 
 /** Applies the store schema. Alchemy can apply this at deploy instead. */
@@ -205,7 +206,7 @@ export const migrateD1 = (db: D1DatabaseLike): Effect.Effect<void, SessionStoreE
     discard: true,
   });
 
-const d1Store = (db: D1DatabaseLike): MessageSessionStoreShape => ({
+const d1Store = (db: D1DatabaseLike, clock: () => number = Date.now): MessageSessionStoreShape => ({
   create: (session) =>
     runBound(
       db,
@@ -224,24 +225,20 @@ const d1Store = (db: D1DatabaseLike): MessageSessionStoreShape => ({
   update: (id, expectedVersion, update) =>
     Effect.gen(function* () {
       const found = yield* getRow(db, id);
-      if (Option.isNone(found)) return yield* Effect.fail(new SessionNotFound({ id }));
+      if (Option.isNone(found)) return yield* new SessionNotFound({ id });
       const current = found.value;
+      const blocked = checkSessionMutable(current, clock());
+      if (blocked !== undefined) return yield* blocked;
       if (current.version !== expectedVersion) {
-        return yield* Effect.fail(
-          new SessionConflict({
-            id,
-            expected: expectedVersion,
-            actual: current.version,
-          }),
-        );
+        return yield* new SessionConflict({
+          id,
+          expected: expectedVersion,
+          actual: current.version,
+        });
       }
-      const next: MessageSession = {
-        ...update(current),
-        id,
-        createdAt: current.createdAt,
-        version: expectedVersion + 1,
-        updatedAt: Date.now(),
-      };
+      const advanced = advanceSession(current, { type: "update", now: clock(), update });
+      if (advanced._tag !== "ok") return yield* advanceError(id, advanced);
+      const next = advanced.session;
       const result = yield* runBound(
         db,
         `UPDATE ${TABLE}
@@ -257,30 +254,54 @@ const d1Store = (db: D1DatabaseLike): MessageSessionStoreShape => ({
 
   setState: (id, expectedVersion, state) =>
     Effect.gen(function* () {
+      const found = yield* getRow(db, id);
+      if (Option.isNone(found)) return yield* new SessionNotFound({ id });
+      const advanced = advanceSession(found.value, { type: "setState", now: clock(), state });
+      if (advanced._tag !== "ok") return yield* advanceError(id, advanced);
       const result = yield* runBound(
         db,
         `UPDATE ${TABLE}
-         SET state = ?, status = 'active', updated_at = ?
+         SET state = ?, status = ?, updated_at = ?
          WHERE id = ? AND version = ?`,
-        [JSON.stringify(state), Date.now(), id, expectedVersion],
+        [
+          advanced.session.state === undefined ? null : JSON.stringify(advanced.session.state),
+          advanced.session.status,
+          advanced.session.updatedAt,
+          id,
+          expectedVersion,
+        ],
       );
       if (changesOf(result) === 0) return yield* conflictOrMissing(db, id, expectedVersion);
-      const found = yield* getRow(db, id);
-      return Option.isNone(found) ? yield* Effect.fail(new SessionNotFound({ id })) : found.value;
+      const after = yield* getRow(db, id);
+      return Option.isNone(after) ? yield* new SessionNotFound({ id }) : after.value;
     }),
 
   attachMessage: (id, message) =>
     Effect.gen(function* () {
+      const found = yield* getRow(db, id);
+      if (Option.isNone(found)) return yield* new SessionNotFound({ id });
+      const advanced = advanceSession(found.value, {
+        type: "attachMessage",
+        now: clock(),
+        message,
+      });
+      if (advanced._tag !== "ok") return yield* advanceError(id, advanced);
       const result = yield* runBound(
         db,
         `UPDATE ${TABLE}
          SET message_id = ?, channel_id = ?, guild_id = ?, updated_at = ?
          WHERE id = ?`,
-        [message.id, message.channelId ?? null, message.guildId ?? null, Date.now(), id],
+        [
+          message.id,
+          message.channelId ?? null,
+          message.guildId ?? null,
+          advanced.session.updatedAt,
+          id,
+        ],
       );
-      if (changesOf(result) === 0) return yield* Effect.fail(new SessionNotFound({ id }));
-      const found = yield* getRow(db, id);
-      return Option.isNone(found) ? yield* Effect.fail(new SessionNotFound({ id })) : found.value;
+      if (changesOf(result) === 0) return yield* new SessionNotFound({ id });
+      const after = yield* getRow(db, id);
+      return Option.isNone(after) ? yield* new SessionNotFound({ id }) : after.value;
     }),
 
   findByMessage: (messageId) =>
@@ -289,15 +310,19 @@ const d1Store = (db: D1DatabaseLike): MessageSessionStoreShape => ({
     ]).pipe(Effect.map((row) => Option.fromNullishOr(row?.id))),
 
   close: (id) =>
-    runBound(
-      db,
-      `UPDATE ${TABLE} SET status = 'closed', version = version + 1, updated_at = ? WHERE id = ?`,
-      [Date.now(), id],
-    ).pipe(
-      Effect.flatMap((result) =>
-        changesOf(result) === 0 ? Effect.fail(new SessionNotFound({ id })) : Effect.void,
-      ),
-    ),
+    Effect.gen(function* () {
+      const result = yield* runBound(
+        db,
+        `UPDATE ${TABLE}
+         SET status = 'closed', version = version + 1, updated_at = ?
+         WHERE id = ? AND status != 'closed'`,
+        [clock(), id],
+      );
+      if (changesOf(result) > 0) return;
+      const found = yield* getRow(db, id);
+      if (Option.isNone(found)) return yield* new SessionNotFound({ id });
+      // Already closed: close is idempotent.
+    }),
 
   sweep: (now) =>
     runBound(
@@ -306,43 +331,50 @@ const d1Store = (db: D1DatabaseLike): MessageSessionStoreShape => ({
       [now],
     ).pipe(Effect.map(changesOf)),
 
-  listActive: () =>
-    all<Row>(
-      db,
-      `SELECT ${COLUMNS} FROM ${TABLE}
+  listActive: all<Row>(
+    db,
+    `SELECT ${COLUMNS} FROM ${TABLE}
        WHERE status != 'closed' AND (expires_at IS NULL OR expires_at > ?)`,
-      [Date.now()],
-    ).pipe(Effect.map((rows) => rows.map(rowToSession))),
+    [clock()],
+  ).pipe(Effect.map((rows) => rows.map(rowToSession))),
 
   acquire: (id, owner, ttlMs) =>
     Effect.gen(function* () {
-      const now = Date.now();
+      const now = clock();
       const result = yield* runBound(
         db,
         `UPDATE ${TABLE}
          SET lease_owner = ?, lease_until = ?
          WHERE id = ?
+           AND status != 'closed'
+           AND (expires_at IS NULL OR expires_at > ?)
            AND (lease_owner IS NULL OR lease_until IS NULL OR lease_until <= ? OR lease_owner = ?)`,
-        [owner, now + ttlMs, id, now, owner],
+        [owner, now + ttlMs, id, now, now, owner],
       );
       if (changesOf(result) > 0) return true;
       const found = yield* getRow(db, id);
-      return Option.isNone(found) ? yield* Effect.fail(new SessionNotFound({ id })) : false;
+      if (Option.isNone(found)) return yield* new SessionNotFound({ id });
+      const blocked = checkSessionMutable(found.value, now);
+      return blocked === undefined ? false : yield* blocked;
     }),
 
   renew: (id, owner, ttlMs) =>
     Effect.gen(function* () {
-      const now = Date.now();
+      const now = clock();
       const result = yield* runBound(
         db,
         `UPDATE ${TABLE}
          SET lease_until = ?
-         WHERE id = ? AND lease_owner = ? AND lease_until > ?`,
-        [now + ttlMs, id, owner, now],
+         WHERE id = ? AND status != 'closed'
+           AND (expires_at IS NULL OR expires_at > ?)
+           AND lease_owner = ? AND lease_until > ?`,
+        [now + ttlMs, id, now, owner, now],
       );
       if (changesOf(result) > 0) return true;
       const found = yield* getRow(db, id);
-      return Option.isNone(found) ? yield* Effect.fail(new SessionNotFound({ id })) : false;
+      if (Option.isNone(found)) return yield* new SessionNotFound({ id });
+      const blocked = checkSessionMutable(found.value, now);
+      return blocked === undefined ? false : yield* blocked;
     }),
 
   release: (id, owner) =>
@@ -354,7 +386,10 @@ const d1Store = (db: D1DatabaseLike): MessageSessionStoreShape => ({
 });
 
 /** The D1-backed store for an existing database. */
-export const d1SessionStore = (db: D1DatabaseLike): MessageSessionStoreShape => d1Store(db);
+export const d1SessionStore = (
+  db: D1DatabaseLike,
+  clock: () => number = Date.now,
+): MessageSessionStoreShape => d1Store(db, clock);
 
 /** A Layer for the D1-backed store. */
 export const layerD1 = (

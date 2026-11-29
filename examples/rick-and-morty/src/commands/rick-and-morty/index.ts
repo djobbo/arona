@@ -21,7 +21,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { AsyncResult } from "effect/reactivity";
 
 const Character = Schema.Struct({
-  id: Schema.Number,
+  id: Schema.Finite,
   name: Schema.String,
   status: Schema.String,
   species: Schema.String,
@@ -31,8 +31,8 @@ const Character = Schema.Struct({
 type Character = typeof Character.Type;
 
 const PageMetadata = Schema.Struct({
-  count: Schema.Number,
-  pages: Schema.Number,
+  count: Schema.Finite,
+  pages: Schema.Finite,
   next: Schema.NullOr(Schema.String),
   prev: Schema.NullOr(Schema.String),
 });
@@ -57,7 +57,7 @@ const emptyResult: typeof SearchResult.Type = {
 export class SearchCharacters extends Query.Service<SearchCharacters>()(
   "rick-and-morty/SearchCharacters",
   {
-    args: { query: Schema.String, page: Schema.Number },
+    args: { query: Schema.String, page: Schema.Finite },
     success: SearchResult,
     error: Schema.Never,
     staleTime: "5 minutes",
@@ -78,7 +78,7 @@ export class SearchCharacters extends Query.Service<SearchCharacters>()(
             characters: data.results ?? [],
             pageMetadata: data.info ?? null,
           };
-        }).pipe(Effect.catch(() => Effect.succeed(emptyResult)));
+        }).pipe(Effect.orElseSucceed(() => emptyResult));
     }),
   );
 }
@@ -87,7 +87,7 @@ const AppMessage = UiSchema.TaggedEnum({
   ClickedSearch: {},
   SubmittedSearch: { search: Schema.String },
   ChangedSelection: { id: Schema.String },
-  ChangedPage: { page: Schema.Number },
+  ChangedPage: { page: Schema.Finite },
 });
 
 const AppProps = Schema.Struct({ query: Schema.optional(Schema.String) });
@@ -114,7 +114,7 @@ export const App = Discord.component({
   props: AppProps,
   model: Schema.Struct({
     search: Schema.String,
-    page: Schema.Number,
+    page: Schema.Finite,
     selected: Schema.String,
     modalOpen: Schema.Boolean,
   }),

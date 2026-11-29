@@ -1,6 +1,7 @@
 import type { Renderer } from "@effect/ui";
 import { Effect, Fiber } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { rootMachine, transition, type RootState } from "./state-machine";
 import { Telemetry, TelemetryMetrics, TelemetrySpans, type TelemetryHandle } from "./telemetry";
 
 /** The session a message root is bound to, if it is resumable. */
@@ -40,7 +41,7 @@ export interface BotMessageRootOptions<Host, Message, Snapshot, Interaction> {
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
   ) => Promise<void>;
   /** Encodes the mounted tree's current models for a later resume. */
-  readonly snapshot: () => Effect.Effect<Renderer.State>;
+  readonly snapshot: Effect.Effect<Renderer.State>;
   readonly session?: RootSession | undefined;
   readonly telemetry?: TelemetryHandle | undefined;
 }
@@ -62,12 +63,13 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
   ) => Promise<void>;
   readonly #client: MessageRootClient | undefined;
-  readonly #snapshot: () => Effect.Effect<Renderer.State>;
+  readonly #snapshot: Effect.Effect<Renderer.State>;
   readonly #telemetry: TelemetryHandle;
   readonly sessionId: string | undefined;
   #sessionVersion: number;
   #timer: ReturnType<typeof setTimeout> | null = null;
-  #closed = false;
+  #state: RootState = "open";
+  #closeEffect: Effect.Effect<void> | null = null;
 
   constructor(options: BotMessageRootOptions<Host, Message, Snapshot, Interaction>) {
     this.#fiber = options.fiber;
@@ -98,8 +100,14 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     return this.#ref;
   }
 
+  /** `true` while closing or after close, so callers never use a closing root. */
   get closed(): boolean {
-    return this.#closed;
+    return this.#state !== "open";
+  }
+
+  /** The explicit root lifecycle state. */
+  get state(): RootState {
+    return this.#state;
   }
 
   /** The state version the platform message currently shows. */
@@ -113,12 +121,12 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   }
 
   /** Encodes every mounted instance's model, for a later `mount({ state })`. */
-  snapshot(): Effect.Effect<Renderer.State> {
-    return this.#snapshot();
+  get snapshot(): Effect.Effect<Renderer.State> {
+    return this.#snapshot;
   }
 
   interactionListener(interaction: Interaction): Promise<void> {
-    if (this.#closed) return Promise.resolve();
+    if (this.#state !== "open") return Promise.resolve();
     return this.#telemetry.span(
       TelemetrySpans.messageInteraction,
       {
@@ -132,12 +140,19 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     );
   }
 
-  /** Explicitly releases the renderer, platform cache, target, timer and client registration. */
+  /**
+   * Explicitly releases the renderer, platform cache, target, timer and client
+   * registration. The returned Effect is single-flight: every caller gets the
+   * same close, and a second close after completion is a no-op.
+   */
   close(): Effect.Effect<void> {
+    if (this.#closeEffect !== null) return this.#closeEffect;
     const platform = platformOf(this.#host);
-    return Effect.suspend(() => {
-      if (this.#closed) return Effect.void;
-      this.#closed = true;
+    this.#closeEffect = Effect.suspend(() => {
+      // A second concurrent run must not duplicate cleanup or flip the state
+      // to closed before the first run finishes.
+      if (this.#state !== "open") return Effect.void;
+      this.#state = transition(rootMachine, this.#state, "close") ?? "closed";
       if (this.#timer) {
         clearTimeout(this.#timer);
         this.#timer = null;
@@ -158,8 +173,14 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
             "arona.message.uuid": this.uuid,
           },
         }),
+        Effect.ensuring(
+          Effect.sync(() => {
+            this.#state = transition(rootMachine, this.#state, "closed") ?? "closed";
+          }),
+        ),
       );
     });
+    return this.#closeEffect;
   }
 
   /** Promise convenience for callers outside Effect. */

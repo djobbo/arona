@@ -26,8 +26,8 @@
     "build": "vp pack",
     "dev": "vp pack --watch",
     "test": "vp test",
-    "check:types": "tsc --noEmit",
-    "check:lint": "vp lint"
+    "check:types": "effect-tsgo tsrs --noEmit",
+    "check:lint": "effect-tsgo vp lint"
   },
   "dependencies": {
     "@arona/core": "workspace:*"
@@ -35,6 +35,7 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "effect": "catalog:",
+    "fast-check": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },

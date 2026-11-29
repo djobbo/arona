@@ -7,7 +7,7 @@ const CounterMessage = UiSchema.TaggedEnum({ Clicked: {} });
 
 const Counter = Component.define({
   name: "Counter",
-  model: Schema.Struct({ count: Schema.Number }),
+  model: Schema.Struct({ count: Schema.Finite }),
   message: CounterMessage,
 }).make({
   init: () => ({ count: 0 }),

@@ -10,7 +10,7 @@ const AppMessage = UiSchema.TaggedEnum({
 /** An interactive Block Kit message with a shared counter. */
 export const App = component({
   name: "SlackCounter",
-  model: Schema.Struct({ count: Schema.Number }),
+  model: Schema.Struct({ count: Schema.Finite }),
   message: AppMessage,
 }).make({
   init: () => ({ count: 0 }),

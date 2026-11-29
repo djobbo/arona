@@ -174,6 +174,22 @@ around Promise APIs. Call `Telemetry.flush()` before exiting and
 `Telemetry.shutdown()` to release exporters. See `packages/core/README.md` for
 the full list of `OTEL_*` environment variables.
 
+## 🛡️ Correctness
+
+- Session, lease, message-target and message-root lifecycles are explicit
+  state machines (`packages/core/src/state-machine.ts`).
+- Property tests cover the session stores, interaction ids, lease protocol,
+  target coalescing, the node tree, and gateway/Worker serializer parity.
+- A bounded TLA+ model of the session protocol is model-checked with TLC.
+- The invariant catalogue and the bug-to-test traceability live in
+  [`docs/INVARIANTS.md`](docs/INVARIANTS.md) and
+  [`docs/BUG-REGRESSIONS.md`](docs/BUG-REGRESSIONS.md).
+
+```bash
+pnpm test          # includes the property tests
+./specs/check.sh   # bounded TLA+ model check (needs a JRE)
+```
+
 ## 📚 Examples
 
 - `examples/default` — slash command with a counter and a rendered PNG
@@ -189,9 +205,13 @@ Arona uses [Vite+](https://viteplus.dev) (`vp`) and pnpm:
 pnpm install
 pnpm build      # vp run -r build
 pnpm test       # vp run -r test
-pnpm check      # format, lint, and type checks
+pnpm check      # effect-tsgo vp check: format, Effect lint, and tsrs type check
 pnpm dev        # watch all packages
 ```
+
+Arona uses the strict `@effect/tsgo` Oxlint preset and the `tsrs` compiler.
+See [`docs/LINTING.md`](docs/LINTING.md) for the rules, the
+`unstable-api-usage` warning exception, and the per-command details.
 
 ## 📝 License
 

@@ -36,7 +36,7 @@ export const App = Discord.component({
   name: "App",
   props: AppProps,
   model: Schema.Struct({
-    count: Schema.Number,
+    count: Schema.Finite,
     modalOpen: Schema.Boolean,
     selection: Schema.Array(Schema.String),
     submitted: Schema.String,

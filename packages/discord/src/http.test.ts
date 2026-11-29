@@ -37,17 +37,13 @@ const signedRequest = (body: string): Request => {
 };
 
 const memoryStore = (): Promise<MessageSessionStoreShape> =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      return yield* MessageSessionStore;
-    }).pipe(Effect.provide(layerMemory)),
-  );
+  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
 
 const CounterMessage = UiSchema.TaggedEnum({ Clicked: {} });
 
 const Counter = Discord.component({
   name: "HttpCounter",
-  model: Schema.Struct({ count: Schema.Number }),
+  model: Schema.Struct({ count: Schema.Finite }),
   message: CounterMessage,
 }).make({
   init: () => ({ count: 0 }),
@@ -233,7 +229,7 @@ describe("HTTP interactions", () => {
     expect(payload.type).toBe(4);
     expect(textOf(payload.data)).toBe("Inline hello");
 
-    const active = await Effect.runPromise(store.listActive());
+    const active = await Effect.runPromise(store.listActive);
     expect(active).toHaveLength(1);
     await client.destroy();
   });
@@ -433,7 +429,7 @@ describe("HTTP interactions", () => {
     expect(api.calls[0]?.url).toContain("/webhooks/app/interaction-token/messages/@original");
     expect(api.calls[0]?.body).toContain("Hello from HTTP");
 
-    const active = await Effect.runPromise(store.listActive());
+    const active = await Effect.runPromise(store.listActive);
     expect(active).toHaveLength(1);
     expect(active[0]?.component).toBe("hello");
     await client.destroy();

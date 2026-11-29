@@ -51,6 +51,9 @@ describe("DiscordHost", () => {
     const host = new DiscordHost({ wire: nodeWire, prefix: "test", onShowModal });
     const modal = host.createElement("modal");
     host.setAttr(modal, "title", "Edit");
+    const content = host.createElement("text");
+    host.insertBefore(content, host.createText("Edit this"), undefined);
+    host.insertBefore(modal, content, undefined);
     host.insertBefore(host.container, modal, undefined);
 
     const interaction = fakeInteraction("modal");

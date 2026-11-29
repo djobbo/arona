@@ -1,6 +1,7 @@
 import {
   Cause,
   Config,
+  Data,
   Effect,
   Exit,
   Fiber,
@@ -102,6 +103,12 @@ export interface TelemetryConfig {
 }
 
 export type TelemetryLayer = Layer.Layer<any, never, never>;
+
+/** Wraps an arbitrary rejection so the Effect failure channel stays tagged. */
+class TelemetryPromiseError extends Data.TaggedError("TelemetryPromiseError")<{
+  readonly cause: unknown;
+  readonly message: string;
+}> {}
 
 export interface TelemetryHandle {
   readonly enabled: boolean;
@@ -413,13 +420,12 @@ class ConsoleSpan extends Tracer.NativeSpan {
  *
  * Spans are indented by nesting depth and include duration and attributes.
  */
-export const consoleTracerLayer = (): TelemetryLayer =>
-  Layer.succeed(
-    Tracer.Tracer,
-    Tracer.make({
-      span: (options) => new ConsoleSpan(options),
-    }),
-  ) as unknown as TelemetryLayer;
+export const consoleTracerLayer: TelemetryLayer = Layer.succeed(
+  Tracer.Tracer,
+  Tracer.make({
+    span: (options) => new ConsoleSpan(options),
+  }),
+) as unknown as TelemetryLayer;
 
 /** The default OTLP/HTTP collector endpoint, used when telemetry is explicitly enabled. */
 export const defaultEndpoint = "http://localhost:4318";
@@ -468,7 +474,7 @@ export const layer = (config: TelemetryConfig = configFromEnv()): TelemetryLayer
 
   if (config.traces !== false) {
     if (config.console === true) {
-      exporters.push(consoleTracerLayer());
+      exporters.push(consoleTracerLayer);
     } else {
       const url = endpointFor(config, "traces");
       if (url) {
@@ -553,7 +559,7 @@ const disabledTelemetry: TelemetryHandle = {
 export { disabledTelemetry as disabled };
 
 interface RuntimeTelemetryOptions {
-  readonly runtime: ManagedRuntime.ManagedRuntime<never, never>;
+  readonly runtime: ManagedRuntime.ManagedRuntime<OtlpExporter.Flusher, never>;
   readonly config: TelemetryConfig;
 }
 
@@ -594,7 +600,11 @@ const makeRuntimeTelemetry = ({ runtime, config }: RuntimeTelemetryOptions): Tel
         return Effect.exit(
           Effect.tryPromise({
             try: fn,
-            catch: (error) => error,
+            catch: (cause) =>
+              new TelemetryPromiseError({
+                cause,
+                message: cause instanceof Error ? cause.message : String(cause),
+              }),
           }),
         ).pipe(
           Effect.flatMap((exit) =>
@@ -625,9 +635,7 @@ const makeRuntimeTelemetry = ({ runtime, config }: RuntimeTelemetryOptions): Tel
 
   const flush = async (): Promise<void> => {
     if (disposed) return;
-    await runtime.runPromise(
-      Effect.flatMap(OtlpExporter.Flusher, (flusher) => flusher.flush) as Effect.Effect<void>,
-    );
+    await runtime.runPromise(Effect.flatMap(OtlpExporter.Flusher, (flusher) => flusher.flush));
   };
 
   const shutdown = async (): Promise<void> => {
@@ -656,7 +664,9 @@ export const createTelemetry = (config: TelemetryConfig = configFromEnv()): Tele
   if (!(config.enabled ?? config.console === true)) return disabledTelemetry;
   const telemetryLayer = layer(config);
   return makeRuntimeTelemetry({
-    runtime: ManagedRuntime.make(telemetryLayer as unknown as Layer.Layer<never, never, never>),
+    runtime: ManagedRuntime.make(
+      telemetryLayer as unknown as Layer.Layer<OtlpExporter.Flusher, never, never>,
+    ),
     config,
   });
 };

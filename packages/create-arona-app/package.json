@@ -24,8 +24,8 @@
   "scripts": {
     "build": "vpx scripts/copy-templates.ts",
     "test": "vp test",
-    "check:types": "tsc --noEmit",
-    "check:lint": "vp lint",
+    "check:types": "effect-tsgo tsrs --noEmit",
+    "check:lint": "effect-tsgo vp lint",
     "prepublishOnly": "vpx scripts/copy-templates.ts"
   },
   "dependencies": {

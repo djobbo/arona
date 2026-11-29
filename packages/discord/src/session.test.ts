@@ -17,7 +17,7 @@ const CounterMessage = UiSchema.TaggedEnum({ ClickedIncrement: {} });
 
 const Counter = Discord.component({
   name: "SessionCounter",
-  model: Schema.Struct({ count: Schema.Number }),
+  model: Schema.Struct({ count: Schema.Finite }),
   message: CounterMessage,
 }).make({
   init: () => ({ count: 0 }),
@@ -40,11 +40,7 @@ const Counter = Discord.component({
 });
 
 const memoryStore = (): Promise<MessageSessionStoreShape> =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      return yield* MessageSessionStore;
-    }).pipe(Effect.provide(layerMemory)),
-  );
+  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
 
 const textOf = (payload: unknown): string | undefined =>
   findComponent(payload, (component) => component.type === 10)?.content as string | undefined;

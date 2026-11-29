@@ -10,7 +10,7 @@ const CounterMessage = UiSchema.TaggedEnum({ ClickedIncrement: {} });
 
 const Counter = Discord.component({
   name: "Counter",
-  model: Schema.Struct({ count: Schema.Number }),
+  model: Schema.Struct({ count: Schema.Finite }),
   message: CounterMessage,
 }).make({
   init: () => ({ count: 0 }),

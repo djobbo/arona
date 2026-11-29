@@ -18,7 +18,7 @@ export interface MountBotMessageOptions<Host, Message, Snapshot, Interaction, Pr
   readonly target: MessageTarget<Message, Snapshot>;
   readonly container: unknown;
   /** Renderer, host and application layers for this message. */
-  readonly layer: LayerType.Layer<any, any, any>;
+  readonly layer: [LayerType.Layer<any, any, any>, ...Array<LayerType.Layer<any, any, any>>];
   readonly onInteraction: (
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
@@ -83,7 +83,7 @@ export const mountBotMessage = async <Host, Message, Snapshot, Interaction, Prop
       },
     );
     resolveMount();
-    yield* Effect.never;
+    return yield* Effect.never;
   }).pipe(
     Effect.provide(layer),
     Effect.scoped,
@@ -136,8 +136,9 @@ export const mountBotMessage = async <Host, Message, Snapshot, Interaction, Prop
     renderOptions: options.renderOptions,
     client,
     interaction: onInteraction,
-    snapshot: () =>
+    snapshot: Effect.suspend(() =>
       mounted === undefined ? Effect.die(new Error("Message is not mounted")) : mounted.snapshot,
+    ),
     ...(options.session === undefined ? {} : { session: options.session }),
     telemetry,
   });

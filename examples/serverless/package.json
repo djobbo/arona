@@ -8,7 +8,7 @@
     "dev": "node --experimental-strip-types src/server.ts",
     "register": "node --experimental-strip-types src/register.ts",
     "test": "vp test",
-    "check:types": "tsc --noEmit"
+    "check:types": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
     "@arona/core": "workspace:*",

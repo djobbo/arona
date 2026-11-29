@@ -35,13 +35,27 @@ export class BotNode {
     this.isText = isText;
   }
 
+  /** Rejects moves that would make the tree cyclic (a node inside itself). */
+  #assertCanAdopt(node: BotNode): void {
+    if (node === this) throw new Error(`Cannot insert <${node.tag}> inside itself`);
+    let ancestor = this.parent;
+    while (ancestor !== null) {
+      if (ancestor === node) {
+        throw new Error(`Cannot insert <${node.tag}> inside itself`);
+      }
+      ancestor = ancestor.parent;
+    }
+  }
+
   append(node: BotNode): void {
+    this.#assertCanAdopt(node);
     node.detach();
     node.parent = this;
     this.children.push(node);
   }
 
   insertBefore(node: BotNode, anchor?: BotNode): void {
+    this.#assertCanAdopt(node);
     node.detach();
     node.parent = this;
     if (!anchor) {
@@ -63,7 +77,8 @@ export class BotNode {
   remove(node: BotNode): void {
     const index = this.children.indexOf(node);
     if (index >= 0) this.children.splice(index, 1);
-    node.parent = null;
+    // A stale parent must not detach a node that lives somewhere else.
+    if (node.parent === this) node.parent = null;
   }
 
   /** The text of this node and its text children. */

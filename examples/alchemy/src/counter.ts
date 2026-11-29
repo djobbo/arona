@@ -8,7 +8,7 @@ const CounterMessage = UiSchema.TaggedEnum({ Clicked: {} });
 export const Counter = Discord.component({
   name: "AlchemyCounter",
   props: Schema.Struct({}),
-  model: Schema.Struct({ count: Schema.Number }),
+  model: Schema.Struct({ count: Schema.Finite }),
   message: CounterMessage,
 }).make({
   init: () => ({ count: 0 }),

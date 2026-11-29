@@ -29,6 +29,13 @@
       "@arona/discord/worker": ["./packages/discord/src/worker.ts"],
       "@arona/slack": ["./packages/slack/src/index.ts"],
       "@arona/slack/testing": ["./packages/slack/src/testing/index.ts"]
-    }
+    },
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnostics": false,
+        "allowedExperimentalApis": ["@effect/ui"]
+      }
+    ]
   }
 }

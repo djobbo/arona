@@ -26,8 +26,8 @@ export const Option = <Msg>(h: Discord.H<Msg>, props: OptionProps) => {
 const SelectProps = Schema.Struct({
   placeholder: Schema.optional(Schema.String),
   disabled: Schema.optional(Schema.Boolean),
-  minValues: Schema.optional(Schema.Number),
-  maxValues: Schema.optional(Schema.Number),
+  minValues: Schema.optional(Schema.Finite),
+  maxValues: Schema.optional(Schema.Finite),
   required: Schema.optional(Schema.Boolean),
   name: Schema.optional(Schema.String),
 });

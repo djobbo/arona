@@ -1,6 +1,6 @@
 import { mountBotMessage } from "@arona/core";
 import type { Component, View } from "@effect/ui";
-import { Effect, Layer, type Layer as LayerType } from "effect";
+import { Effect, type Layer as LayerType } from "effect";
 import { create as createHost, type SlackHost, layerFor as hostLayerFor } from "./host";
 import type { SlackMessageRoot } from "./root";
 import { SlackMessageTarget, MessageTarget } from "./target";
@@ -64,11 +64,11 @@ export const mountMessage = async <
     target,
     options.telemetry === undefined ? {} : { telemetry: options.telemetry },
   );
-  const layer = Layer.mergeAll(
+  const layer: [LayerType.Layer<any, any, any>, ...Array<LayerType.Layer<any, any, any>>] = [
     MessageTarget.fromTarget(target),
     hostLayerFor(host),
-    options.layer ?? Layer.empty,
-  );
+    ...(options.layer === undefined ? [] : [options.layer]),
+  ];
 
   return mountBotMessage<
     SlackHost,

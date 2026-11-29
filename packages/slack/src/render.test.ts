@@ -11,7 +11,7 @@ const CounterMessage = UiSchema.TaggedEnum({ ClickedIncrement: {} });
 
 const Counter = Slack.component({
   name: "SlackCounter",
-  model: Schema.Struct({ count: Schema.Number }),
+  model: Schema.Struct({ count: Schema.Finite }),
   message: CounterMessage,
 }).make({
   init: () => ({ count: 0 }),

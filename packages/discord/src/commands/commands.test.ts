@@ -115,11 +115,7 @@ describe("createSlashCommand", () => {
   });
 
   it("creates a resumable session when the client has a store", async () => {
-    const store = await Effect.runPromise(
-      Effect.gen(function* () {
-        return yield* MessageSessionStore;
-      }).pipe(Effect.provide(layerMemory)),
-    );
+    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
 
     const CommandView = Discord.component({
       name: "SessionCommandView",
@@ -160,7 +156,7 @@ describe("createSlashCommand", () => {
       send: (payload: unknown) => channel.send(payload),
     } as never);
 
-    const active = await Effect.runPromise((store as MessageSessionStoreShape).listActive());
+    const active = await Effect.runPromise((store as MessageSessionStoreShape).listActive);
     expect(active).toHaveLength(1);
     expect(active[0]?.component).toBe("hello");
     expect(active[0]?.props).toEqual({ params: { name: "world" } });
@@ -171,17 +167,13 @@ describe("createSlashCommand", () => {
   });
 
   it("resumes a command message after the client restarts", async () => {
-    const store = await Effect.runPromise(
-      Effect.gen(function* () {
-        return yield* MessageSessionStore;
-      }).pipe(Effect.provide(layerMemory)),
-    );
+    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
 
     const Clicked = UiSchema.TaggedEnum({ Clicked: {} });
     const View = Discord.component({
       name: "RestartCommandView",
       props: Schema.Struct({}),
-      model: Schema.Struct({ count: Schema.Number }),
+      model: Schema.Struct({ count: Schema.Finite }),
       message: Clicked,
     }).make({
       init: () => ({ count: 0 }),

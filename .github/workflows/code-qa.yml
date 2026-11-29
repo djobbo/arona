@@ -9,7 +9,7 @@ jobs:
       matrix:
         include:
           - name: Check
-            action: pnpm exec vp check
+            action: pnpm check
           - name: Test
             action: pnpm test
           - name: Build

@@ -33,7 +33,7 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vp check
+      - run: pnpm check
       - run: pnpm test
 
   publish:

@@ -23,7 +23,7 @@ const CounterMessage = UiSchema.TaggedEnum({ Clicked: {} });
 
 const Counter = Discord.component({
   name: "WorkerCounter",
-  model: Schema.Struct({ count: Schema.Number }),
+  model: Schema.Struct({ count: Schema.Finite }),
   message: CounterMessage,
 }).make({
   init: () => ({ count: 0 }),
@@ -49,11 +49,7 @@ const textOf = (payload: unknown): string | undefined =>
   findComponent(payload, (component) => component.type === 10)?.content as string | undefined;
 
 const memoryStore = (): Promise<MessageSessionStoreShape> =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      return yield* MessageSessionStore;
-    }).pipe(Effect.provide(layerMemory)),
-  );
+  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
 
 const fakeMessage = (edits: unknown[]) => ({
   id: "message",
@@ -258,7 +254,7 @@ describe("Worker profile", () => {
       "# Count: 0",
     );
 
-    const active = await Effect.runPromise(store.listActive());
+    const active = await Effect.runPromise(store.listActive);
     expect(active[0]?.component).toBe("counter");
   });
 });

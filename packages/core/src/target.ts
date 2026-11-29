@@ -1,3 +1,4 @@
+import { targetMachine, transition, type TargetState } from "./state-machine";
 import { Telemetry, TelemetryMetrics, TelemetrySpans, type TelemetryHandle } from "./telemetry";
 
 /**
@@ -6,6 +7,10 @@ import { Telemetry, TelemetryMetrics, TelemetrySpans, type TelemetryHandle } fro
  * Renderers can commit faster than a chat platform accepts edits, so the
  * target keeps only the newest snapshot and drains it after the in-flight
  * request. This gives last-write-wins semantics without overlapping requests.
+ *
+ * The send lifecycle is the explicit `idle -> sending -> idle` machine from
+ * `state-machine.ts`. `lastSent` is only advanced after a successful send, so
+ * a failed edit can be retried by queuing the same snapshot again.
  *
  * Platforms implement `send` for their edit API and `fingerprint` to skip
  * snapshots that did not actually change.
@@ -20,8 +25,7 @@ export abstract class BotMessageTarget<Message, Snapshot> {
   #message: Message | null = null;
   #latest: Snapshot | null = null;
   #lastSent: string | null = null;
-  #running = false;
-  #closed = false;
+  #state: TargetState = "idle";
   #settled = false;
   #skipInitial = false;
 
@@ -44,25 +48,38 @@ export abstract class BotMessageTarget<Message, Snapshot> {
     return this.#ready;
   }
 
+  /** The explicit send lifecycle state. */
+  get state(): TargetState {
+    return this.#state;
+  }
+
+  /** Resolves once no request is in flight and no snapshot is queued. */
+  async whenIdle(): Promise<void> {
+    while (this.#state === "sending" || this.#latest !== null) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (this.#state === "idle" && this.#latest === null) return;
+    }
+  }
+
   /** The platform message a subclass should edit, if it exists. */
   protected get currentMessage(): Message | null {
     return this.#message;
   }
 
   protected get closed(): boolean {
-    return this.#closed;
+    return this.#state === "closed";
   }
 
   queue(snapshot: Snapshot): void {
-    if (this.#closed) return;
+    if (this.#state === "closed") return;
     this.#latest = snapshot;
-    void this.#drain();
+    if (this.#state === "idle") void this.#drain();
   }
 
   /** Stops future sends and rejects `ready` if no message was created yet. */
   close(): void {
-    if (this.#closed) return;
-    this.#closed = true;
+    if (this.#state === "closed") return;
+    this.#state = transition(targetMachine, this.#state, "close") ?? "closed";
     this.#latest = null;
     if (!this.#settled) {
       this.#settled = true;
@@ -78,7 +95,7 @@ export abstract class BotMessageTarget<Message, Snapshot> {
    * only edit the user should see is the post-interaction one.
    */
   protected seed(message: Message, options: { readonly skipInitial?: boolean } = {}): void {
-    if (this.#settled || this.#closed) return;
+    if (this.#settled || this.#state === "closed") return;
     this.#message = message;
     this.#skipInitial = options.skipInitial ?? true;
   }
@@ -90,11 +107,11 @@ export abstract class BotMessageTarget<Message, Snapshot> {
   protected abstract fingerprint(snapshot: Snapshot): string;
 
   async #drain(): Promise<void> {
-    if (this.#running) return;
-    this.#running = true;
+    if (this.#state !== "idle") return;
+    this.#state = "sending";
 
     try {
-      while (!this.#closed) {
+      while (this.#state === "sending") {
         const snapshot = this.#latest;
         if (snapshot === null) break;
         this.#latest = null;
@@ -110,7 +127,6 @@ export abstract class BotMessageTarget<Message, Snapshot> {
           continue;
         }
         if (fingerprint === this.#lastSent) continue;
-        this.#lastSent = fingerprint;
 
         const operation = this.#message === null ? "send" : "edit";
         const attributes = {
@@ -125,11 +141,23 @@ export abstract class BotMessageTarget<Message, Snapshot> {
             { kind: "client", attributes },
             () => this.send(snapshot),
           );
-          this.#telemetry.counter(TelemetryMetrics.messagesSent, 1, attributes);
         } catch (error) {
           this.#telemetry.counter(TelemetryMetrics.messageErrors, 1, attributes);
-          throw error;
+          // Do not poison `lastSent`: the same snapshot may be retried.
+          if (!this.#settled) {
+            this.#settled = true;
+            this.#rejectReady(error);
+          }
+          break;
         }
+
+        // A close during the request wins: the message may exist, but the
+        // target must not resolve `ready` or claim the snapshot was shown.
+        // Cast past the loop's narrowing: `close()` can run during the await.
+        if ((this.#state as TargetState) === "closed") break;
+
+        this.#lastSent = fingerprint;
+        this.#telemetry.counter(TelemetryMetrics.messagesSent, 1, attributes);
 
         if (!this.#settled) {
           this.#settled = true;
@@ -137,10 +165,11 @@ export abstract class BotMessageTarget<Message, Snapshot> {
           this.#resolveReady(message);
         }
       }
-    } catch (error) {
-      this.#rejectReady(error);
     } finally {
-      this.#running = false;
+      if (this.#state === "sending") this.#state = "idle";
     }
+
+    // A queue during the request was folded into `latest`; run one more pass.
+    if (this.#state === "idle" && this.#latest !== null) void this.#drain();
   }
 }

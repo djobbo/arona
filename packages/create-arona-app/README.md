@@ -8,8 +8,10 @@ pnpm create arona-app my-bot
 
 ## Templates
 
+- `alchemy` - Cloudflare Worker deployment of Arona with Alchemy, D1, and KV
 - `default` - A basic Arona app setup with essential features
 - `rick-and-morty` - An example app that demonstrates API integration with the Rick and Morty API
+- `serverless` - HTTP interactions with resumable Discord messages
 - `simple` - A basic Arona app setup with essential features
 - `slack` - A Slack bot with interactive Block Kit messages
 

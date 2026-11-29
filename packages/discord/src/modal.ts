@@ -20,8 +20,7 @@ export const isModalField = (node: DiscordNode): boolean => modalFieldTags.has(n
 export const inputCustomId = (node: DiscordNode): string =>
   node.customId ?? stringValue(node, "customId") ?? node.id;
 
-export const fieldName = (node: DiscordNode): string =>
-  stringValue(node, "name") ?? inputCustomId(node);
+const fieldName = (node: DiscordNode): string => stringValue(node, "name") ?? inputCustomId(node);
 
 const stringValue = (node: DiscordNode, name: string): string | undefined => {
   const found = node.props[name] ?? node.attrs[name];

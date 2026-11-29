@@ -85,7 +85,15 @@ const buttonStyles: Record<string, InteractionButtonStyle> = {
 
 const buttonStyle = (node: DiscordNode): InteractionButtonStyle => {
   const found = value(node, "style");
-  if (typeof found === "number") return found as InteractionButtonStyle;
+  if (
+    typeof found === "number" &&
+    (found === ButtonStyle.Primary ||
+      found === ButtonStyle.Secondary ||
+      found === ButtonStyle.Success ||
+      found === ButtonStyle.Danger)
+  ) {
+    return found;
+  }
   if (typeof found === "string" && found in buttonStyles) {
     return buttonStyles[found] as InteractionButtonStyle;
   }
@@ -458,6 +466,11 @@ const serializeFile = (node: DiscordNode, emit: Emit): Json | null => {
 };
 
 const serializeGallery = (node: DiscordNode, emit: Emit): Json | null => {
+  for (const child of node.children) {
+    if (child.tag !== "media" && child.tag !== "canvas") {
+      throw new Error(`Gallery ${node.id} can contain only Media or Canvas, not <${child.tag}>`);
+    }
+  }
   const items = node.children
     .map((child) => (child.tag === "canvas" ? canvasItem(child, emit) : mediaItem(child, emit)))
     .filter((item): item is Json => item !== null);
@@ -607,13 +620,24 @@ const buildCheckbox = (node: DiscordNode): CheckboxBuilder =>
     default: booleanValue(node, "default") ?? booleanValue(node, "defaultChecked") ?? false,
   });
 
+const requireGroupOptions = (node: DiscordNode): ReadonlyArray<unknown> => {
+  const options = groupOptions(node);
+  if (options.length === 0) {
+    throw new Error(`${node.tag} ${node.id} must contain at least one Option`);
+  }
+  if (options.length > 25) {
+    throw new Error(`${node.tag} ${node.id} can contain at most 25 Options`);
+  }
+  return options;
+};
+
 const buildCheckboxGroup = (node: DiscordNode): CheckboxGroupBuilder => {
   const minValues = numberValue(node, "minValues");
   const maxValues = numberValue(node, "maxValues");
   const required = booleanValue(node, "required");
   return new CheckboxGroupBuilder({
     custom_id: inputCustomId(node),
-    options: groupOptions(node),
+    options: requireGroupOptions(node) as never,
     ...(minValues !== undefined ? { min_values: minValues } : {}),
     ...(maxValues !== undefined ? { max_values: maxValues } : {}),
     ...(required !== undefined ? { required } : {}),
@@ -624,7 +648,7 @@ const buildRadioGroup = (node: DiscordNode): RadioGroupBuilder => {
   const required = booleanValue(node, "required");
   return new RadioGroupBuilder({
     custom_id: inputCustomId(node),
-    options: groupOptions(node),
+    options: requireGroupOptions(node) as never,
     ...(required !== undefined ? { required } : {}),
   });
 };
@@ -690,15 +714,18 @@ export const buildModal = (node: DiscordNode): ModalBuilder => {
   });
 
   let labelCount = 0;
+  let components = 0;
   const addLabel = (label: LabelBuilder) => {
     if (++labelCount > 5) {
       throw new Error(`Modal ${node.id} can contain at most 5 labels`);
     }
+    components++;
     modal.addLabelComponents(label);
   };
 
   for (const child of node.children) {
     if (child.tag === "text") {
+      components++;
       modal.addTextDisplayComponents(
         new TextDisplayBuilder({ content: labelOf(child) || EMPTY_STRING }),
       );
@@ -720,6 +747,10 @@ export const buildModal = (node: DiscordNode): ModalBuilder => {
     }
 
     throw new Error(`Unsupported modal child ${child.tag}; use Text or Label`);
+  }
+
+  if (components === 0) {
+    throw new Error(`Modal ${node.id} must contain at least one component`);
   }
 
   return modal;

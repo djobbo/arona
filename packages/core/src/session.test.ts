@@ -67,7 +67,7 @@ const exercise = (store: MessageSessionStoreShape) =>
     const byMessage = yield* store.findByMessage("message-1");
     expect(Option.getOrUndefined(byMessage)).toBe(id);
 
-    const active = yield* store.listActive();
+    const active = yield* store.listActive;
     expect(active.map((entry) => entry.id)).toEqual([id]);
 
     expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);

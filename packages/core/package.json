@@ -39,8 +39,9 @@
     "build": "vp pack",
     "dev": "vp pack --watch",
     "test": "vp test",
-    "check:types": "tsc --noEmit",
-    "check:lint": "vp lint"
+    "bench": "ARONA_BENCH=1 vp test --reporter=verbose src/perf.test.ts",
+    "check:types": "effect-tsgo tsrs --noEmit",
+    "check:lint": "effect-tsgo vp lint"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -51,6 +52,7 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "effect": "catalog:",
+    "fast-check": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },

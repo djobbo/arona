@@ -16,9 +16,7 @@ const config = Effect.runSync(
 
 // Local demo only. A real serverless deployment needs a shared durable store.
 const sessions = await Effect.runPromise(
-  Effect.gen(function* () {
-    return yield* MessageSessionStore;
-  }).pipe(Effect.provide(layerFileNode(config.sessionDir))),
+  MessageSessionStore.pipe(Effect.provide(layerFileNode(config.sessionDir))),
 );
 
 const token = Redacted.value(config.token);

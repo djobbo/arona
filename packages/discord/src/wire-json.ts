@@ -50,7 +50,9 @@ const buttonStyles: Record<string, number> = {
 
 const buttonStyle = (node: DiscordNode): number => {
   const found = value(node, "style");
-  if (typeof found === "number") return found;
+  if (typeof found === "number" && (found === 1 || found === 2 || found === 3 || found === 4)) {
+    return found;
+  }
   if (typeof found === "string" && found in buttonStyles) return buttonStyles[found] as number;
   return 2;
 };
@@ -344,6 +346,11 @@ const serializeFile = (node: DiscordNode): Json | null => {
 };
 
 const serializeGallery = (node: DiscordNode): Json | null => {
+  for (const child of node.children) {
+    if (child.tag !== "media" && child.tag !== "canvas") {
+      throw new Error(`Gallery ${node.id} can contain only Media or Canvas, not <${child.tag}>`);
+    }
+  }
   const items = node.children
     .map((child) => (child.tag === "canvas" ? canvasItem(child) : mediaItem(child)))
     .filter((item): item is Json => item !== null);
@@ -473,6 +480,17 @@ const buildCheckbox = (node: DiscordNode): Json => ({
   default: booleanValue(node, "default") ?? booleanValue(node, "defaultChecked") ?? false,
 });
 
+const requireGroupOptions = (node: DiscordNode): ReadonlyArray<Json> => {
+  const options = groupOptions(node);
+  if (options.length === 0) {
+    throw new Error(`${node.tag} ${node.id} must contain at least one Option`);
+  }
+  if (options.length > 25) {
+    throw new Error(`${node.tag} ${node.id} can contain at most 25 Options`);
+  }
+  return options;
+};
+
 const buildCheckboxGroup = (node: DiscordNode): Json => {
   const minValues = numberValue(node, "minValues");
   const maxValues = numberValue(node, "maxValues");
@@ -480,7 +498,7 @@ const buildCheckboxGroup = (node: DiscordNode): Json => {
   return {
     type: 22,
     custom_id: inputCustomId(node),
-    options: groupOptions(node),
+    options: requireGroupOptions(node),
     ...(minValues === undefined ? {} : { min_values: minValues }),
     ...(maxValues === undefined ? {} : { max_values: maxValues }),
     ...(required === undefined ? {} : { required }),
@@ -492,7 +510,7 @@ const buildRadioGroup = (node: DiscordNode): Json => {
   return {
     type: 21,
     custom_id: inputCustomId(node),
-    options: groupOptions(node),
+    options: requireGroupOptions(node),
     ...(required === undefined ? {} : { required }),
   };
 };
@@ -572,6 +590,9 @@ export const buildJsonModal = (node: DiscordNode): Json => {
       throw new Error(`${child.tag} must be inside a Label, not directly in a Modal`);
     }
     throw new Error(`Unsupported modal child ${child.tag}; use Text or Label`);
+  }
+  if (components.length === 0) {
+    throw new Error(`Modal ${node.id} must contain at least one component`);
   }
   return {
     custom_id: inputCustomId(node),
