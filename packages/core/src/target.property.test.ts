@@ -1,5 +1,5 @@
 import fc from "fast-check";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { type BotMessageTarget, MessageTargetError, makeBotMessageTarget } from "./target";
 
@@ -81,6 +81,7 @@ const makeRecorder = (seed?: {
       return target.whenIdle;
     },
     queue: target.queue,
+    fail: target.fail,
     close: target.close,
     get attempts() {
       return state.attempts;
@@ -116,6 +117,32 @@ const withTarget = <A, E>(
   );
 
 describe("message target machine", () => {
+  it("stays busy until the in-flight send finishes", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const release = yield* Deferred.make<void>();
+        const target = makeBotMessageTarget<number, number>({
+          platform: "test",
+          fingerprint: (snapshot) => String(snapshot),
+          send: () => Deferred.await(release).pipe(Effect.as(1)),
+        });
+        yield* Effect.forkChild(target.run);
+        target.queue(1);
+        yield* Effect.yieldNow;
+        expect(target.state).toBe("sending");
+
+        const pending = yield* Effect.race(
+          target.whenIdle.pipe(Effect.as("idle" as const)),
+          Effect.sleep("30 millis").pipe(Effect.as("busy" as const)),
+        );
+        expect(pending).toBe("busy");
+
+        yield* Deferred.succeed(release, undefined);
+        yield* target.whenIdle;
+        expect(target.state).toBe("idle");
+      }),
+    ));
+
   it("never overlaps platform requests and never sends after close", () =>
     fc.assert(
       fc.asyncProperty(

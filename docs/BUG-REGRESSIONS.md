@@ -43,21 +43,23 @@ the invariant it protects; do not add a test that only restates the fix.
 
 The property tests found real divergence while being written:
 
-| Where                           | Bug                                                                                                           | Fix                                             |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| File store `readOrFail`         | Missing session was wrapped in `SessionStoreError` instead of `SessionNotFound`.                              | Fail with `SessionNotFound`                     |
-| D1 and KV `update`              | A pending session stayed `pending` after an interaction commit; memory/file set `active`.                     | Force the machine's `active` transition         |
-| D1/KV `close`                   | Closing a closed session bumped the version; KV also deleted the message index early.                         | Idempotent close; keep the index until sweep    |
-| D1/KV mutations                 | Closed/expired records still accepted `update`/`setState`/`attachMessage`/`acquire`.                          | `checkSessionMutable` guard in every store      |
-| Both Discord wires              | A gallery silently dropped or mislabelled non-media children.                                                 | Reject non-Media/Canvas children                |
-| JSON wire                       | An empty modal was accepted; the builder path rejected it.                                                    | Require at least one modal component            |
-| Both Discord wires              | Checkbox/radio groups with no options passed in JSON but threw in builders.                                   | Require 1–25 options                            |
-| Both Discord wires              | Arbitrary numeric `style` values were passed through (e.g. `0`).                                              | Only accept 1–4, default to `Secondary`         |
-| `BotMessageTarget`              | `lastSent` advanced before the send, so a failed edit was never retried.                                      | Advance only after success; regression property |
-| `mountSessionMessage`           | A CAS conflict left the host pointing at an uncommitted version.                                              | Refresh from the store and re-point the host    |
-| `mountSessionMessage`           | A lost renewal was ignored and the stale writer could still commit.                                           | Abort the write when the lease is lost          |
-| `BotNode.remove`                | Removing through a stale parent set `node.parent = null` without removing it from the real parent's children. | Only clear `parent` when it is the receiver     |
-| `BotNode.append`/`insertBefore` | A node could be inserted into its own descendant, creating a cycle.                                           | Reject self/ancestor adoption                   |
+| Where                           | Bug                                                                                                            | Fix                                                         |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| File store `readOrFail`         | Missing session was wrapped in `SessionStoreError` instead of `SessionNotFound`.                               | Fail with `SessionNotFound`                                 |
+| D1 and KV `update`              | A pending session stayed `pending` after an interaction commit; memory/file set `active`.                      | Force the machine's `active` transition                     |
+| D1/KV `close`                   | Closing a closed session bumped the version; KV also deleted the message index early.                          | Idempotent close; keep the index until sweep                |
+| D1/KV mutations                 | Closed/expired records still accepted `update`/`setState`/`attachMessage`/`acquire`.                           | `checkSessionMutable` guard in every store                  |
+| Both Discord wires              | A gallery silently dropped or mislabelled non-media children.                                                  | Reject non-Media/Canvas children                            |
+| JSON wire                       | An empty modal was accepted; the builder path rejected it.                                                     | Require at least one modal component                        |
+| Both Discord wires              | Checkbox/radio groups with no options passed in JSON but threw in builders.                                    | Require 1–25 options                                        |
+| Both Discord wires              | Arbitrary numeric `style` values were passed through (e.g. `0`).                                               | Only accept 1–4, default to `Secondary`                     |
+| `BotMessageTarget`              | `lastSent` advanced before the send, so a failed edit was never retried.                                       | Advance only after success; regression property             |
+| `mountSessionMessage`           | A CAS conflict left the host pointing at an uncommitted version.                                               | Refresh from the store and re-point the host                |
+| `mountSessionMessage`           | A lost renewal was ignored and the stale writer could still commit.                                            | Abort the write when the lease is lost                      |
+| `BotNode.remove`                | Removing through a stale parent set `node.parent = null` without removing it from the real parent's children.  | Only clear `parent` when it is the receiver                 |
+| `BotNode.append`/`insertBefore` | A node could be inserted into its own descendant, creating a cycle.                                            | Reject self/ancestor adoption                               |
+| Gateway login                   | A failed connection left a rejected `Deferred`, so every later `login` failed instead of retrying.             | Explicit `loginModel`; `failed --login--> connecting`       |
+| Gateway login                   | `destroy` did not fail a connecting login, and `login` after `destroy` started gateway work in a closed Scope. | `destroyed` is terminal; `settleLogin` rejects late results |
 
 ## How to run the checks
 

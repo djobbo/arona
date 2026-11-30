@@ -60,3 +60,16 @@ not micro-optimising pure functions.
   sessions for a message id.
 - The gateway and Worker mount lifecycles are one implementation
   (`session-render.ts`); the Worker entry point still avoids importing Resvg.
+
+## State-machine overhead
+
+The `@typeonce/effect-machine` models are declarations. `deriveMachineTable`
+turns them into pure static tables at module initialisation, so a session or
+target transition does not run an Effect. The lease guards and next-value
+helpers are shared by both the model and `leaseTransition`, so the model check
+covers the runtime logic.
+
+A local micro-benchmark of `leaseTransition` (one million `renew` calls) measured
+about 158 ns/op after that change. An earlier adapter that called
+`Machine.toStep().send` for every transition measured about 14.6 µs/op; it was
+removed rather than shipped.

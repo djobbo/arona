@@ -1,6 +1,6 @@
 // fallow-ignore-file unused-class-member -- public lifecycle accessors for consumers
 import type { Renderer } from "@effect/ui";
-import { Deferred, Duration, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
+import { Deferred, Duration, Effect, Exit, Scope, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { rootMachine, transition, type RootState } from "./state-machine";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "./telemetry";
@@ -38,13 +38,13 @@ export interface BotMessageRootOptions<Host, Message, Snapshot, Interaction> {
   readonly session?: RootSession | undefined;
 }
 
-const HostMetadata = Schema.Struct({ platform: Schema.optional(Schema.String) });
-
-const platformOf = (host: unknown): string =>
-  Option.match(Schema.decodeUnknownOption(HostMetadata)(host), {
-    onNone: () => "unknown",
-    onSome: (metadata) => metadata.platform ?? "unknown",
-  });
+const platformOf = (host: unknown): string => {
+  if (typeof host === "object" && host !== null && "platform" in host) {
+    const platform = host.platform;
+    if (typeof platform === "string" && platform.length > 0) return platform;
+  }
+  return "unknown";
+};
 
 /** Explicit lifecycle for one rendered platform message. */
 export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
@@ -63,7 +63,6 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   readonly sessionId: string | undefined;
   #sessionVersion: number;
   #state: RootState = "open";
-  #closing = false;
 
   constructor(options: BotMessageRootOptions<Host, Message, Snapshot, Interaction>) {
     this.#scope = options.scope;
@@ -130,21 +129,12 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
    */
   get close(): Effect.Effect<void> {
     return Effect.suspend(() => {
-      if (this.#state !== "open") return Effect.void;
-      const first = Effect.sync(() => {
-        if (this.#closing) return false;
-        this.#closing = true;
-        return true;
-      });
+      if (this.#state === "closed") return Effect.void;
+      if (this.#state === "closing") return Deferred.await(this.#closed);
+
+      this.#state = transition(rootMachine, this.#state, "close") ?? "closing";
+      const platform = platformOf(this.#host);
       return Effect.gen({ self: this }, function* () {
-        const claimed = yield* first;
-        if (!claimed) {
-          // Another fiber is closing the same root. Wait for its finalizer.
-          yield* Deferred.await(this.#closed);
-          return;
-        }
-        const platform = platformOf(this.#host);
-        this.#state = transition(rootMachine, this.#state, "close") ?? "closing";
         this.#target.close();
         this.#client?.removeInteractionListener(this.uuid);
         yield* count(TelemetryMetrics.messagesClosed, 1, {
@@ -155,7 +145,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
         Effect.uninterruptible,
         Effect.withSpan(TelemetrySpans.messageClose, {
           attributes: {
-            "messaging.system": platformOf(this.#host),
+            "messaging.system": platform,
             "arona.message.uuid": this.uuid,
           },
         }),

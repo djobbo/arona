@@ -1,8 +1,8 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
-import { BotHost as BaseBotHost, TelemetrySpans, withSpan } from "@arona/core";
-import { Effect, Match } from "effect";
+import { BotHost as BaseBotHost, MessageTargetError, TelemetrySpans, withSpan } from "@arona/core";
+import { Effect } from "effect";
 import { Renderer } from "@effect/ui";
-import type { DiscordInteraction } from "./model";
+import { DiscordInteractionKind, discordInteractionKind, type DiscordInteraction } from "./model";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import type { DiscordMessageError } from "./errors";
@@ -12,12 +12,15 @@ import { type DiscordMessageTarget, MessageTarget } from "./target";
 import { Host } from "./vocabulary";
 import type { DiscordWire } from "./wire";
 
-const dispatchEvent = (interaction: DiscordInteraction): string | undefined => {
-  if (interaction.isButton()) return "click";
-  if (interaction.isAnySelectMenu()) return "change";
-  if (interaction.isModalSubmit()) return "submit";
-  return undefined;
-};
+const dispatchEvent = (interaction: DiscordInteraction): string | undefined =>
+  DiscordInteractionKind.$match(discordInteractionKind(interaction), {
+    Button: () => "click",
+    Select: () => "change",
+    Modal: () => "submit",
+    Command: () => undefined,
+    Autocomplete: () => undefined,
+    Unknown: () => undefined,
+  });
 
 const interactiveTags = new Set([
   "button",
@@ -40,7 +43,34 @@ export interface DiscordHostOptions {
   /** Serializer/modal adapter for the target runtime. */
   readonly wire: DiscordWire;
   readonly onCommit?: ((snapshot: MessageSnapshot) => void) | undefined;
+  /** A tree that cannot be serialized. The message is the failure reason. */
+  readonly onCommitError?: ((message: string) => void) | undefined;
 }
+
+interface PendingModal {
+  readonly interaction: DiscordInteraction;
+  readonly request: ModalRequest;
+}
+
+const flushPendingModals = (
+  pending: ReadonlyArray<PendingModal>,
+): Effect.Effect<void, DiscordMessageError> =>
+  Effect.suspend(() =>
+    Effect.forEach(
+      pending,
+      ({ interaction, request }) => {
+        if (
+          !interaction.isRepliable() ||
+          interaction.isModalSubmit() ||
+          (typeof interaction.isAutocomplete === "function" && interaction.isAutocomplete())
+        ) {
+          return Effect.void;
+        }
+        return interaction.showModal(request.builder).pipe(Effect.asVoid);
+      },
+      { discard: true },
+    ),
+  );
 
 /**
  * The Discord host: the shared bot node tree plus Components V2 serialization
@@ -48,12 +78,11 @@ export interface DiscordHostOptions {
  */
 export class DiscordHost extends BaseBotHost {
   readonly #onCommit: ((snapshot: MessageSnapshot) => void) | undefined;
+  readonly #onCommitError: ((message: string) => void) | undefined;
   readonly #wire: DiscordWire;
   #nodesByCustomId = new Map<string, DiscordNode>();
-  #pendingModals: Array<{
-    readonly interaction: DiscordInteraction;
-    readonly request: ModalRequest;
-  }> = [];
+  #pendingModals: Array<PendingModal> = [];
+  #indexListener: ((ids: ReadonlyArray<string>) => void) | undefined;
 
   interaction: DiscordInteraction | null = null;
   modalShownFor: DiscordInteraction | null = null;
@@ -65,6 +94,7 @@ export class DiscordHost extends BaseBotHost {
       interactiveTags,
     });
     this.#onCommit = options.onCommit;
+    this.#onCommitError = options.onCommitError;
     this.#wire = options.wire;
   }
 
@@ -95,15 +125,38 @@ export class DiscordHost extends BaseBotHost {
     return openingModal;
   }
 
-  commit(): void {
-    this.prepareInteractionIds();
-    this.#indexInteractiveNodes();
+  /** Custom ids currently routed by this host. */
+  interactionIds(): ReadonlyArray<string> {
+    return [...this.#nodesByCustomId.keys()];
+  }
 
-    const openingModal = this.#collectPendingModals();
-    // A modal is the interaction response. Do not also edit the message, or
-    // Discord will have already acknowledged the interaction when showModal
-    // runs.
-    if (!openingModal) this.#onCommit?.(this.#wire.serializeMessage(this.container));
+  /** Replaces the client index whenever a commit changes custom ids. */
+  setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void {
+    this.#indexListener = listener;
+    listener(this.interactionIds());
+  }
+
+  commit(): void {
+    const invalid = this.prepareInteractionIds();
+    this.#indexInteractiveNodes();
+    if (invalid !== undefined) {
+      this.#onCommitError?.(invalid);
+      this.#indexListener?.(this.interactionIds());
+      this.recordCommit();
+      return;
+    }
+
+    try {
+      const openingModal = this.#collectPendingModals();
+      // A modal is the interaction response. Do not also edit the message, or
+      // Discord will have already acknowledged the interaction when showModal
+      // runs.
+      if (!openingModal) this.#onCommit?.(this.#wire.serializeMessage(this.container));
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      this.#onCommitError?.(message);
+    }
+    this.#indexListener?.(this.interactionIds());
     this.recordCommit();
   }
 
@@ -111,21 +164,14 @@ export class DiscordHost extends BaseBotHost {
   dispatchInteraction(
     interaction: DiscordInteraction,
   ): Effect.Effect<boolean, DiscordMessageError> {
-    const type = Match.value(interaction).pipe(
-      Match.when(
-        (current) => current.isButton(),
-        () => "button",
-      ),
-      Match.when(
-        (current) => current.isAnySelectMenu(),
-        () => "select",
-      ),
-      Match.when(
-        (current) => current.isModalSubmit(),
-        () => "modal",
-      ),
-      Match.orElse(() => "unknown"),
-    );
+    const type = DiscordInteractionKind.$match(discordInteractionKind(interaction), {
+      Button: () => "button",
+      Select: () => "select",
+      Modal: () => "modal",
+      Command: () => "command",
+      Autocomplete: () => "autocomplete",
+      Unknown: () => "unknown",
+    });
 
     return withSpan(this.#dispatchInteraction(interaction), TelemetrySpans.messageInteraction, {
       kind: "consumer",
@@ -153,7 +199,9 @@ export class DiscordHost extends BaseBotHost {
 
       if (this.modalShownFor === interaction) {
         this.modalShownFor = null;
-        yield* this.#flushModals;
+        const pending = this.#pendingModals;
+        this.#pendingModals = [];
+        yield* flushPendingModals(pending);
         return true;
       }
 
@@ -205,25 +253,6 @@ export class DiscordHost extends BaseBotHost {
     });
   }
 
-  readonly #flushModals: Effect.Effect<void, DiscordMessageError> = Effect.suspend(() => {
-    const pending = this.#pendingModals;
-    this.#pendingModals = [];
-    return Effect.forEach(
-      pending,
-      ({ interaction, request }) => {
-        if (
-          !interaction.isRepliable() ||
-          interaction.isModalSubmit() ||
-          (typeof interaction.isAutocomplete === "function" && interaction.isAutocomplete())
-        ) {
-          return Effect.void;
-        }
-        return interaction.showModal(request.builder).pipe(Effect.asVoid);
-      },
-      { discard: true },
-    );
-  });
-
   #acknowledge(interaction: DiscordInteraction): Effect.Effect<void, DiscordMessageError> {
     return Effect.suspend(() => {
       if (!interaction.isRepliable() || interaction.replied || interaction.deferred) {
@@ -250,6 +279,13 @@ export const create = (
     ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
     wire: options.wire,
     onCommit: (snapshot) => target.queue(snapshot),
+    onCommitError: (message) =>
+      target.fail(
+        new MessageTargetError({
+          message,
+          cause: new Error(message),
+        }),
+      ),
   });
 
 export const layer = (

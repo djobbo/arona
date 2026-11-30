@@ -1,19 +1,45 @@
 import { MessageFlags } from "dfx/types";
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { DiscordMessageError } from "../errors";
 import type { DiscordMember } from "../model";
 import type { DiscordPayload, DiscordRestShape } from "../rest";
 import { RestMessage } from "../http";
 
 interface RawMessage {
-  readonly id?: string;
-  readonly channel_id?: string;
-  readonly guild_id?: string;
-  readonly content?: string;
-  readonly author?: { readonly id?: string; readonly username?: string; readonly bot?: boolean };
+  readonly id?: string | undefined;
+  readonly channel_id?: string | undefined;
+  readonly guild_id?: string | undefined;
+  readonly content?: string | undefined;
+  readonly author?:
+    | {
+        readonly id?: string | undefined;
+        readonly username?: string | undefined;
+        readonly bot?: boolean | undefined;
+      }
+    | undefined;
   readonly member?: unknown;
-  readonly flags?: number;
+  readonly flags?: number | undefined;
 }
+
+const RawMessageSchema = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  channel_id: Schema.optional(Schema.String),
+  guild_id: Schema.optional(Schema.String),
+  content: Schema.optional(Schema.String),
+  author: Schema.optional(
+    Schema.Struct({
+      id: Schema.optional(Schema.String),
+      username: Schema.optional(Schema.String),
+      bot: Schema.optional(Schema.Boolean),
+    }),
+  ),
+  member: Schema.optional(Schema.Unknown),
+  flags: Schema.optional(Schema.Finite),
+});
+
+/** Validates a gateway payload before it is exposed as a message. */
+const rawMessageOf = (value: unknown): RawMessage =>
+  Option.getOrElse(Schema.decodeUnknownOption(RawMessageSchema)(value), () => ({}));
 
 const error = (operation: string, cause: unknown): DiscordMessageError =>
   new DiscordMessageError({
@@ -83,14 +109,14 @@ export class GatewayMessage extends RestMessage {
   override readonly raw: RawMessage;
 
   constructor(options: {
-    readonly raw: RawMessage;
+    readonly raw: unknown;
     readonly client: unknown;
     readonly rest: DiscordRestShape;
   }) {
-    const { raw, client, rest } = options;
+    const { client, rest } = options;
+    const raw = rawMessageOf(options.raw);
     const summary = messageSummary(raw);
-    const adopt: Adopt = (body) =>
-      new GatewayMessage({ raw: (body ?? {}) as RawMessage, client, rest });
+    const adopt: Adopt = (body) => new GatewayMessage({ raw: body, client, rest });
     super({
       ...summary,
       client,

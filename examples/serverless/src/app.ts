@@ -3,7 +3,7 @@ import { layerFileNode } from "@arona/core/node";
 import { createInteractionsHandler } from "@arona/discord";
 import { DiscordRest } from "@arona/discord";
 import { DiscordWorkerClient } from "@arona/discord/worker";
-import { Config, Effect, Layer } from "effect";
+import { Config, Effect } from "effect";
 import { counter } from "./commands/counter.ts";
 
 const config = Effect.runSync(

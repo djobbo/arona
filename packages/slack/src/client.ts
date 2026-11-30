@@ -23,7 +23,11 @@ export class SlackClientError extends Schema.TaggedError<
 /** The root capabilities the client needs to route interactions. */
 export interface SlackMessageRootLike {
   readonly uuid: string;
-  readonly host: { handles(actionId: string): boolean };
+  readonly host: {
+    handles(actionId: string): boolean;
+    interactionIds(): ReadonlyArray<string>;
+    setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void;
+  };
   interactionListener(payload: SlackActionPayload): Effect.Effect<void, unknown>;
   readonly close: Effect.Effect<void>;
 }
@@ -117,6 +121,16 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
       Effect.gen(function* () {
         const app = new App(resolveAppOptions(options));
         const interactionRoots = new Map<string, SlackMessageRootLike>();
+        const byActionId = new Map<string, SlackMessageRootLike>();
+        const idsByRoot = new Map<string, ReadonlyArray<string>>();
+
+        const reindex = (root: SlackMessageRootLike, ids: ReadonlyArray<string>): void => {
+          for (const id of idsByRoot.get(root.uuid) ?? []) {
+            if (byActionId.get(id)?.uuid === root.uuid) byActionId.delete(id);
+          }
+          idsByRoot.set(root.uuid, ids);
+          for (const id of ids) byActionId.set(id, root);
+        };
         const messages = yield* PubSub.unbounded<SlackMessageEvent>();
         yield* Effect.addFinalizer(() => PubSub.shutdown(messages));
         const webClient = makeWebClient(app);
@@ -131,11 +145,10 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
               let handled = false;
 
               if (actionId !== undefined && actionId.length > 0) {
-                for (const root of interactionRoots.values()) {
-                  if (!root.host.handles(actionId)) continue;
+                const root = byActionId.get(actionId);
+                if (root !== undefined) {
                   yield* root.interactionListener(payload);
                   handled = true;
-                  break;
                 }
               }
 
@@ -273,9 +286,16 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
           }),
           addRoot(root) {
             interactionRoots.set(root.uuid, root);
+            root.host.setInteractionIndex((ids) => reindex(root, ids));
           },
           removeInteractionListener(uuid) {
+            const root = interactionRoots.get(uuid);
             interactionRoots.delete(uuid);
+            if (root === undefined) return;
+            for (const id of idsByRoot.get(uuid) ?? []) {
+              if (byActionId.get(id)?.uuid === uuid) byActionId.delete(id);
+            }
+            idsByRoot.delete(uuid);
           },
         };
 

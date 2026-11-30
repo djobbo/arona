@@ -195,6 +195,9 @@ catalogs:
     '@effect/ui':
       specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746
       version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746
+    '@typeonce/effect-machine':
+      specifier: 0.48.0
+      version: 0.48.0
     '@types/node':
       specifier: ^26.6.10
       version: 26.6.10
@@ -503,6 +506,9 @@ importers:
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746(patch_hash=7f1c55936a0640c06471eca8f4d3736dffd90773dd79172c992749d28a3effe5)(effect@4.1.6)
+      '@typeonce/effect-machine':
+        specifier: 'catalog:'
+        version: 0.48.0(effect@4.1.6)
       dotenv:
         specifier: ^16.5.0
         version: 16.6.1
@@ -565,6 +571,9 @@ importers:
       '@resvg/resvg-js':
         specifier: ^2.6.2
         version: 2.6.2
+      '@typeonce/effect-machine':
+        specifier: 'catalog:'
+        version: 0.48.0(effect@4.1.6)
       dfx:
         specifier: 'catalog:'
         version: 1.1.2(effect@4.1.6)
@@ -2749,6 +2758,12 @@ packages:
 
   '@tybys/wasm-util@0.10.5':
     resolution: {integrity: sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA==}
+
+  '@typeonce/effect-machine@0.48.0':
+    resolution: {integrity: sha512-5rHA4ORqwQtfmuwcpz2PVlpbCJcw3AXlOTRN+ZO3XEEN3tlj0WRO5RhTHkIGhZl3318twlAWrkKR9Yja6XEjzQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      effect: ^4.0.0
 
   '@types/aria-query@5.0.4':
     resolution: {integrity: sha512-rfT93uj5s0PRL7EzccGMs3brplhcrghnDoV26NqKhCAS1hVo+WdNsPvE/yb6ilfr5hi2MEk6d5EWJTKdxg8jVw==}
@@ -6407,6 +6422,10 @@ snapshots:
     dependencies:
       tslib: 2.9.1
     optional: true
+
+  '@typeonce/effect-machine@0.48.0(effect@4.1.6)':
+    dependencies:
+      effect: 4.1.6
 
   '@types/aria-query@5.0.4': {}
 

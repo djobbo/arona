@@ -1,8 +1,17 @@
 # Explicit state machines
 
-These machines are defined in `packages/core/src/state-machine.ts`. Stores and
-lifecycle objects call the transition functions; the tables are also used by
-the property tests and the TLA+ model.
+The machines are declared with [`@typeonce/effect-machine`](https://github.com/typeonce-dev/effect-machine)
+and live in `packages/core/src/state-machine.ts` plus
+`packages/discord/src/gateway/login.ts`. The declarations are schema-first and
+type-checked; the pure transition tables used by stores and synchronous
+lifecycle objects are derived from them with `deriveMachineTable`, so there is
+one source of truth. Each model is verified with
+`MachineTest.check` (`machines.test.ts` and `gateway/login.test.ts`), the
+property tests, and the bounded TLA+ model.
+
+Machines that have side data beside their phase (the writer lease and the
+gateway login) keep that data in explicit tagged values and use the same
+effect-machine model for the legal transitions.
 
 ## Message session
 
@@ -74,3 +83,26 @@ retried.
 `close()` is single-flight: concurrent callers share one close effect, and a
 later close is a no-op. `closed` is `true` while closing, so callers never use a
 half-closed root.
+
+## Gateway login
+
+The Discord gateway client used to keep `user`, a pending `Deferred`, and a
+`destroyed` boolean beside each other. That allowed a login after destroy to
+start gateway work in a closed Scope, and a failed login to leave a rejected
+`Deferred` that made every retry fail. The lifecycle is now explicit:
+
+```
+   idle ──login──▶ connecting ──gatewayReady──▶ ready
+     ▲                 │                          │
+     │                 └──gatewayFailed──▶ failed │
+     │                                    │       │
+     └────────────────login───────────────┘       │
+   any ───────────────────────destroy─────────────▶ destroyed (terminal)
+```
+
+`destroy` is idempotent and fails a connecting login instead of leaving it
+waiting. A new `login` after `failed` retries; `login` after `destroyed` fails
+without starting any work. The runtime keeps the `Deferred` inside the
+`connecting` state, and `settleLogin` only accepts a result if that exact
+connection is still current, so a late gateway fiber cannot overwrite a
+destroyed or retried login.

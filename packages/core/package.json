@@ -46,6 +46,7 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
+    "@typeonce/effect-machine": "catalog:",
     "dotenv": "^16.5.0",
     "vite": "catalog:"
   },

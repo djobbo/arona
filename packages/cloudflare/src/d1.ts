@@ -11,6 +11,7 @@ import {
   SessionAlreadyExists,
   SessionConflict,
   SessionMutation,
+  SessionLeaseLost,
   SessionNotFound,
   SessionStoreError,
 } from "@arona/core";
@@ -231,12 +232,13 @@ export const d1SessionStore = (
 
   get: (id) => getRow(db, id),
 
-  update: (id, expectedVersion, update) =>
+  update: (id, expectedVersion, update, leaseOwner) =>
     Effect.gen(function* () {
+      const now = clock();
       const found = yield* getRow(db, id);
       if (Option.isNone(found)) return yield* new SessionNotFound({ id });
       const current = found.value;
-      const blocked = checkSessionMutable(current, clock());
+      const blocked = checkSessionMutable(current, now);
       if (blocked !== undefined) return yield* blocked;
       if (current.version !== expectedVersion) {
         return yield* new SessionConflict({
@@ -245,19 +247,30 @@ export const d1SessionStore = (
           actual: current.version,
         });
       }
-      const advanced = advanceSession(current, SessionMutation.update({ now: clock(), update }));
+      const advanced = advanceSession(current, SessionMutation.update({ now, update }));
       if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
       const next = advanced.session;
+      const leaseSql =
+        leaseOwner === undefined ? "" : " AND lease_owner = ? AND lease_until > ?";
+      const leaseParams = leaseOwner === undefined ? [] : [leaseOwner, now];
       const result = yield* runBound(
         db,
         `UPDATE ${TABLE}
          SET version = ?, status = ?, component = ?, build = ?, props = ?, state = ?,
              message_id = ?, channel_id = ?, guild_id = ?, ephemeral = ?, updated_at = ?,
              expires_at = ?, last_interaction_id = ?
-         WHERE id = ? AND version = ?`,
-        [...mutableValues(next), id, expectedVersion],
+         WHERE id = ? AND version = ?${leaseSql}`,
+        [...mutableValues(next), id, expectedVersion, ...leaseParams],
       );
-      if (changesOf(result) === 0) return yield* conflictOrMissing(db, id, expectedVersion);
+      if (changesOf(result) === 0) {
+        if (leaseOwner !== undefined) {
+          const after = yield* getRow(db, id);
+          if (Option.isSome(after) && after.value.version === expectedVersion) {
+            return yield* new SessionLeaseLost({ id, owner: leaseOwner });
+          }
+        }
+        return yield* conflictOrMissing(db, id, expectedVersion);
+      }
       return next;
     }),
 

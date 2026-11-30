@@ -80,8 +80,11 @@ export class BotHost implements Renderer.Host<BotNode> {
    * auto ids are document-order ordinals and explicit ids keep the author's
    * text as the key, both wrapped with the session and its current version.
    * A restored tree therefore produces the same ids as the state it shows.
+   *
+   * Returns a message when an id exceeds the platform limit. Callers surface
+   * that message as a target failure instead of throwing from the renderer.
    */
-  prepareInteractionIds(): void {
+  prepareInteractionIds(): string | undefined {
     let ordinal = 0;
     for (const node of this.container.descendants()) {
       if (!this.#interactiveTags.has(node.tag)) continue;
@@ -92,12 +95,11 @@ export class BotHost implements Renderer.Host<BotNode> {
       const key = node.explicitCustomId ?? `a${ordinal++}`;
       const customId = encodeInteractionId(this.#session.id, this.#session.version, key);
       if (customId.length > MAX_INTERACTION_ID_LENGTH) {
-        throw new Error(
-          `Interaction id for <${node.tag}> is ${customId.length} characters; the limit is ${MAX_INTERACTION_ID_LENGTH}`,
-        );
+        return `Interaction id for <${node.tag}> is ${customId.length} characters; the limit is ${MAX_INTERACTION_ID_LENGTH}`;
       }
       node.customId = customId;
     }
+    return undefined;
   }
 
   /**

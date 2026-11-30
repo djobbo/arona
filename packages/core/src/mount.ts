@@ -1,15 +1,5 @@
 import { Renderer } from "@effect/ui";
-import {
-  Cause,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  type Layer as LayerType,
-  Option,
-  Schema,
-  Scope,
-} from "effect";
+import { Cause, Deferred, Effect, Exit, type Layer as LayerType, Schema, Scope } from "effect";
 import {
   BotMessageRoot,
   type MessageRenderOptions,
@@ -50,20 +40,15 @@ export interface MountBotMessageOptions<Host, Message, Snapshot, Interaction, Pr
   readonly session?: RootSession | undefined;
 }
 
-const HostMetadata = Schema.Struct({ platform: Schema.optional(Schema.String) });
-const ComponentMetadata = Schema.Struct({ name: Schema.optional(Schema.String) });
+const textField = (value: unknown, field: string): string | undefined => {
+  if (typeof value !== "object" || value === null) return undefined;
+  const found = Object.getOwnPropertyDescriptor(value, field)?.value;
+  return typeof found === "string" && found.length > 0 ? found : undefined;
+};
 
-const platformOf = (host: unknown): string =>
-  Option.match(Schema.decodeUnknownOption(HostMetadata)(host), {
-    onNone: () => "unknown",
-    onSome: (metadata) => metadata.platform ?? "unknown",
-  });
+const platformOf = (host: unknown): string => textField(host, "platform") ?? "unknown";
 
-const componentNameOf = (component: unknown): string =>
-  Option.match(Schema.decodeUnknownOption(ComponentMetadata)(component), {
-    onNone: () => "unknown",
-    onSome: (metadata) => metadata.name ?? "unknown",
-  });
+const componentNameOf = (component: unknown): string => textField(component, "name") ?? "unknown";
 
 /**
  * Shared message lifecycle for node-based bot platforms.

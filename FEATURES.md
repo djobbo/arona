@@ -3,7 +3,7 @@
 ## Client
 
 - one shared Discord core for commands, sessions, roots and interaction routing
-- `DiscordGatewayClient` gateway transport through dfx, with gateway events as one `Stream` per subscriber
+- `DiscordGatewayClient` gateway transport through dfx, with typed dfx dispatch events as one `Stream` per subscriber
 - `DiscordWorkerClient` HTTP transport for serverless and Workers
 - immutable command lists with automatic command refresh
 
@@ -116,6 +116,8 @@ Arona does not add structural components implicitly.
 - `mountMessageScoped` closes the root automatically when its Scope ends
 - all lifecycle, send, command, and session APIs return Effects; there is no Promise facade
 - renderer, target, and host are provided through semantic Layers
+- session, lease, target, root, and gateway-login lifecycles are explicit schema-first `@typeonce/effect-machine` models; pure tables are derived from the same declarations
+- every machine model is checked with `MachineTest.check`
 
 ## Observability
 

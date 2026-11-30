@@ -1,4 +1,5 @@
 import { Cause, Effect, Exit, Option } from "effect";
+import { withSessionLease } from "./session-lease";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,10 +8,12 @@ import { layerFileNode } from "./session-node";
 import {
   MessageSessionStore,
   SessionConflict,
+  SessionLeaseLost,
   type MessageSession,
   type MessageSessionStoreShape,
   encodeInteractionId,
   layerMemory,
+  makeMemoryStore,
   makeSessionId,
   parseInteractionId,
 } from "./session";
@@ -96,6 +99,52 @@ const inFile = <A, E>(directory: string, program: Effect.Effect<A, E, MessageSes
   Effect.runPromise(program.pipe(Effect.provide(layerFileNode(directory))));
 
 describe("MessageSessionStore", () => {
+  it("rejects a write when the caller does not hold the lease", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* makeMemoryStore(() => 5_000);
+        const id = makeSessionId();
+        yield* store.create(session(id));
+        expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);
+
+        const lost = yield* Effect.exit(store.update(id, 0, (current) => current, "owner-b"));
+        expect(Exit.isFailure(lost)).toBe(true);
+        if (Exit.isFailure(lost)) {
+          expect(Option.getOrUndefined(Cause.findErrorOption(lost.cause))).toBeInstanceOf(
+            SessionLeaseLost,
+          );
+        }
+
+        const kept = yield* store.update(id, 0, (current) => current, "owner-a");
+        expect(kept.version).toBe(1);
+        const found = yield* store.get(id);
+        expect(Option.getOrUndefined(found)?.version).toBe(1);
+      }),
+    ));
+
+  it("observes a lost renewal before the leased body finishes", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* makeMemoryStore(() => 5_000);
+        const id = makeSessionId();
+        yield* store.create(session(id));
+        const claimed = yield* withSessionLease({
+          store: {
+            ...store,
+            renew: () => Effect.succeed(false),
+          },
+          sessionId: id,
+          leaseTtlMs: 1_000,
+          use: (lease) =>
+            Effect.gen(function* () {
+              yield* Effect.yieldNow;
+              return yield* lease.lost;
+            }),
+        });
+        expect(Option.isSome(claimed) && claimed.value).toBe(true);
+      }),
+    ));
+
   it("supports the lifecycle in memory", async () => {
     await inMemory(
       Effect.gen(function* () {

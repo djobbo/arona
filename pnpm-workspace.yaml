@@ -15,6 +15,7 @@ catalog:
   "@effect/platform-node": 4.1.6
   "@effect/ai-openai": 4.1.6
   "@effect/ai-typesafe": 4.1.6
+  "@typeonce/effect-machine": 0.48.0
   traits: 0.5.17
   dfx: 1.1.2
   "@effect/ui": https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746

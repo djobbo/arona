@@ -20,7 +20,8 @@ export interface GatewayClientOptions {
   /** Bot token. Pass a `Config.Redacted` value directly. */
   readonly token: Redacted.Redacted<string>;
   readonly intents: number;
-  readonly presence?: unknown;
+  /** Validated dfx presence payload, forwarded to the identify call. */
+  readonly presence?: Discord.GatewayPresenceUpdateData | undefined;
   /** Shard count to request. Defaults to one shard. */
   readonly shardCount?: number | undefined;
   /** Overrides Discord's REST base URL, useful for tests and proxies. */
@@ -31,12 +32,8 @@ export interface GatewayClientOptions {
 
 type GatewayConnection = DiscordGateway;
 
-/** A dispatch as Arona's event facade consumes it. */
-export interface GatewayDispatch {
-  readonly t: string;
-  readonly d: unknown;
-  readonly s?: number | null | undefined;
-}
+/** A dispatch as Arona's event facade consumes it (dfx's typed union). */
+export type GatewayDispatch = Discord.DistributedGatewayDispatchPayload;
 
 export type GatewayReady = Discord.GatewayReadyDispatchData;
 
@@ -52,25 +49,12 @@ export class GatewayError extends Schema.TaggedError<
 export const gatewayError = (message: string, cause?: unknown): GatewayError =>
   new GatewayError({ message, cause: cause ?? new Error(message) });
 
-const dispatchOf = (payload: Discord.GatewayReceivePayload): GatewayDispatch | undefined => {
-  if (payload.op !== Discord.GatewayOpcodes.Dispatch) return undefined;
-  return {
-    t: payload.t,
-    d: payload.d,
-    ...(typeof payload.s === "number" ? { s: payload.s } : {}),
-  };
-};
-
-const presenceOf = (presence: unknown): Discord.GatewayPresenceUpdateData | undefined => {
-  if (presence === undefined) return undefined;
-  return Schema.decodeUnknownSync(Schema.Struct({ status: Schema.String }))(
-    presence,
-  ) as Discord.GatewayPresenceUpdateData;
-};
+const isDispatchPayload = (payload: Discord.GatewayReceivePayload): payload is GatewayDispatch =>
+  payload.op === Discord.GatewayOpcodes.Dispatch;
 
 /** The single-process Discord Gateway facade. */
 export interface GatewayServiceShape {
-  /** Raw Gateway dispatch events, by Discord event name. */
+  /** Typed Gateway dispatch events, exactly as dfx decoded them. */
   readonly events: Stream.Stream<GatewayDispatch>;
   /** Resolves on the first READY. */
   readonly ready: Effect.Effect<GatewayReady, GatewayError>;
@@ -99,13 +83,12 @@ export class GatewayService extends Context.Service<GatewayService, GatewayServi
         const gatewayRef = yield* Ref.make<GatewayConnection | undefined>(undefined);
         const readyTimeout = options.readyTimeout ?? Duration.seconds(30);
 
-        const presence = presenceOf(options.presence);
         const config = discordConfigLayer({
           token: options.token,
           ...(options.apiBase === undefined ? {} : { rest: { baseUrl: options.apiBase } }),
           gateway: {
             intents: options.intents,
-            ...(presence === undefined ? {} : { presence }),
+            ...(options.presence === undefined ? {} : { presence: options.presence }),
             shardCount: options.shardCount ?? 1,
           },
         });
@@ -115,18 +98,13 @@ export class GatewayService extends Context.Service<GatewayService, GatewayServi
             const gateway = yield* DiscordGateway;
             yield* Ref.set(gatewayRef, gateway);
             yield* gateway.dispatch.pipe(
-              Stream.runForEach((payload) =>
-                Effect.suspend(() => {
-                  const dispatch = dispatchOf(payload);
-                  if (dispatch === undefined) return Effect.void;
-                  if (dispatch.t === "READY") {
-                    const readyDispatch = dispatch.d as GatewayReady;
-                    return Effect.andThen(
-                      Deferred.succeed(ready, readyDispatch),
-                      PubSub.publish(events, dispatch),
-                    );
+              Stream.filter(isDispatchPayload),
+              Stream.runForEach((dispatch) =>
+                Effect.gen(function* () {
+                  if (dispatch.t === Discord.GatewayDispatchEvents.Ready) {
+                    yield* Deferred.succeed(ready, dispatch.d);
                   }
-                  return PubSub.publish(events, dispatch);
+                  yield* PubSub.publish(events, dispatch);
                 }),
               ),
               Effect.forkScoped,

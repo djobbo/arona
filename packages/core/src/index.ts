@@ -5,5 +5,6 @@ export * from "./message";
 export * from "./mount";
 export * from "./state-machine";
 export * from "./session";
+export * from "./session-lease";
 export * from "./target";
 export * from "./telemetry";

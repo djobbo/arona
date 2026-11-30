@@ -9,7 +9,6 @@ import {
   type SessionMountOptions,
 } from "./session-render";
 import type { DiscordMessage } from "./model";
-import type { DiscordMessageRoot } from "./root";
 import type { InteractionRef } from "./types";
 
 export type { SessionMountOptions };

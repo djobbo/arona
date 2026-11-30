@@ -1,4 +1,4 @@
-import { Effect, Exit, Schema, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { BotMessageRoot } from "./message";
 import { MessageTargetError } from "./target";
@@ -11,6 +11,7 @@ const makeRoot = () =>
       ready: Effect.succeed("message"),
       run: Effect.never,
       queue: () => {},
+      fail: () => {},
       close: () => {
         closes++;
       },
@@ -38,6 +39,52 @@ describe("message root lifecycle", () => {
       }),
     ));
 
+  it("waits while another close is still releasing the scope", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const scope = yield* Scope.make();
+        const gate = yield* Deferred.make<void>();
+        yield* Scope.addFinalizer(scope, Deferred.await(gate));
+        const root = new BotMessageRoot<string, string, never, never>({
+          scope,
+          host: "test",
+          target: {
+            ready: Effect.succeed("message"),
+            run: Effect.never,
+            queue: () => {},
+            fail: () => {},
+            close: () => {},
+          },
+          client: undefined,
+          interaction: () => Effect.void,
+          snapshot: Effect.succeed({}),
+        });
+
+        const first = yield* Effect.forkChild(root.close);
+        yield* Effect.yieldNow;
+        expect(root.state).toBe("closing");
+
+        let finished = false;
+        const second = yield* Effect.forkChild(
+          root.close.pipe(
+            Effect.tap(
+              Effect.sync(() => {
+                finished = true;
+              }),
+            ),
+          ),
+        );
+        yield* Effect.yieldNow;
+        expect(finished).toBe(false);
+
+        yield* Deferred.succeed(gate, undefined);
+        yield* Fiber.join(first);
+        yield* Fiber.join(second);
+        expect(finished).toBe(true);
+        expect(root.state).toBe("closed");
+      }),
+    ));
+
   it("is a no-op after close", () =>
     Effect.runPromise(
       Effect.gen(function* () {
@@ -59,6 +106,7 @@ describe("message root lifecycle", () => {
           ready: Effect.succeed("message"),
           run: Effect.never,
           queue: () => {},
+          fail: () => {},
           close: () => {},
         };
         const root = new BotMessageRoot<string, string, never, number>({

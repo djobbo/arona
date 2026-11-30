@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
-import { Effect, Redacted } from "effect";
+import * as Discord from "dfx/types";
+import { Effect, Fiber, Option, Redacted, Stream } from "effect";
 import * as Socket from "effect/socket/Socket";
 import { describe, expect, it } from "vite-plus/test";
 import { GatewayService } from "./client";
@@ -40,6 +41,11 @@ class FakeWebSocket implements Socket.WebSocketLike {
   close(): void {
     this.readyState = 3;
     this.#emit("close", { code: 1000 });
+  }
+
+  /** Emits a raw gateway payload for tests that need a dispatch after READY. */
+  emitDispatch(payload: unknown): void {
+    this.#emit("message", { data: JSON.stringify(payload) });
   }
 
   send(data: string | Uint8Array<ArrayBuffer>): void {
@@ -131,6 +137,49 @@ describe("GatewayService", () => {
       expect(socket.sent.some((frame) => (JSON.parse(frame) as { op: number }).op === 2)).toBe(
         true,
       );
+    });
+  });
+
+  it("forwards dfx's typed dispatch union", async () => {
+    await withGatewayApi(async (apiBase) => {
+      const socket = new FakeWebSocket();
+
+      const event = await Effect.runPromise(
+        Effect.gen(function* () {
+          const gateway = yield* GatewayService;
+          yield* gateway.ready;
+          const first = yield* gateway.events.pipe(
+            Stream.take(1),
+            Stream.runHead,
+            Effect.forkChild,
+          );
+          yield* Effect.yieldNow;
+          socket.emitDispatch({
+            op: Discord.GatewayOpcodes.Dispatch,
+            s: 2,
+            t: Discord.GatewayDispatchEvents.MessageCreate,
+            d: {
+              id: "message-1",
+              channel_id: "channel-1",
+              content: "hello",
+              author: { id: "user-1", username: "arona" },
+            },
+          });
+          return yield* Fiber.join(first);
+        }).pipe(
+          Effect.provide(
+            GatewayService.layer({
+              token: Redacted.make("token"),
+              intents: 0,
+              apiBase,
+            }),
+          ),
+          Effect.provideService(Socket.WebSocketConstructor, () => socket),
+          Effect.timeout("3 seconds"),
+        ),
+      );
+
+      expect(Option.getOrUndefined(event)?.t).toBe(Discord.GatewayDispatchEvents.MessageCreate);
     });
   });
 });

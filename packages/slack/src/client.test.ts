@@ -7,7 +7,13 @@ const fakeRoot = (actionId: string) => {
   const listener = vi.fn(() => Effect.void);
   const root = {
     uuid: "root-1",
-    host: { handles: (id: string) => id === actionId },
+    host: {
+      handles: (id: string) => id === actionId,
+      interactionIds: () => [actionId],
+      setInteractionIndex: (listener: (ids: ReadonlyArray<string>) => void) => {
+        listener([actionId]);
+      },
+    },
     interactionListener: listener,
     close: Effect.void,
   } satisfies SlackMessageRootLike;

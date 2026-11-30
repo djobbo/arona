@@ -32,7 +32,7 @@ export const Counter = Discord.component({
 The package ships two transports over one shared core:
 
 - `DiscordGatewayClient` — the Node gateway transport, backed by dfx with
-  sharding, identify/resume, reconnect and raw dispatch events.
+  sharding, identify/resume, reconnect and typed dfx dispatch events.
 - `DiscordWorkerClient` and `createInteractionsHandler` — the HTTP interaction
   transport for serverless and Cloudflare Workers.
 

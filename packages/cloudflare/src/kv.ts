@@ -10,6 +10,7 @@ import {
   SessionAlreadyExists,
   SessionConflict,
   SessionMutation,
+  SessionLeaseLost,
   SessionNotFound,
   SessionStoreError,
 } from "@arona/core";
@@ -173,12 +174,13 @@ export const kvSessionStore = (
 
   get: (id) => read(kv, id),
 
-  update: (id, expectedVersion, update) =>
+  update: (id, expectedVersion, update, leaseOwner) =>
     Effect.gen(function* () {
+      const now = clock();
       const found = yield* read(kv, id);
       if (Option.isNone(found)) return yield* new SessionNotFound({ id });
       const current = found.value;
-      const blocked = checkSessionMutable(current, clock());
+      const blocked = checkSessionMutable(current, now);
       if (blocked !== undefined) return yield* blocked;
       if (current.version !== expectedVersion) {
         return yield* new SessionConflict({
@@ -187,7 +189,13 @@ export const kvSessionStore = (
           actual: current.version,
         });
       }
-      const advanced = advanceSession(current, SessionMutation.update({ now: clock(), update }));
+      if (leaseOwner !== undefined) {
+        const held = yield* readLease(kv, id);
+        if (held === undefined || held.owner !== leaseOwner || held.until <= now) {
+          return yield* new SessionLeaseLost({ id, owner: leaseOwner });
+        }
+      }
+      const advanced = advanceSession(current, SessionMutation.update({ now, update }));
       if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
       yield* writeSession(kv, advanced.session);
       return advanced.session;

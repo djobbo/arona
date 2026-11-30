@@ -1,5 +1,6 @@
 import * as dfx from "dfx/types";
-import type { DateTime, Effect } from "effect";
+import { Data, type DateTime, type Effect } from "effect";
+import type { DiscordMessageError } from "./errors";
 
 /**
  * The Discord API surface Arona owns.
@@ -151,6 +152,8 @@ export interface DiscordInteraction {
   readonly client?: unknown;
   readonly commandName?: string | undefined;
   readonly customId?: string | undefined;
+  /** Present once the adapter has decoded the payload. */
+  readonly kind?: DiscordInteractionKind | undefined;
   readonly values: ReadonlyArray<string>;
   readonly users?: { firstKey(): string | undefined } | undefined;
   readonly replied: boolean;
@@ -175,8 +178,48 @@ export interface DiscordInteraction {
   showModal(modal: unknown): Effect.Effect<void, DiscordMessageError>;
 }
 
-/** A platform message operation failed. */
-import type { DiscordMessageError } from "./errors";
+/**
+ * The interaction decoded once at the HTTP or gateway boundary.
+ * Effectful replies stay on {@link DiscordInteraction}; this is the variant.
+ */
+export type DiscordInteractionKind = Data.TaggedEnum<{
+  Command: { readonly name: string };
+  Autocomplete: { readonly name: string };
+  Button: { readonly customId: string };
+  Select: { readonly customId: string };
+  Modal: { readonly customId: string };
+  Unknown: {};
+}>;
+export const DiscordInteractionKind = Data.taggedEnum<DiscordInteractionKind>();
+
+const predicate = (
+  interaction: DiscordInteraction,
+  method: keyof DiscordInteraction,
+): boolean => {
+  const candidate = interaction[method];
+  return typeof candidate === "function" && candidate.call(interaction) === true;
+};
+
+/** Reads the decoded kind, or derives it from the legacy boolean predicates. */
+export const discordInteractionKind = (interaction: DiscordInteraction): DiscordInteractionKind => {
+  if (interaction.kind !== undefined) return interaction.kind;
+  if (predicate(interaction, "isChatInputCommand")) {
+    return DiscordInteractionKind.Command({ name: interaction.commandName ?? "" });
+  }
+  if (predicate(interaction, "isAutocomplete")) {
+    return DiscordInteractionKind.Autocomplete({ name: interaction.commandName ?? "" });
+  }
+  if (predicate(interaction, "isButton")) {
+    return DiscordInteractionKind.Button({ customId: interaction.customId ?? "" });
+  }
+  if (predicate(interaction, "isAnySelectMenu")) {
+    return DiscordInteractionKind.Select({ customId: interaction.customId ?? "" });
+  }
+  if (predicate(interaction, "isModalSubmit")) {
+    return DiscordInteractionKind.Modal({ customId: interaction.customId ?? "" });
+  }
+  return DiscordInteractionKind.Unknown();
+};
 
 /** Interaction payload aliases used by the element vocabulary. */
 export type ButtonInteraction = DiscordInteraction;

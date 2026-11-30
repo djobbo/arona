@@ -1,4 +1,4 @@
-import type { BlockAction, SlackActionMiddlewareArgs, SlackEventMiddlewareArgs } from "@slack/bolt";
+import type { SlackActionMiddlewareArgs, SlackEventMiddlewareArgs } from "@slack/bolt";
 import type { Duration, Effect } from "effect";
 import type { KnownBlock } from "@slack/types";
 import type { ChatPostMessageResponse, ChatUpdateResponse } from "@slack/web-api";

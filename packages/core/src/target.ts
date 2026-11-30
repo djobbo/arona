@@ -19,6 +19,8 @@ export interface MessageTarget<Message, Snapshot> {
   readonly run: Effect.Effect<never>;
   /** Enqueues the newest snapshot. Safe to call from a host commit. */
   queue(snapshot: Snapshot): void;
+  /** Fails the in-flight attempt when the host cannot produce a snapshot. */
+  fail(error: MessageTargetError): void;
   /** Stops future sends and fails `ready` if no message was created yet. */
   close(): void;
 }
@@ -68,6 +70,8 @@ export const makeBotMessageTarget = <Message, Snapshot>(
   let settled = false;
   let skipInitial = options.seed === undefined ? false : (options.seed.skipInitial ?? true);
   let started = false;
+  let pendingFailure: MessageTargetError | null = null;
+  let idleWaiters: Array<Deferred.Deferred<void>> = [];
 
   const wake = (): void => {
     const current = latch;
@@ -78,11 +82,29 @@ export const makeBotMessageTarget = <Message, Snapshot>(
 
   const isClosed = (): boolean => state === "closed";
 
-  const take = (): Snapshot | null => {
-    const snapshot = latest;
-    latest = null;
-    return snapshot;
+  const wakeIdle = (): void => {
+    if (state === "sending" || latest !== null || pendingFailure !== null) return;
+    const waiters = idleWaiters;
+    idleWaiters = [];
+    for (const waiter of waiters) Deferred.doneUnsafe(waiter, Effect.void);
   };
+
+  const awaitIdle: Effect.Effect<void> = Effect.suspend(() => {
+    if (state !== "sending" && latest === null && pendingFailure === null) return Effect.void;
+    const waiter = Deferred.makeUnsafe<void>();
+    idleWaiters.push(waiter);
+    if (state !== "sending" && latest === null && pendingFailure === null) {
+      idleWaiters = idleWaiters.filter((candidate) => candidate !== waiter);
+      Deferred.doneUnsafe(waiter, Effect.void);
+    }
+    return Deferred.await(waiter).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          idleWaiters = idleWaiters.filter((candidate) => candidate !== waiter);
+        }),
+      ),
+    );
+  });
 
   const awaitWork: Effect.Effect<void> = Effect.suspend(() => {
     if (latest !== null || state === "closed") return Effect.void;
@@ -132,12 +154,13 @@ export const makeBotMessageTarget = <Message, Snapshot>(
       settleWithFailure(exit.cause);
     });
 
-  const sendSnapshot = (snapshot: Snapshot): Effect.Effect<void> =>
-    Effect.gen(function* () {
-      const fingerprint = options.fingerprint(snapshot);
-      if (consumeInitialSnapshot(fingerprint) || fingerprint === lastSent) return;
+  const finishSending = (event: "sent" | "failed"): void => {
+    if (state === "sending") state = transition(targetMachine, state, event) ?? "idle";
+    wakeIdle();
+  };
 
-      state = transition(targetMachine, state, "drain") ?? "sending";
+  const sendSnapshot = (snapshot: Snapshot, fingerprint: string): Effect.Effect<void> =>
+    Effect.gen(function* () {
       const operation = message === null ? "send" : "edit";
       const attributes = {
         "messaging.system": options.platform,
@@ -152,22 +175,27 @@ export const makeBotMessageTarget = <Message, Snapshot>(
       );
 
       yield* recordSendResult(fingerprint, exit, attributes);
-
-      if (state === "sending") {
-        state = transition(targetMachine, state, "sent") ?? "idle";
-      }
+      finishSending(Exit.isSuccess(exit) ? "sent" : "failed");
     }).pipe(
       Effect.catchCause((cause) => Effect.logError("Message send failed", cause)),
       Effect.ensuring(
         Effect.sync(() => {
-          if (state === "sending") state = "idle";
+          if (state === "sending") finishSending("failed");
         }),
       ),
     );
 
   const queue = (snapshot: Snapshot): void => {
     if (state === "closed") return;
+    pendingFailure = null;
     latest = snapshot;
+    wake();
+  };
+
+  const fail = (error: MessageTargetError): void => {
+    if (state === "closed") return;
+    pendingFailure = error;
+    latest = null;
     wake();
   };
 
@@ -175,6 +203,7 @@ export const makeBotMessageTarget = <Message, Snapshot>(
     if (state === "closed") return;
     state = transition(targetMachine, state, "close") ?? "closed";
     latest = null;
+    pendingFailure = null;
     if (!settled) {
       settled = true;
       Deferred.doneUnsafe(
@@ -188,6 +217,7 @@ export const makeBotMessageTarget = <Message, Snapshot>(
       );
     }
     wake();
+    wakeIdle();
   };
 
   const run: Effect.Effect<never> = Effect.suspend(() => {
@@ -196,9 +226,34 @@ export const makeBotMessageTarget = <Message, Snapshot>(
     return Effect.gen(function* () {
       while (state !== "closed") {
         yield* awaitWork;
-        const snapshot = take();
-        if (snapshot === null || isClosed()) continue;
-        yield* sendSnapshot(snapshot);
+        if (isClosed()) continue;
+
+        const failure = pendingFailure;
+        if (failure !== null && latest === null) {
+          pendingFailure = null;
+          if (state === "idle") state = transition(targetMachine, state, "drain") ?? "sending";
+          yield* count(TelemetryMetrics.messageErrors, 1, {
+            "messaging.system": options.platform,
+            "messaging.operation": message === null ? "send" : "edit",
+          });
+          settleWithFailure(Cause.fail(failure));
+          finishSending("failed");
+          continue;
+        }
+
+        const snapshot = latest;
+        if (snapshot === null) continue;
+        const fingerprint = options.fingerprint(snapshot);
+        if (consumeInitialSnapshot(fingerprint) || fingerprint === lastSent) {
+          latest = null;
+          wakeIdle();
+          continue;
+        }
+        // Claim `sending` before dropping the queued snapshot, so `whenIdle`
+        // cannot observe a gap where nothing looks in flight.
+        if (state === "idle") state = transition(targetMachine, state, "drain") ?? "sending";
+        latest = null;
+        yield* sendSnapshot(snapshot, fingerprint);
       }
       return yield* Effect.never;
     });
@@ -220,12 +275,13 @@ export const makeBotMessageTarget = <Message, Snapshot>(
     },
     get whenIdle() {
       return Effect.gen(function* () {
-        while (state === "sending" || latest !== null) {
-          yield* Effect.yieldNow;
+        while (state === "sending" || latest !== null || pendingFailure !== null) {
+          yield* awaitIdle;
         }
       });
     },
     queue,
+    fail,
     close,
   };
 };

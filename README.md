@@ -197,11 +197,14 @@ you want the same operation metrics around your own effects. See
 
 ## 🛡️ Correctness
 
-- Session, lease, message-target and message-root lifecycles are explicit
-  state machines (`packages/core/src/state-machine.ts`).
+- Session, lease, message-target, message-root and gateway-login lifecycles are
+  explicit [`@typeonce/effect-machine`](https://github.com/typeonce-dev/effect-machine)
+  state machines (`packages/core/src/state-machine.ts`,
+  `packages/discord/src/gateway/login.ts`).
 - Property tests cover the session stores, interaction ids, lease protocol,
   target coalescing, the node tree, and gateway/Worker serializer parity.
-- A bounded TLA+ model of the session protocol is model-checked with TLC.
+- Each machine model is checked with `MachineTest.check`, and a bounded TLA+
+  model of the session protocol is model-checked with TLC.
 - The invariant catalogue and the bug-to-test traceability live in
   [`docs/INVARIANTS.md`](docs/INVARIANTS.md) and
   [`docs/BUG-REGRESSIONS.md`](docs/BUG-REGRESSIONS.md).

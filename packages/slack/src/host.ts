@@ -1,5 +1,11 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
-import { BotHost as BaseBotHost, type BotNode, TelemetrySpans, withSpan } from "@arona/core";
+import {
+  BotHost as BaseBotHost,
+  MessageTargetError,
+  type BotNode,
+  TelemetrySpans,
+  withSpan,
+} from "@arona/core";
 import { Effect, Schema } from "effect";
 import { Renderer } from "@effect/ui";
 import * as Context from "effect/Context";
@@ -25,6 +31,8 @@ export interface SlackHostOptions {
   /** Prefix for generated ids. Tests can pass a deterministic value. */
   readonly prefix?: string | undefined;
   readonly onCommit?: (blocks: ReadonlyArray<SlackBlock>) => void;
+  /** A tree that cannot be serialized. The message is the failure reason. */
+  readonly onCommitError?: ((message: string) => void) | undefined;
 }
 
 /**
@@ -33,7 +41,9 @@ export interface SlackHostOptions {
  */
 export class SlackHost extends BaseBotHost {
   readonly #onCommit: ((blocks: ReadonlyArray<SlackBlock>) => void) | undefined;
+  readonly #onCommitError: ((message: string) => void) | undefined;
   #nodesByActionId = new Map<string, BotNode>();
+  #indexListener: ((ids: ReadonlyArray<string>) => void) | undefined;
 
   constructor(options: SlackHostOptions = {}) {
     super({
@@ -42,18 +52,39 @@ export class SlackHost extends BaseBotHost {
       interactiveTags,
     });
     this.#onCommit = options.onCommit;
+    this.#onCommitError = options.onCommitError;
+  }
+
+  /** Action ids currently routed by this host. */
+  interactionIds(): ReadonlyArray<string> {
+    return [...this.#nodesByActionId.keys()];
+  }
+
+  /** Replaces the client index whenever a commit changes action ids. */
+  setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void {
+    this.#indexListener = listener;
+    listener(this.interactionIds());
   }
 
   commit(): void {
-    this.prepareInteractionIds();
+    const invalid = this.prepareInteractionIds();
     this.#nodesByActionId.clear();
     for (const node of this.container.descendants()) {
       if (node.tag === "button" && Object.keys(node.handlers).length > 0) {
         this.#nodesByActionId.set(actionIdOf(node), node);
       }
     }
-
-    this.#onCommit?.(serializeBlocks(this.container));
+    if (invalid !== undefined) {
+      this.#onCommitError?.(invalid);
+    } else {
+      try {
+        this.#onCommit?.(serializeBlocks(this.container));
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : String(cause);
+        this.#onCommitError?.(message);
+      }
+    }
+    this.#indexListener?.(this.interactionIds());
     this.recordCommit();
   }
 
@@ -120,6 +151,13 @@ export const create = (
   new SlackHost({
     ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
     onCommit: (blocks) => target.queue(blocks),
+    onCommitError: (message) =>
+      target.fail(
+        new MessageTargetError({
+          message,
+          cause: new Error(message),
+        }),
+      ),
   });
 
 export const layer = (

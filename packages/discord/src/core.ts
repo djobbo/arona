@@ -8,8 +8,8 @@ import {
 } from "@arona/core";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
 import { Clock, Effect, Option } from "effect";
+import { DiscordInteractionKind, discordInteractionKind, type DiscordInteraction } from "./model";
 import { mountSessionMessageWith } from "./session-render";
-import type { DiscordInteraction } from "./model";
 import type { DiscordMessageRoot } from "./root";
 import type { DiscordWire } from "./wire";
 import { jsonWire } from "./wire-json";
@@ -17,11 +17,17 @@ import { jsonWire } from "./wire-json";
 export type { AnyComponent } from "@arona/core";
 
 /** The root capabilities the client stores and resumes. */
+export interface InteractionIndexHost {
+  interactionIds(): ReadonlyArray<string>;
+  setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void;
+}
+
 export interface MessageRootLike {
   readonly uuid: string;
   readonly sessionId?: string | undefined;
   readonly closed?: boolean | undefined;
   readonly sessionVersion?: number | undefined;
+  readonly host?: InteractionIndexHost | undefined;
   interactionListener(interaction: DiscordInteraction): Effect.Effect<void, unknown>;
   readonly close: Effect.Effect<void>;
 }
@@ -109,14 +115,15 @@ export const isWorkerInteractionRef = (
 ): value is import("./types").WorkerInteractionRef =>
   typeof value === "object" && value !== null && "reply" in value;
 
-const interactionType = (interaction: DiscordInteraction): string => {
-  if (interaction.isChatInputCommand()) return "command";
-  if (interaction.isButton()) return "button";
-  if (interaction.isAnySelectMenu()) return "select";
-  if (interaction.isModalSubmit()) return "modal";
-  if (interaction.isAutocomplete()) return "autocomplete";
-  return "unknown";
-};
+const interactionType = (interaction: DiscordInteraction): string =>
+  DiscordInteractionKind.$match(discordInteractionKind(interaction), {
+    Command: () => "command",
+    Button: () => "button",
+    Select: () => "select",
+    Modal: () => "modal",
+    Autocomplete: () => "autocomplete",
+    Unknown: () => "unknown",
+  });
 
 /**
  * Builds the transport-neutral Discord client core: command list, session
@@ -129,6 +136,8 @@ export const makeDiscordClient = (
   const commandsByName = new Map(commands.map((command) => [command.name, command]));
   const interactionRoots = new Map<string, MessageRootLike>();
   const sessionRoots = new Map<string, MessageRootLike>();
+  const byCustomId = new Map<string, MessageRootLike>();
+  const idsByRoot = new Map<string, ReadonlyArray<string>>();
   const components = new Map<
     string,
     { readonly component: AnyComponent; readonly options: ResumableComponentOptions }
@@ -149,14 +158,29 @@ export const makeDiscordClient = (
     });
   };
 
+  const reindex = (root: MessageRootLike, ids: ReadonlyArray<string>): void => {
+    for (const id of idsByRoot.get(root.uuid) ?? []) {
+      if (byCustomId.get(id)?.uuid === root.uuid) byCustomId.delete(id);
+    }
+    idsByRoot.set(root.uuid, ids);
+    for (const id of ids) byCustomId.set(id, root);
+  };
+
+  const unindex = (root: MessageRootLike): void => {
+    reindex(root, []);
+    idsByRoot.delete(root.uuid);
+  };
+
   const addRoot = (root: MessageRootLike): void => {
     interactionRoots.set(root.uuid, root);
     if (root.sessionId !== undefined) sessionRoots.set(root.sessionId, root);
+    root.host?.setInteractionIndex((ids) => reindex(root, ids));
   };
 
   const removeInteractionListener = (uuid: string): void => {
     const root = interactionRoots.get(uuid);
     interactionRoots.delete(uuid);
+    if (root !== undefined) unindex(root);
     if (root?.sessionId !== undefined && sessionRoots.get(root.sessionId)?.uuid === root.uuid) {
       sessionRoots.delete(root.sessionId);
     }
@@ -164,6 +188,7 @@ export const makeDiscordClient = (
 
   const releaseSessionRoots: Effect.Effect<void> = Effect.suspend(() => {
     const roots = [...sessionRoots.values()];
+    for (const root of roots) unindex(root);
     sessionRoots.clear();
     return Effect.forEach(roots, (root) => root.close, {
       discard: true,
@@ -173,6 +198,7 @@ export const makeDiscordClient = (
 
   const closeRoots: Effect.Effect<void> = Effect.suspend(() => {
     const roots = [...interactionRoots.values()];
+    for (const root of roots) unindex(root);
     interactionRoots.clear();
     sessionRoots.clear();
     return Effect.forEach(roots, (root) => root.close, {
@@ -308,7 +334,7 @@ export const makeDiscordClient = (
       Effect.gen(function* () {
         let handled = false;
 
-        if (interaction.isChatInputCommand()) {
+        if (DiscordInteractionKind.$is("Command")(discordInteractionKind(interaction))) {
           const command =
             interaction.commandName === undefined
               ? undefined
@@ -351,12 +377,12 @@ export const makeDiscordClient = (
           );
         }
 
-        if (!handled) {
-          yield* Effect.forEach(
-            [...interactionRoots.values()],
-            (root) => root.interactionListener(interaction),
-            { discard: true, concurrency: "unbounded" },
-          );
+        if (!handled && interaction.customId !== undefined) {
+          const indexed = byCustomId.get(interaction.customId);
+          if (indexed !== undefined) {
+            yield* indexed.interactionListener(interaction);
+            handled = true;
+          }
         }
 
         yield* count(TelemetryMetrics.interactions, 1, {
