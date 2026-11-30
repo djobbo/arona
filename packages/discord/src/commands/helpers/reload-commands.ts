@@ -65,34 +65,21 @@ class CommandSummaryError extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
-const optionTypeName = (type: number): string => {
-  switch (type) {
-    case ApplicationCommandOptionType.Subcommand:
-      return "subcommand";
-    case ApplicationCommandOptionType.SubcommandGroup:
-      return "group";
-    case ApplicationCommandOptionType.String:
-      return "string";
-    case ApplicationCommandOptionType.Integer:
-      return "integer";
-    case ApplicationCommandOptionType.Boolean:
-      return "boolean";
-    case ApplicationCommandOptionType.User:
-      return "user";
-    case ApplicationCommandOptionType.Channel:
-      return "channel";
-    case ApplicationCommandOptionType.Role:
-      return "role";
-    case ApplicationCommandOptionType.Mentionable:
-      return "mentionable";
-    case ApplicationCommandOptionType.Number:
-      return "number";
-    case ApplicationCommandOptionType.Attachment:
-      return "attachment";
-    default:
-      return String(type);
-  }
+const optionTypeNames: Readonly<Record<number, string>> = {
+  [ApplicationCommandOptionType.Subcommand]: "subcommand",
+  [ApplicationCommandOptionType.SubcommandGroup]: "group",
+  [ApplicationCommandOptionType.String]: "string",
+  [ApplicationCommandOptionType.Integer]: "integer",
+  [ApplicationCommandOptionType.Boolean]: "boolean",
+  [ApplicationCommandOptionType.User]: "user",
+  [ApplicationCommandOptionType.Channel]: "channel",
+  [ApplicationCommandOptionType.Role]: "role",
+  [ApplicationCommandOptionType.Mentionable]: "mentionable",
+  [ApplicationCommandOptionType.Number]: "number",
+  [ApplicationCommandOptionType.Attachment]: "attachment",
 };
+
+const optionTypeName = (type: number): string => optionTypeNames[type] ?? String(type);
 
 const formatOption = (option: CommandOptionJson): string => {
   const required = option.required === true ? "!" : "";
@@ -135,6 +122,35 @@ export const fetchGuildName = ({
     );
   });
 
+const optionalEntry = <Key extends string, Value>(
+  key: Key,
+  value: Value | undefined,
+): { [K in Key]?: Value } =>
+  value === undefined ? {} : ({ [key]: value } as { [K in Key]?: Value });
+
+const commandTarget = (guildName: string | undefined, devGuildId: string | undefined): string => {
+  if (guildName === undefined) return "";
+  const suffix = devGuildId === undefined ? "" : ` (${devGuildId})`;
+  return ` in ${guildName}${suffix}`;
+};
+
+const commandAttributes = (
+  options: ReloadCommandsOptions,
+  summaries: ReadonlyArray<string>,
+  guildName: string | undefined,
+): Readonly<Record<string, unknown>> => ({
+  "messaging.system": "discord",
+  "arona.commands.count": options.commands.length,
+  ...optionalEntry("arona.commands", summaries.length === 0 ? undefined : summaries.join(", ")),
+  ...optionalEntry("arona.guild.id", options.devGuildId),
+  ...optionalEntry("arona.guild.name", guildName),
+});
+
+const plural = (count: number): string => (count === 1 ? "" : "s");
+
+const summaryDetails = (summaries: ReadonlyArray<string>): string =>
+  summaries.length === 0 ? "" : `: ${summaries.join(", ")}`;
+
 /** Replaces the application's command list with the provided commands. */
 export const reloadCommands = (
   options: ReloadCommandsOptions,
@@ -143,9 +159,9 @@ export const reloadCommands = (
     const rest = yield* DiscordRest;
     const resolvedGuildName =
       options.guildName ??
-      (yield* fetchGuildName({
-        ...(options.devGuildId === undefined ? {} : { devGuildId: options.devGuildId }),
-      }));
+      (yield* fetchGuildName(
+        options.devGuildId === undefined ? {} : { devGuildId: options.devGuildId },
+      ));
     const summaries = yield* Effect.try({
       try: () => commandSummaries(options.commands),
       catch: (cause) =>
@@ -154,22 +170,12 @@ export const reloadCommands = (
           cause,
         }),
     }).pipe(Effect.orElseSucceed(() => []));
-    const target =
-      resolvedGuildName === undefined
-        ? ""
-        : ` in ${resolvedGuildName}${options.devGuildId === undefined ? "" : ` (${options.devGuildId})`}`;
-    const attributes = {
-      "messaging.system": "discord",
-      "arona.commands.count": options.commands.length,
-      ...(summaries.length === 0 ? {} : { "arona.commands": summaries.join(", ") }),
-      ...(options.devGuildId === undefined ? {} : { "arona.guild.id": options.devGuildId }),
-      ...(resolvedGuildName === undefined ? {} : { "arona.guild.name": resolvedGuildName }),
-    };
+    const target = commandTarget(resolvedGuildName, options.devGuildId);
+    const attributes = commandAttributes(options, summaries, resolvedGuildName);
+    const details = summaryDetails(summaries);
+    const countText = `${options.commands.length} application (/) command${plural(options.commands.length)}`;
 
-    const details = summaries.length === 0 ? "" : `: ${summaries.join(", ")}`;
-    yield* Effect.logInfo(
-      `⏳ Started refreshing ${options.commands.length} application (/) command${options.commands.length === 1 ? "" : "s"}${target}${details}.`,
-    );
+    yield* Effect.logInfo(`⏳ Started refreshing ${countText}${target}${details}.`);
 
     yield* withSpan(
       Effect.gen(function* () {
@@ -180,9 +186,7 @@ export const reloadCommands = (
           yield* rest.bulkSetGuildApplicationCommands(options.clientId, options.devGuildId, body);
         }
         yield* count(TelemetryMetrics.commandsReloaded, 1, attributes);
-        yield* Effect.logInfo(
-          `✅ Successfully reloaded application (/) command${options.commands.length === 1 ? "" : "s"}${target}.`,
-        );
+        yield* Effect.logInfo(`✅ Successfully reloaded ${countText}${target}.`);
       }).pipe(
         Effect.catchCause((cause) =>
           Effect.gen(function* () {

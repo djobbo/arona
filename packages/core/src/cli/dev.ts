@@ -162,6 +162,3 @@ export const dev = (
       wait: Effect.never,
     } satisfies DevHandle;
   });
-
-/** Duration used by the dev watcher before it kills an unresponsive bot. */
-export const stopTimeout = Duration.seconds(2);

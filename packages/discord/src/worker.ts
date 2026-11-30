@@ -41,10 +41,9 @@ export { makeDiscordClient, type DiscordClientOptions, type DiscordClientShape }
  * It shares command, session, root and rendering behavior with the gateway
  * client; only the inbound transport and default wire differ.
  */
-export class DiscordWorkerClient extends Context.Service<
-  DiscordWorkerClient,
-  DiscordClientShape
->()("@arona/discord/DiscordWorkerClient") {
+export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, DiscordClientShape>()(
+  "@arona/discord/DiscordWorkerClient",
+) {
   static readonly layer = (
     options: DiscordWorkerClientOptions = {},
   ): Layer.Layer<DiscordWorkerClient> =>

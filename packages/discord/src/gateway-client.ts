@@ -1,16 +1,6 @@
 import { TelemetrySpans, withSpan } from "@arona/core";
 import { NodeSocket } from "@effect/platform-node";
-import {
-  Cause,
-  Context,
-  Deferred,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Scope,
-  Stream,
-} from "effect";
+import { Cause, Context, Deferred, Effect, Exit, Layer, Option, Scope, Stream } from "effect";
 import type * as Socket from "effect/socket/Socket";
 import {
   commandSummaries,
@@ -126,10 +116,7 @@ export class DiscordGatewayClient extends Context.Service<
                       ? Effect.forkIn(scope)(
                           result.pipe(
                             Effect.catchCause((cause) =>
-                              Effect.logError(
-                                "Discord event listener failed",
-                                Cause.squash(cause),
-                              ),
+                              Effect.logError("Discord event listener failed", Cause.squash(cause)),
                             ),
                           ),
                         ).pipe(Effect.asVoid)
@@ -156,11 +143,13 @@ export class DiscordGatewayClient extends Context.Service<
                 respond: () => undefined,
               });
               yield* Effect.forkIn(scope)(
-                core.handleInteraction(interaction).pipe(
-                  Effect.catchCause((cause) =>
-                    Effect.sync(() => console.error(Cause.squash(cause))),
+                core
+                  .handleInteraction(interaction)
+                  .pipe(
+                    Effect.catchCause((cause) =>
+                      Effect.sync(() => console.error(Cause.squash(cause))),
+                    ),
                   ),
-                ),
               );
               yield* emit(name, interaction);
               return;
@@ -221,9 +210,9 @@ export class DiscordGatewayClient extends Context.Service<
 
         const reloadCommands: Effect.Effect<void, never> = Effect.gen(function* () {
           const summaries = commandSummaries(core.commands);
-          const guildName = yield* fetchGuildName({
-            ...(devGuildId === undefined ? {} : { devGuildId }),
-          }).pipe(Effect.provideService(DiscordRest, rest));
+          const guildName = yield* fetchGuildName(
+            devGuildId === undefined ? {} : { devGuildId },
+          ).pipe(Effect.provideService(DiscordRest, rest));
           yield* Effect.annotateCurrentSpan({
             "messaging.system": "discord",
             "arona.client.id": clientId,

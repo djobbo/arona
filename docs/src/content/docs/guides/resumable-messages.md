@@ -60,7 +60,7 @@ import { mountSessionMessage } from "@arona/discord";
 import { Effect } from "effect";
 
 const sessions =
-  yield* MessageSessionStore.pipe(Effect.provide(layerFileNode("./.arona/sessions")));
+  yield * MessageSessionStore.pipe(Effect.provide(layerFileNode("./.arona/sessions")));
 
 const { root, session } =
   yield *
@@ -116,7 +116,7 @@ const clientLayer = DiscordGatewayClient.layer({
 });
 
 // Inside your effect:
-const client = yield* DiscordGatewayClient;
+const client = yield * DiscordGatewayClient;
 client.registerComponent("counter", Counter);
 ```
 

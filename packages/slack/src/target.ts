@@ -1,8 +1,4 @@
-import {
-  type BotMessageTarget,
-  MessageTargetError,
-  makeBotMessageTarget,
-} from "@arona/core";
+import { type BotMessageTarget, MessageTargetError, makeBotMessageTarget } from "@arona/core";
 import { Effect } from "effect";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
@@ -39,8 +35,7 @@ export const makeSlackMessageTarget = (
         const fallback = blocks.length === 0 ? " " : undefined;
 
         if (!current) {
-          const threadTs =
-            options.replyInThread === false ? undefined : (ref.thread_ts ?? ref.ts);
+          const threadTs = options.replyInThread === false ? undefined : (ref.thread_ts ?? ref.ts);
 
           return client.chat
             .postMessage({

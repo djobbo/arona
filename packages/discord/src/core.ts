@@ -4,6 +4,7 @@ import {
   type InteractionIdParts,
   type MessageSession,
   type MessageSessionStoreShape,
+  type SessionStoreError,
 } from "@arona/core";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
 import type { Component } from "@effect/ui";
@@ -88,7 +89,11 @@ export interface DiscordClientOptions {
 
 export interface DiscordClientShape extends CommandClient {
   readonly commands: ReadonlyArray<RegisteredCommand>;
-  registerComponent(key: string, component: AnyComponent, options?: ResumableComponentOptions): void;
+  registerComponent(
+    key: string,
+    component: AnyComponent,
+    options?: ResumableComponentOptions,
+  ): void;
   addCommand(command: RegisteredCommand): void;
   addCommands(commands: ReadonlyArray<RegisteredCommand>): void;
   removeCommand(name: string): void;
@@ -105,9 +110,7 @@ export interface DiscordClientShape extends CommandClient {
 export const isWorkerInteractionRef = (
   value: unknown,
 ): value is import("./types").WorkerInteractionRef =>
-  typeof value === "object" &&
-  value !== null &&
-  "reply" in value;
+  typeof value === "object" && value !== null && "reply" in value;
 
 const interactionType = (interaction: DiscordInteraction): string => {
   if (interaction.isChatInputCommand()) return "command";
@@ -183,9 +186,7 @@ export const makeDiscordClient = (options: DiscordClientOptions = {}): DiscordCl
     registerComponent(
       command.session.key,
       command.session.component,
-      command.session.decodeProps === undefined
-        ? {}
-        : { decodeProps: command.session.decodeProps },
+      command.session.decodeProps === undefined ? {} : { decodeProps: command.session.decodeProps },
     );
   };
 
@@ -233,6 +234,61 @@ export const makeDiscordClient = (options: DiscordClientOptions = {}): DiscordCl
       return root;
     });
 
+  const sessionIsActive = (session: MessageSession, now: number): boolean =>
+    session.status !== "closed" && (session.expiresAt === undefined || session.expiresAt > now);
+
+  const sessionMatchesBuild = (session: MessageSession): boolean =>
+    session.build === "" || build === "" || session.build === build;
+
+  const rootNeedsReplace = (
+    root: MessageRootLike,
+    session: MessageSession,
+    fresh: boolean,
+  ): boolean => fresh || root.closed || root.sessionVersion !== session.version;
+
+  const acknowledgeStale = (interaction: DiscordInteraction): Effect.Effect<void> => {
+    if (!interaction.isRepliable() || interaction.replied || interaction.deferred) {
+      return Effect.void;
+    }
+    return interaction.deferUpdate.pipe(
+      Effect.catchCause((cause) => Effect.sync(() => console.error(Cause.squash(cause)))),
+    );
+  };
+
+  const activeSession = (
+    store: MessageSessionStoreShape,
+    parts: InteractionIdParts,
+  ): Effect.Effect<MessageSession | undefined, SessionStoreError> =>
+    Effect.gen(function* () {
+      const found = yield* store.get(parts.sessionId);
+      if (Option.isNone(found)) return undefined;
+      const now = yield* Clock.currentTimeMillis;
+      const session = found.value;
+      return sessionIsActive(session, now) && sessionMatchesBuild(session) ? session : undefined;
+    });
+
+  const rootForSession = (
+    interaction: DiscordInteraction,
+    session: MessageSession,
+    stale: boolean,
+    fresh: boolean,
+  ): Effect.Effect<MessageRootLike | undefined, unknown> =>
+    Effect.gen(function* () {
+      let root = sessionRoots.get(session.id);
+      if (root !== undefined && rootNeedsReplace(root, session, fresh)) {
+        yield* root.close;
+        root = undefined;
+      }
+      return root ?? (yield* resumeSession(interaction, session, stale));
+    });
+
+  const dispatchToRoot = (
+    root: MessageRootLike,
+    interaction: DiscordInteraction,
+    stale: boolean,
+  ): Effect.Effect<void, unknown> =>
+    stale ? acknowledgeStale(interaction) : root.interactionListener(interaction);
+
   const handleSessionInteraction = (
     interaction: DiscordInteraction,
     parts: InteractionIdParts,
@@ -240,44 +296,14 @@ export const makeDiscordClient = (options: DiscordClientOptions = {}): DiscordCl
   ): Effect.Effect<boolean, unknown> =>
     Effect.gen(function* () {
       if (sessions === undefined) return false;
-
-      const found = yield* sessions.get(parts.sessionId);
-      if (Option.isNone(found)) return false;
-
-      const session = found.value;
-      const now = yield* Clock.currentTimeMillis;
-      if (
-        session.status === "closed" ||
-        (session.expiresAt !== undefined && session.expiresAt <= now)
-      ) {
-        return false;
-      }
-      if (session.build !== "" && build !== "" && session.build !== build) {
-        return false;
-      }
-
-      let root = sessionRoots.get(session.id);
-      if (root !== undefined && (fresh || root.closed || root.sessionVersion !== session.version)) {
-        yield* root.close;
-        root = undefined;
-      }
+      const session = yield* activeSession(sessions, parts);
+      if (session === undefined) return false;
 
       const stale = parts.version !== session.version;
-      if (root === undefined) {
-        root = yield* resumeSession(interaction, session, stale);
-        if (root === undefined) return false;
-      }
+      const root = yield* rootForSession(interaction, session, stale, fresh);
+      if (root === undefined) return false;
 
-      if (stale) {
-        if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
-          yield* interaction.deferUpdate.pipe(
-            Effect.catchCause((cause) => Effect.sync(() => console.error(Cause.squash(cause)))),
-          );
-        }
-        return true;
-      }
-
-      yield* root.interactionListener(interaction);
+      yield* dispatchToRoot(root, interaction, stale);
       return true;
     });
 

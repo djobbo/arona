@@ -1,3 +1,4 @@
+// fallow-ignore-file unused-class-member -- public lifecycle accessors for consumers
 import type { Renderer } from "@effect/ui";
 import { Deferred, Duration, Effect, Exit, Option, Schema, Scope, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";

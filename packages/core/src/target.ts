@@ -1,4 +1,4 @@
-import { Deferred, Effect, Exit, Schema } from "effect";
+import { Cause, Deferred, Effect, Exit, Schema } from "effect";
 import { targetMachine, transition, type TargetState } from "./state-machine";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "./telemetry";
 
@@ -91,19 +91,51 @@ export const makeBotMessageTarget = <Message, Snapshot>(
     return Deferred.await(next);
   });
 
+  const settleWithMessage = (value: Message): void => {
+    if (settled) return;
+    settled = true;
+    message = value;
+    Deferred.doneUnsafe(ready, Exit.succeed(value));
+  };
+
+  const settleWithFailure = (cause: Cause.Cause<MessageTargetError>): void => {
+    if (settled) return;
+    settled = true;
+    Deferred.doneUnsafe(ready, Exit.failCause(cause));
+  };
+
+  const consumeInitialSnapshot = (fingerprint: string): boolean => {
+    if (!skipInitial) return false;
+    skipInitial = false;
+    lastSent = fingerprint;
+    if (message !== null) settleWithMessage(message);
+    return true;
+  };
+
+  const recordSendResult = (
+    fingerprint: string,
+    exit: Exit.Exit<Message, MessageTargetError>,
+    attributes: Readonly<Record<string, string>>,
+  ): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      // A close during the request wins: the message may exist, but the
+      // target must not resolve `ready` or claim the snapshot was shown.
+      if (isClosed()) return;
+      if (Exit.isSuccess(exit)) {
+        lastSent = fingerprint;
+        yield* count(TelemetryMetrics.messagesSent, 1, attributes);
+        settleWithMessage(exit.value);
+        return;
+      }
+      yield* count(TelemetryMetrics.messageErrors, 1, attributes);
+      // Do not poison `lastSent`: the same snapshot may be retried.
+      settleWithFailure(exit.cause);
+    });
+
   const sendSnapshot = (snapshot: Snapshot): Effect.Effect<void> =>
     Effect.gen(function* () {
       const fingerprint = options.fingerprint(snapshot);
-      if (skipInitial) {
-        skipInitial = false;
-        lastSent = fingerprint;
-        if (!settled && message !== null) {
-          settled = true;
-          Deferred.doneUnsafe(ready, Exit.succeed(message));
-        }
-        return;
-      }
-      if (fingerprint === lastSent) return;
+      if (consumeInitialSnapshot(fingerprint) || fingerprint === lastSent) return;
 
       state = transition(targetMachine, state, "drain") ?? "sending";
       const operation = message === null ? "send" : "edit";
@@ -119,26 +151,7 @@ export const makeBotMessageTarget = <Message, Snapshot>(
         }),
       );
 
-      // A close during the request wins: the message may exist, but the
-      // target must not resolve `ready` or claim the snapshot was shown.
-      if (!isClosed()) {
-        if (Exit.isSuccess(exit)) {
-          lastSent = fingerprint;
-          yield* count(TelemetryMetrics.messagesSent, 1, attributes);
-          if (!settled) {
-            settled = true;
-            message = exit.value;
-            Deferred.doneUnsafe(ready, Exit.succeed(exit.value));
-          }
-        } else {
-          yield* count(TelemetryMetrics.messageErrors, 1, attributes);
-          // Do not poison `lastSent`: the same snapshot may be retried.
-          if (!settled) {
-            settled = true;
-            Deferred.doneUnsafe(ready, Exit.failCause(exit.cause));
-          }
-        }
-      }
+      yield* recordSendResult(fingerprint, exit, attributes);
 
       if (state === "sending") {
         state = transition(targetMachine, state, "sent") ?? "idle";

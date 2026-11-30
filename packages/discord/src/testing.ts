@@ -78,6 +78,18 @@ export class FakeChannel {
   }
 }
 
+const findInArray = (
+  value: unknown,
+  predicate: (component: Record<string, unknown>) => boolean,
+): Record<string, unknown> | undefined => {
+  if (!Array.isArray(value)) return undefined;
+  for (const child of value) {
+    const found = findComponent(child, predicate);
+    if (found) return found;
+  }
+  return undefined;
+};
+
 export const findComponent = (
   payload: unknown,
   predicate: (component: Record<string, unknown>) => boolean,
@@ -85,25 +97,12 @@ export const findComponent = (
   if (!payload || typeof payload !== "object") return undefined;
   const record = payload as Record<string, unknown>;
   if (predicate(record)) return record;
-  for (const key of ["components", "items"]) {
-    const children = record[key];
-    if (!Array.isArray(children)) continue;
-    for (const child of children) {
-      const found = findComponent(child, predicate);
-      if (found) return found;
-    }
-  }
-  const accessory = record.accessory;
-  if (accessory) {
-    const found = findComponent(accessory, predicate);
-    if (found) return found;
-  }
-  const nested = record.component;
-  if (nested) {
-    const found = findComponent(nested, predicate);
-    if (found) return found;
-  }
-  return undefined;
+  return (
+    findInArray(record["components"], predicate) ??
+    findInArray(record["items"], predicate) ??
+    findComponent(record["accessory"], predicate) ??
+    findComponent(record["component"], predicate)
+  );
 };
 
 export const findButtonCustomId = (payload: unknown): string => {

@@ -1,3 +1,4 @@
+// fallow-ignore-file unused-class-member -- renderer host contract called by @effect/ui
 import type { Renderer, View } from "@effect/ui";
 import { SecureRandom } from "effect/crypto";
 import { BotNode } from "./node";

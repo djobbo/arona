@@ -141,11 +141,169 @@ export interface SessionMountOptions extends MessageRenderOptions {
   readonly leaseTtlMs?: number;
 }
 
-export interface SessionMountResult {
+interface SessionMountResult {
   readonly message: DiscordMessage;
   readonly root: DiscordMessageRoot;
   readonly session: MessageSession;
 }
+
+interface SessionCursor {
+  current: MessageSession;
+}
+
+const createSession = <Props>(
+  options: SessionMountOptions,
+  props: Props,
+  now: number,
+): MessageSession => {
+  if (options.session !== undefined) return options.session;
+  return {
+    id: options.id ?? makeSessionId(),
+    version: 0,
+    status: "pending",
+    component: options.componentKey,
+    build: options.build ?? "",
+    props: options.sessionProps ?? props,
+    state: undefined,
+    ephemeral: options.ephemeral ?? false,
+    createdAt: now,
+    updatedAt: now,
+    ...(options.ttl === undefined ? {} : { expiresAt: now + options.ttl }),
+  } satisfies MessageSession;
+};
+
+const refreshSession = (
+  store: MessageSessionStoreShape,
+  fallback: MessageSession,
+): Effect.Effect<MessageSession, SessionStoreError> =>
+  store.get(fallback.id).pipe(Effect.map((found) => Option.getOrElse(found, () => fallback)));
+
+const attachSessionMessage = (
+  store: MessageSessionStoreShape,
+  current: MessageSession,
+  message: DiscordMessage,
+): Effect.Effect<MessageSession, SessionStoreError> =>
+  Effect.gen(function* () {
+    if (message.id === "" || current.message?.id === message.id) return current;
+    const channelId = (message as { channelId?: string }).channelId;
+    const guildId = (message as { guildId?: string }).guildId;
+    const attached = yield* Effect.exit(
+      store.attachMessage(current.id, {
+        id: message.id,
+        ...(channelId === undefined ? {} : { channelId }),
+        ...(guildId === undefined ? {} : { guildId }),
+      }),
+    );
+    return Exit.isSuccess(attached) ? attached.value : yield* refreshSession(store, current);
+  });
+
+const ensureStoredState = (
+  store: MessageSessionStoreShape,
+  root: DiscordMessageRoot,
+  current: MessageSession,
+): Effect.Effect<MessageSession, SessionStoreError> =>
+  Effect.gen(function* () {
+    if (current.state !== undefined) return current;
+    const state = yield* root.snapshot;
+    const stored = yield* Effect.exit(store.setState(current.id, current.version, state));
+    return Exit.isSuccess(stored) ? stored.value : yield* refreshSession(store, current);
+  });
+
+interface LeaseContext {
+  readonly store: MessageSessionStoreShape;
+  readonly cursor: SessionCursor;
+  readonly host: DiscordHost;
+  readonly mounted: DiscordMessageRoot;
+  readonly incoming: DiscordInteraction;
+  readonly leaseTtlMs: number;
+}
+
+const resetVersion = (context: LeaseContext): void => {
+  context.host.setSessionVersion(context.cursor.current.version);
+};
+
+const commitUnderLease = (
+  context: LeaseContext,
+  sessionId: string,
+  owner: string,
+  leaseLost: Ref.Ref<boolean>,
+) =>
+  Effect.gen(function* () {
+    const { cursor, host, mounted, incoming, store } = context;
+    yield* store.renew(sessionId, owner, context.leaseTtlMs).pipe(
+      Effect.repeat(Schedule.spaced(Duration.millis(Math.max(100, context.leaseTtlMs / 2)))),
+      Effect.tap((renewed) => Ref.set(leaseLost, !renewed)),
+      Effect.ignore,
+      Effect.forkScoped,
+    );
+
+    // Another process may have committed while we were not holding the lease.
+    // The lease makes this read stable for our write.
+    const latest = yield* store.get(sessionId);
+    if (Option.isSome(latest)) cursor.current = latest.value;
+
+    const before = host.commits;
+    host.setSessionVersion(cursor.current.version + 1);
+    const handled = yield* host.dispatchInteraction(incoming);
+    if (!handled || host.commits === before) {
+      resetVersion(context);
+      return;
+    }
+    if (yield* Ref.get(leaseLost)) {
+      resetVersion(context);
+      return;
+    }
+
+    const state = yield* mounted.snapshot;
+    if (yield* Ref.get(leaseLost)) {
+      resetVersion(context);
+      return;
+    }
+
+    cursor.current = yield* store.update(sessionId, cursor.current.version, (stored) => ({
+      ...stored,
+      status: "active",
+      state,
+    }));
+    mounted.setSessionVersion(cursor.current.version);
+    host.setSessionVersion(cursor.current.version);
+  });
+
+const recoverConflict = (context: LeaseContext, sessionId: string, error: SessionConflict) =>
+  Effect.gen(function* () {
+    // The message already shows the optimistic version. Re-point the host at
+    // the stored version so the next interaction heals instead of colliding
+    // with a version that was never committed.
+    const latest = yield* context.store.get(sessionId);
+    if (Option.isSome(latest)) {
+      context.cursor.current = latest.value;
+      context.host.setSessionVersion(context.cursor.current.version);
+      context.mounted.setSessionVersion(context.cursor.current.version);
+    }
+    return yield* error;
+  });
+
+const runInteraction = (context: LeaseContext) =>
+  Effect.gen(function* () {
+    const sessionId = context.cursor.current.id;
+    const owner = SecureRandom.uuidV4Unsafe();
+    const acquired = yield* context.store.acquire(sessionId, owner, context.leaseTtlMs);
+    if (!acquired) {
+      return yield* Effect.logWarning(
+        `Message session ${sessionId} is busy; retry the interaction`,
+      );
+    }
+
+    const leaseLost = yield* Ref.make(false);
+    return yield* Effect.scoped(commitUnderLease(context, sessionId, owner, leaseLost)).pipe(
+      Effect.catchTag("SessionConflict", (error) => recoverConflict(context, sessionId, error)),
+      Effect.ensuring(
+        context.store
+          .release(sessionId, owner)
+          .pipe(Effect.catchCause((cause) => Effect.logWarning("Session lease release", cause))),
+      ),
+    );
+  });
 
 /**
  * Shared implementation of `mountSessionMessage` for both Discord wires.
@@ -172,21 +330,7 @@ export const mountSessionMessageWith = <
   Effect.gen(function* () {
     const store = options.store;
     const now = yield* Clock.currentTimeMillis;
-    const session =
-      options.session ??
-      ({
-        id: options.id ?? makeSessionId(),
-        version: 0,
-        status: "pending",
-        component: options.componentKey,
-        build: options.build ?? "",
-        props: options.sessionProps ?? props,
-        state: undefined,
-        ephemeral: options.ephemeral ?? false,
-        createdAt: now,
-        updatedAt: now,
-        ...(options.ttl === undefined ? {} : { expiresAt: now + options.ttl }),
-      } satisfies MessageSession);
+    const session = createSession(options, props, now);
 
     if (options.session === undefined) {
       yield* store.create(session);
@@ -200,88 +344,12 @@ export const mountSessionMessageWith = <
     const client = clientOf(ref);
     client?.registerComponent?.(options.componentKey, component);
 
-    let current = session;
+    const cursor: SessionCursor = { current: session };
     const lock = Semaphore.makeUnsafe(1);
     const leaseTtlMs = options.leaseTtlMs ?? 10_000;
 
     const interaction = (incoming: DiscordInteraction, mounted: DiscordMessageRoot) =>
-      lock.withPermits(1)(
-        Effect.gen(function* () {
-          const sessionId = current.id;
-          const owner = SecureRandom.uuidV4Unsafe();
-          const acquired = yield* store.acquire(sessionId, owner, leaseTtlMs);
-          if (!acquired) {
-            return yield* Effect.logWarning(
-              `Message session ${sessionId} is busy; retry the interaction`,
-            );
-          }
-
-          const leaseLost = yield* Ref.make(false);
-          return yield* Effect.scoped(
-            Effect.gen(function* () {
-              yield* store.renew(sessionId, owner, leaseTtlMs).pipe(
-                Effect.repeat(Schedule.spaced(Duration.millis(Math.max(100, leaseTtlMs / 2)))),
-                Effect.tap((renewed) => Ref.set(leaseLost, !renewed)),
-                Effect.ignore,
-                Effect.forkScoped,
-              );
-
-              // Another process may have committed while we were not holding
-              // the lease. The lease makes this read stable for our write.
-              const latest = yield* store.get(sessionId);
-              if (Option.isSome(latest)) current = latest.value;
-
-              const before = host.commits;
-              host.setSessionVersion(current.version + 1);
-              const handled = yield* host.dispatchInteraction(incoming);
-              if (!handled || host.commits === before) {
-                host.setSessionVersion(current.version);
-                return;
-              }
-              if (yield* Ref.get(leaseLost)) {
-                host.setSessionVersion(current.version);
-                return;
-              }
-
-              const state = yield* mounted.snapshot;
-              if (yield* Ref.get(leaseLost)) {
-                host.setSessionVersion(current.version);
-                return;
-              }
-
-              current = yield* store.update(sessionId, current.version, (stored) => ({
-                ...stored,
-                status: "active",
-                state,
-              }));
-              mounted.setSessionVersion(current.version);
-              host.setSessionVersion(current.version);
-            }),
-          ).pipe(
-            Effect.catchTag("SessionConflict", (error) =>
-              Effect.gen(function* () {
-                // The message already shows the optimistic version. Re-point
-                // the host at the stored version so the next interaction heals
-                // instead of colliding with a version that was never committed.
-                const latest = yield* store.get(sessionId);
-                if (Option.isSome(latest)) {
-                  current = latest.value;
-                  host.setSessionVersion(current.version);
-                  mounted.setSessionVersion(current.version);
-                }
-                return yield* error;
-              }),
-            ),
-            Effect.ensuring(
-              store
-                .release(sessionId, owner)
-                .pipe(
-                  Effect.catchCause((cause) => Effect.logWarning("Session lease release", cause)),
-                ),
-            ),
-          );
-        }),
-      );
+      lock.withPermits(1)(runInteraction({ store, cursor, host, mounted, incoming, leaseTtlMs }));
 
     const { message, root } = yield* mountBotMessage<
       DiscordHost,
@@ -304,33 +372,11 @@ export const mountSessionMessageWith = <
       session: { id: session.id, version: session.version },
     });
 
-    const refresh = (fallback: MessageSession): Effect.Effect<MessageSession, SessionStoreError> =>
-      store.get(fallback.id).pipe(Effect.map((found) => Option.getOrElse(found, () => fallback)));
+    cursor.current = yield* attachSessionMessage(store, cursor.current, message);
+    cursor.current = yield* ensureStoredState(store, root, cursor.current);
 
-    if (message.id !== "" && current.message?.id !== message.id) {
-      const channelId = (message as { channelId?: string }).channelId;
-      const guildId = (message as { guildId?: string }).guildId;
-      const attached = yield* Effect.exit(
-        store.attachMessage(current.id, {
-          id: message.id,
-          ...(channelId === undefined ? {} : { channelId }),
-          ...(guildId === undefined ? {} : { guildId }),
-        }),
-      );
-      current = Exit.isSuccess(attached) ? attached.value : yield* refresh(current);
-    }
+    root.setSessionVersion(cursor.current.version);
+    host.setSessionVersion(cursor.current.version);
 
-    if (current.state === undefined) {
-      const state = yield* root.snapshot;
-      const stored = yield* Effect.exit(store.setState(current.id, current.version, state));
-      current = Exit.isSuccess(stored) ? stored.value : yield* refresh(current);
-    }
-
-    root.setSessionVersion(current.version);
-    host.setSessionVersion(current.version);
-
-    return { message, root, session: current } satisfies SessionMountResult;
+    return { message, root, session: cursor.current } satisfies SessionMountResult;
   });
-
-/** Re-exports the store service type for generated docs. */
-export type SessionStore = MessageSessionStore["Service"];

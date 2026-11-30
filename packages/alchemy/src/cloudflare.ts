@@ -61,36 +61,38 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isD1DatabaseLike = (value: unknown): value is D1DatabaseLike =>
   isRecord(value) && typeof value["prepare"] === "function";
 
+const kvMethods = ["get", "put", "delete", "list"] as const;
+
 const isKVNamespaceLike = (value: unknown): value is KVNamespaceLike =>
-  isRecord(value) &&
-  typeof value["get"] === "function" &&
-  typeof value["put"] === "function" &&
-  typeof value["delete"] === "function" &&
-  typeof value["list"] === "function";
+  isRecord(value) && kvMethods.every((method) => typeof value[method] === "function");
+
+const requiredString = (env: Record<string, unknown>, key: string): string => {
+  const value = env[key];
+  if (typeof value === "string" && value !== "") return value;
+  throw new Error(`The Worker is missing ${key}`);
+};
+
+const optionalKV = (env: Record<string, unknown>): { readonly KV?: KVNamespaceLike } => {
+  const value = env["KV"];
+  if (value === undefined) return {};
+  if (isKVNamespaceLike(value)) return { KV: value };
+  throw new Error("The Worker has an invalid KV binding");
+};
+
+const optionalBuildId = (env: Record<string, unknown>): { readonly BUILD_ID?: string } => {
+  const value = env["BUILD_ID"];
+  return typeof value === "string" ? { BUILD_ID: value } : {};
+};
 
 const requireEnv = (env: Record<string, unknown>): DiscordCloudflareRuntimeEnv => {
   const db = env["DB"];
-  const token = env["DISCORD_APP_TOKEN"];
-  const publicKey = env["DISCORD_PUBLIC_KEY"];
   if (!isD1DatabaseLike(db)) throw new Error("The Worker is missing its D1 DB binding");
-  if (typeof token !== "string" || token === "") {
-    throw new Error("The Worker is missing DISCORD_APP_TOKEN");
-  }
-  if (typeof publicKey !== "string" || publicKey === "") {
-    throw new Error("The Worker is missing DISCORD_PUBLIC_KEY");
-  }
   return {
     DB: db,
-    ...(env["KV"] === undefined
-      ? {}
-      : isKVNamespaceLike(env["KV"])
-        ? { KV: env["KV"] }
-        : (() => {
-            throw new Error("The Worker has an invalid KV binding");
-          })()),
-    DISCORD_APP_TOKEN: token,
-    DISCORD_PUBLIC_KEY: publicKey,
-    ...(typeof env["BUILD_ID"] === "string" ? { BUILD_ID: env["BUILD_ID"] } : {}),
+    ...optionalKV(env),
+    DISCORD_APP_TOKEN: requiredString(env, "DISCORD_APP_TOKEN"),
+    DISCORD_PUBLIC_KEY: requiredString(env, "DISCORD_PUBLIC_KEY"),
+    ...optionalBuildId(env),
   };
 };
 
@@ -104,75 +106,80 @@ const requireEnv = (env: Record<string, unknown>): DiscordCloudflareRuntimeEnv =
  * The Worker uses inline acknowledgements. For slow work, build a custom
  * `client` and use a separate raw Worker with `defer`/`waitUntil`.
  */
+const compatibilityJson = (compatibility: DiscordCloudflareWorkerOptions["compatibility"]) => {
+  if (compatibility === undefined) return {};
+  return {
+    compatibility: {
+      ...(compatibility.date === undefined ? {} : { date: compatibility.date }),
+      ...(compatibility.flags === undefined ? {} : { flags: [...compatibility.flags] }),
+    },
+  };
+};
+
+const workerEnv = (options: DiscordCloudflareWorkerOptions) => ({
+  DB: options.database,
+  ...(options.cache === undefined ? {} : { KV: options.cache }),
+  ...options.env,
+});
+
+const clientLayer = (
+  options: DiscordCloudflareWorkerOptions,
+  runtime: DiscordCloudflareRuntimeEnv,
+) =>
+  options.client === undefined
+    ? DiscordWorkerClient.layer({
+        sessions: d1SessionStore(runtime.DB),
+        ...(runtime.BUILD_ID === undefined ? {} : { build: runtime.BUILD_ID }),
+        commands: options.commands ?? [],
+      })
+    : Layer.succeed(
+        DiscordWorkerClient,
+        options.client({ db: runtime.DB, kv: runtime.KV, env: runtime }),
+      );
+
+const fetchHandler = (
+  handler: ReturnType<typeof createInteractionsHandler>,
+  rest: import("@arona/discord/worker").DiscordRestShape,
+) =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const source = (request as { source?: Request }).source;
+    if (source === undefined) {
+      return HttpServerResponse.fromWeb(
+        new Response("The Worker request has no Web source", { status: 500 }),
+      );
+    }
+    const response = yield* handler(source).pipe(Effect.provideService(DiscordRest, rest));
+    return HttpServerResponse.fromWeb(response);
+  });
+
+const workerModule = (
+  runtime: DiscordCloudflareRuntimeEnv,
+  workerLayer: Layer.Layer<any, any, any>,
+) =>
+  Effect.gen(function* () {
+    const rest = yield* DiscordRest;
+    const client = yield* DiscordWorkerClient;
+    const handler = createInteractionsHandler({
+      client,
+      publicKey: runtime.DISCORD_PUBLIC_KEY,
+    });
+    return { fetch: fetchHandler(handler, rest) };
+  }).pipe(Effect.provide(workerLayer));
+
+const tokenOf = (token: DiscordCloudflareBindings["DISCORD_APP_TOKEN"]): string =>
+  typeof token === "string" ? token : Redacted.value(token);
+
 export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
   Cloudflare.Worker(
     id,
     {
       main: options.main,
-      env: {
-        DB: options.database,
-        ...(options.cache === undefined ? {} : { KV: options.cache }),
-        ...options.env,
-      },
-      ...(options.compatibility === undefined
-        ? {}
-        : {
-            compatibility: {
-              ...(options.compatibility.date === undefined
-                ? {}
-                : { date: options.compatibility.date }),
-              ...(options.compatibility.flags === undefined
-                ? {}
-                : { flags: [...options.compatibility.flags] }),
-            },
-          }),
+      env: workerEnv(options),
+      ...compatibilityJson(options.compatibility),
     },
     Effect.gen(function* () {
       const runtime = requireEnv(yield* Cloudflare.WorkerEnvironment);
-      const workerLayer =
-        options.client === undefined
-          ? DiscordWorkerClient.layer({
-              sessions: d1SessionStore(runtime.DB),
-              ...(runtime.BUILD_ID === undefined ? {} : { build: runtime.BUILD_ID }),
-              commands: options.commands ?? [],
-            })
-          : Layer.succeed(
-              DiscordWorkerClient,
-              options.client({ db: runtime.DB, kv: runtime.KV, env: runtime }),
-            );
-
-      return yield* Effect.gen(function* () {
-        const rest = yield* DiscordRest;
-        const client = yield* DiscordWorkerClient;
-        const handler = createInteractionsHandler({
-          client,
-          publicKey: runtime.DISCORD_PUBLIC_KEY,
-        });
-
-        return {
-          fetch: Effect.gen(function* () {
-            const request = yield* HttpServerRequest.HttpServerRequest;
-            const source = (request as { source?: Request }).source;
-            if (source === undefined) {
-              return HttpServerResponse.fromWeb(
-                new Response("The Worker request has no Web source", { status: 500 }),
-              );
-            }
-            const response = yield* handler(source).pipe(
-              Effect.provideService(DiscordRest, rest),
-            );
-            return HttpServerResponse.fromWeb(response);
-          }),
-        };
-      }).pipe(Effect.provide(workerLayer));
-    }).pipe(
-      Effect.provide(
-        DiscordRest.layer({
-          token:
-            typeof options.env.DISCORD_APP_TOKEN === "string"
-              ? options.env.DISCORD_APP_TOKEN
-              : Redacted.value(options.env.DISCORD_APP_TOKEN),
-        }),
-      ),
-    ),
+      return yield* workerModule(runtime, clientLayer(options, runtime));
+    }).pipe(Effect.provide(DiscordRest.layer({ token: tokenOf(options.env.DISCORD_APP_TOKEN) }))),
   );

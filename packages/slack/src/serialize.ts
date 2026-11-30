@@ -138,25 +138,25 @@ const serializeDivider = (node: BotNode): DividerBlock => ({
 export const serializeBlocks = (root: BotNode): ReadonlyArray<KnownBlock> =>
   root.children.flatMap(serializeChild);
 
+const invalidSectionChild = (child: BotNode): never => {
+  throw new Error(`${child.tag} must be inside a Section, not a ${child.parent?.tag ?? "root"}`);
+};
+
+const childSerializers: Readonly<Record<string, (child: BotNode) => ReadonlyArray<KnownBlock>>> = {
+  blocks: (child) => child.children.flatMap(serializeChild),
+  section: (child) => [serializeSection(child)],
+  actions: (child) => [serializeActions(child)],
+  divider: (child) => [serializeDivider(child)],
+  text: invalidSectionChild,
+  markdown: invalidSectionChild,
+  button: () => {
+    throw new Error("button must be inside Actions or a Section accessory");
+  },
+};
+
 const serializeChild = (child: BotNode): ReadonlyArray<KnownBlock> => {
-  switch (child.tag) {
-    case "blocks":
-      return child.children.flatMap(serializeChild);
-    case "section":
-      return [serializeSection(child)];
-    case "actions":
-      return [serializeActions(child)];
-    case "divider":
-      return [serializeDivider(child)];
-    case "text":
-    case "markdown":
-      throw new Error(
-        `${child.tag} must be inside a Section, not a ${child.parent?.tag ?? "root"}`,
-      );
-    case "button":
-      throw new Error("button must be inside Actions or a Section accessory");
-    default:
-      if (child.isText) return [];
-      throw new Error(`Unsupported Slack block: ${child.tag}`);
-  }
+  const serializer = childSerializers[child.tag];
+  if (serializer !== undefined) return serializer(child);
+  if (child.isText) return [];
+  throw new Error(`Unsupported Slack block: ${child.tag}`);
 };

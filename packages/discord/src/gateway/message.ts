@@ -2,7 +2,7 @@ import { MessageFlags } from "dfx/types";
 import { Effect } from "effect";
 import { DiscordMessageError } from "../errors";
 import type { DiscordMember } from "../model";
-import type { DiscordRestShape } from "../rest";
+import type { DiscordPayload, DiscordRestShape } from "../rest";
 import { RestMessage } from "../http";
 
 interface RawMessage {
@@ -22,6 +22,62 @@ const error = (operation: string, cause: unknown): DiscordMessageError =>
     cause,
   });
 
+const authorOf = (author: RawMessage["author"]) => ({
+  id: author?.id ?? "",
+  username: author?.username ?? "",
+  ...(author?.bot === undefined ? {} : { bot: author.bot }),
+});
+
+const messageSummary = (raw: RawMessage) => ({
+  id: raw.id ?? "",
+  channelId: raw.channel_id ?? "",
+  guildId: raw.guild_id,
+  content: raw.content ?? "",
+  author: authorOf(raw.author),
+  ephemeral: (Number(raw.flags ?? 0) & MessageFlags.Ephemeral) !== 0,
+  member: raw.member as DiscordMember | undefined,
+});
+
+type Adopt = (body: unknown) => GatewayMessage;
+
+const channelOf = (
+  raw: RawMessage,
+  channelId: string,
+  client: unknown,
+  rest: DiscordRestShape,
+  adopt: Adopt,
+) => ({
+  id: channelId,
+  ...(raw.guild_id === undefined ? {} : { guildId: raw.guild_id }),
+  client,
+  send: (payload: unknown) =>
+    rest.createMessage(channelId, payload as never).pipe(
+      Effect.map(adopt),
+      Effect.mapError((cause) => error("createMessage", cause)),
+    ),
+});
+
+const editOf =
+  (channelId: string, id: string, rest: DiscordRestShape, adopt: Adopt) =>
+  (payload: DiscordPayload) =>
+    rest.updateMessage(channelId, id, payload as never).pipe(
+      Effect.map(adopt),
+      Effect.mapError((cause) => error("updateMessage", cause)),
+    );
+
+const replyOf =
+  (channelId: string, id: string, rest: DiscordRestShape, adopt: Adopt) =>
+  (payload: DiscordPayload) =>
+    rest
+      .createMessage(channelId, {
+        ...(payload as Record<string, unknown>),
+        message_reference: { message_id: id },
+      } as never)
+      .pipe(
+        Effect.map(adopt),
+        Effect.mapError((cause) => error("createMessage", cause)),
+      );
+
 /** A message received over the Gateway, with the REST operations Arona uses. */
 export class GatewayMessage extends RestMessage {
   override readonly raw: RawMessage;
@@ -32,49 +88,16 @@ export class GatewayMessage extends RestMessage {
     readonly rest: DiscordRestShape;
   }) {
     const { raw, client, rest } = options;
-    const id = raw.id ?? "";
-    const channelId = raw.channel_id ?? "";
-    const adopt = (body: unknown): GatewayMessage =>
+    const summary = messageSummary(raw);
+    const adopt: Adopt = (body) =>
       new GatewayMessage({ raw: (body ?? {}) as RawMessage, client, rest });
     super({
-      id,
-      channelId,
-      guildId: raw.guild_id,
-      content: raw.content ?? "",
-      author: {
-        id: raw.author?.id ?? "",
-        username: raw.author?.username ?? "",
-        ...(raw.author?.bot === undefined ? {} : { bot: raw.author.bot }),
-      },
-      ephemeral: (Number(raw.flags ?? 0) & MessageFlags.Ephemeral) !== 0,
+      ...summary,
       client,
-      member: raw.member as DiscordMember | undefined,
-      channel: {
-        id: channelId,
-        ...(raw.guild_id === undefined ? {} : { guildId: raw.guild_id }),
-        client,
-        send: (payload: unknown) =>
-          rest.createMessage(channelId, payload as never).pipe(
-            Effect.map(adopt),
-            Effect.mapError((cause) => error("createMessage", cause)),
-          ),
-      },
+      channel: channelOf(raw, summary.channelId, client, rest, adopt),
       raw,
-      edit: (payload) =>
-        rest.updateMessage(channelId, id, payload as never).pipe(
-          Effect.map(adopt),
-          Effect.mapError((cause) => error("updateMessage", cause)),
-        ),
-      reply: (payload) =>
-        rest
-          .createMessage(channelId, {
-            ...(payload as Record<string, unknown>),
-            message_reference: { message_id: id },
-          } as never)
-          .pipe(
-            Effect.map(adopt),
-            Effect.mapError((cause) => error("createMessage", cause)),
-          ),
+      edit: editOf(summary.channelId, summary.id, rest, adopt),
+      reply: replyOf(summary.channelId, summary.id, rest, adopt),
     });
     this.raw = raw;
   }

@@ -7,5 +7,4 @@ import { Effect } from "effect";
  * handlers, and error handlers. This is the single adapter where an Effect
  * crosses that external boundary; everything else stays Effect-native.
  */
-export const runBolt = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
-  Effect.runPromise(effect);
+export const runBolt = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect);

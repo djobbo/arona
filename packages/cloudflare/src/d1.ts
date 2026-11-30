@@ -97,38 +97,41 @@ const rowToSession = (row: Row): MessageSession => {
 
 const nowMillis = (): number => DateTime.toEpochMillis(DateTime.nowUnsafe());
 
-const valuesOf = (session: MessageSession): ReadonlyArray<unknown> => [
-  session.id,
+const encodedState = (session: MessageSession): string | null =>
+  session.state === undefined ? null : JSON.stringify(session.state);
+
+const messageField = (session: MessageSession, key: "id" | "channelId" | "guildId"): unknown =>
+  session.message?.[key] ?? null;
+
+const optional = (value: unknown): unknown => value ?? null;
+
+const sharedValues = (session: MessageSession): ReadonlyArray<unknown> => [
   session.version,
   session.status,
   session.component,
   session.build,
   JSON.stringify(session.props ?? null),
-  session.state === undefined ? null : JSON.stringify(session.state),
-  session.message?.id ?? null,
-  session.message?.channelId ?? null,
-  session.message?.guildId ?? null,
+  encodedState(session),
+  messageField(session, "id"),
+  messageField(session, "channelId"),
+  messageField(session, "guildId"),
   session.ephemeral ? 1 : 0,
-  session.createdAt,
-  session.updatedAt,
-  session.expiresAt ?? null,
-  session.lastInteractionId ?? null,
 ];
 
-const mutableValuesOf = (session: MessageSession): ReadonlyArray<unknown> => [
-  session.version,
-  session.status,
-  session.component,
-  session.build,
-  JSON.stringify(session.props ?? null),
-  session.state === undefined ? null : JSON.stringify(session.state),
-  session.message?.id ?? null,
-  session.message?.channelId ?? null,
-  session.message?.guildId ?? null,
-  session.ephemeral ? 1 : 0,
+const mutableValues = (session: MessageSession): ReadonlyArray<unknown> => [
+  ...sharedValues(session),
   session.updatedAt,
-  session.expiresAt ?? null,
-  session.lastInteractionId ?? null,
+  optional(session.expiresAt),
+  optional(session.lastInteractionId),
+];
+
+const valuesOf = (session: MessageSession): ReadonlyArray<unknown> => [
+  session.id,
+  ...sharedValues(session),
+  session.createdAt,
+  session.updatedAt,
+  optional(session.expiresAt),
+  optional(session.lastInteractionId),
 ];
 
 const run = (db: D1DatabaseLike, query: string): Effect.Effect<D1ResultLike, SessionStoreError> =>
@@ -251,7 +254,7 @@ const d1Store = (
              message_id = ?, channel_id = ?, guild_id = ?, ephemeral = ?, updated_at = ?,
              expires_at = ?, last_interaction_id = ?
          WHERE id = ? AND version = ?`,
-        [...mutableValuesOf(next), id, expectedVersion],
+        [...mutableValues(next), id, expectedVersion],
       );
       if (changesOf(result) === 0) return yield* conflictOrMissing(db, id, expectedVersion);
       return next;

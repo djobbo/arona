@@ -47,17 +47,30 @@ export const blocksOf = (
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-const isSlackActionPayload = (value: unknown): value is SlackActionPayload => {
-  if (!isRecord(value)) return false;
-  const { action, body, payload, ack, respond, say } = value;
-  if (!isRecord(action) || typeof action.type !== "string") return false;
-  if (typeof action.action_id !== "string") return false;
-  if (!isRecord(payload)) return false;
-  if (!isRecord(body) || body.type !== "block_actions") return false;
-  if (!isRecord(body.user)) return false;
-  if (typeof body.user.id !== "string" || typeof body.user.username !== "string") return false;
-  return typeof ack === "function" && typeof respond === "function" && typeof say === "function";
-};
+const hasString = (record: Record<string, unknown>, key: string): boolean =>
+  typeof record[key] === "string";
+
+const isSlackAction = (value: unknown): boolean =>
+  isRecord(value) && hasString(value, "type") && hasString(value, "action_id");
+
+const isSlackActionBody = (value: unknown): boolean =>
+  isRecord(value) &&
+  value["type"] === "block_actions" &&
+  isRecord(value["user"]) &&
+  hasString(value["user"], "id") &&
+  hasString(value["user"], "username");
+
+const hasActionHandlers = (value: Record<string, unknown>): boolean =>
+  typeof value["ack"] === "function" &&
+  typeof value["respond"] === "function" &&
+  typeof value["say"] === "function";
+
+const isSlackActionPayload = (value: unknown): value is SlackActionPayload =>
+  isRecord(value) &&
+  isSlackAction(value["action"]) &&
+  isRecord(value["payload"]) &&
+  isSlackActionBody(value["body"]) &&
+  hasActionHandlers(value);
 
 /** A fake block action with a recorded ack. */
 export const fakeAction = (actionId: string) => {

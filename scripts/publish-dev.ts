@@ -112,7 +112,10 @@ const publishDevCommand = Command.make(
           });
           packageJson.version = devVersion;
           packageJson.dependencies = rewriteDependencies(packageJson.dependencies, devVersion);
-          packageJson.devDependencies = rewriteDependencies(packageJson.devDependencies, devVersion);
+          packageJson.devDependencies = rewriteDependencies(
+            packageJson.devDependencies,
+            devVersion,
+          );
           yield* Effect.sync(() => {
             writeFileSync(packageJsonPath, `${JSON.stringify(packageJson, null, "\t")}\n`);
           });

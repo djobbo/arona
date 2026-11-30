@@ -11,14 +11,6 @@ import type { SlashCommandContract, SlashCommandJson } from "./slash-command";
 /** What a slash command implementation mounts. */
 export type SlashCommandComponent = Component.Any;
 
-/** The implementation half of a slash command. */
-export interface ImplementSlashCommandOptions<ComponentType extends Component.Any = Component.Any> {
-  /** The component rendered when the command runs. Its props are the contract params. */
-  readonly component: ComponentType;
-  /** Layers the component needs, such as Query or Command services. */
-  readonly layer?: Layer.Layer<any, any, any> | undefined;
-}
-
 /** The parts of an implementation that are checked separately from the contract. */
 export interface BindSlashCommandOptions {
   readonly component: Component.Any;
@@ -68,18 +60,6 @@ const createCommandHost = <Params>(
         view: () => component(h, { props: h.props.params }),
       }),
   });
-
-/**
- * Binds a component implementation to a slash command contract.
- *
- * The returned command carries the contract's registration JSON and mounts the
- * component with decoded params whenever the command is invoked.
- */
-export const implement = <Name extends string, Params, ComponentType extends Component.Any>(
-  contract: SlashCommandContract<Name, Params>,
-  options: ImplementSlashCommandOptions<ComponentType> &
-    (Params extends Component.Props<ComponentType> ? unknown : { readonly component: never }),
-): ImplementedSlashCommand<Name, Params> => bind(contract, options);
 
 /** Binds a contract without re-checking component props. */
 export const bind = <Name extends string, Params>(

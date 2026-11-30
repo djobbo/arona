@@ -1,3 +1,4 @@
+// fallow-ignore-file unused-class-member -- public builder API for application commands
 // Arona's Discord command builder. It produces the same application-command
 // JSON Discord accepts without depending on a gateway library.
 
@@ -520,6 +521,25 @@ export interface SlashCommandInteraction<Params> extends ChatInputCommandInterac
   params: Params;
 }
 
+type OptionReader = (options: DiscordCommandOptions, name: string) => unknown;
+
+const optionReaders: Readonly<Record<number, OptionReader>> = {
+  [ApplicationCommandOptionType.String]: (options, name) => options.getString(name),
+  [ApplicationCommandOptionType.Integer]: (options, name) => options.getInteger(name),
+  [ApplicationCommandOptionType.Boolean]: (options, name) => options.getBoolean(name),
+  [ApplicationCommandOptionType.User]: (options, name) => options.getUser(name),
+  [ApplicationCommandOptionType.Channel]: (options, name) => options.getChannel(name),
+  [ApplicationCommandOptionType.Role]: (options, name) => options.getRole(name),
+  [ApplicationCommandOptionType.Mentionable]: (options, name) => options.getMentionable(name),
+  [ApplicationCommandOptionType.Number]: (options, name) => options.getNumber(name),
+  [ApplicationCommandOptionType.Attachment]: (options, name) => options.getAttachment(name),
+};
+
+const readOption = (options: DiscordCommandOptions, name: string, type: number): unknown => {
+  const reader = optionReaders[type];
+  return reader === undefined ? options.get(name)?.value : reader(options, name);
+};
+
 export function getTypedInteraction<Params>(
   command: SlashCommandBuilder<Params>,
   interaction: ChatInputCommandInteraction,
@@ -527,40 +547,7 @@ export function getTypedInteraction<Params>(
   const options: DiscordCommandOptions = interaction.options;
   const params = command.params.reduce(
     (acc, { name, type }) => {
-      let value: unknown = null;
-      switch (type) {
-        case ApplicationCommandOptionType.String:
-          value = options.getString(name);
-          break;
-        case ApplicationCommandOptionType.Integer:
-          value = options.getInteger(name);
-          break;
-        case ApplicationCommandOptionType.Boolean:
-          value = options.getBoolean(name);
-          break;
-        case ApplicationCommandOptionType.User:
-          value = options.getUser(name);
-          break;
-        case ApplicationCommandOptionType.Channel:
-          value = options.getChannel(name);
-          break;
-        case ApplicationCommandOptionType.Role:
-          value = options.getRole(name);
-          break;
-        case ApplicationCommandOptionType.Mentionable:
-          value = options.getMentionable(name);
-          break;
-        case ApplicationCommandOptionType.Number:
-          value = options.getNumber(name);
-          break;
-        case ApplicationCommandOptionType.Attachment:
-          value = options.getAttachment(name);
-          break;
-        default:
-          value = options.get(name)?.value;
-          break;
-      }
-      acc[name] = value;
+      acc[name] = readOption(options, name, type);
       return acc;
     },
     {} as Record<string, unknown>,

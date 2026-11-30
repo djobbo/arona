@@ -15,7 +15,9 @@ const program = Effect.gen(function* () {
     const client = yield* DiscordGatewayClient;
 
     client.on(Events.MessageCreate, (message) =>
-      message.author.bot ? Effect.void : renderMessage(message, App, { message }).pipe(Effect.asVoid),
+      message.author.bot
+        ? Effect.void
+        : renderMessage(message, App, { message }).pipe(Effect.asVoid),
     );
 
     const user = yield* client.login;

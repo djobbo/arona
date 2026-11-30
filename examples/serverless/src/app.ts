@@ -20,7 +20,7 @@ const sessions = Effect.runSync(
   MessageSessionStore.pipe(Effect.provide(layerFileNode(config.sessionDir))),
 );
 
-export const token = Redacted.value(config.token);
+const token = Redacted.value(config.token);
 
 export const clientLayer = DiscordWorkerClient.layer({
   sessions,

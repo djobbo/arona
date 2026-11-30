@@ -1,3 +1,4 @@
+// fallow-ignore-file unused-class-member -- public REST interaction surface
 import * as Ix from "dfx/Helpers/interactions";
 import * as dfx from "dfx/types";
 import { MessageFlags } from "dfx/types";
@@ -43,41 +44,42 @@ export interface RawDiscordInteraction {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
+const optionalField = <Key extends string, Value>(
+  key: Key,
+  value: Value | undefined,
+): { [K in Key]?: Value } =>
+  value === undefined ? {} : ({ [key]: value } as { [K in Key]?: Value });
+
+const optionalStringField = (record: object, field: string): string | undefined => {
+  const found = (record as Record<string, unknown>)[field];
+  return typeof found === "string" ? found : undefined;
+};
+
+const isRawInteraction = (value: unknown): value is RawDiscordInteraction =>
+  isRecord(value) &&
+  typeof value["id"] === "string" &&
+  typeof value["application_id"] === "string" &&
+  typeof value["type"] === "number" &&
+  typeof value["token"] === "string";
+
 const parseRawInteraction = (body: string): RawDiscordInteraction | undefined => {
   try {
     const value: unknown = JSON.parse(body);
-    if (
-      !isRecord(value) ||
-      typeof value["id"] !== "string" ||
-      typeof value["application_id"] !== "string" ||
-      typeof value["type"] !== "number" ||
-      typeof value["token"] !== "string"
-    ) {
-      return undefined;
-    }
-    const optionalString = (field: string): string | undefined => {
-      const found = value[field];
-      return typeof found === "string" ? found : undefined;
-    };
-    const channelId = optionalString("channel_id");
-    const guildId = optionalString("guild_id");
-    const appPermissions = optionalString("app_permissions");
-    const locale = optionalString("locale");
-    const guildLocale = optionalString("guild_locale");
+    if (!isRawInteraction(value)) return undefined;
     return {
-      id: value["id"],
-      application_id: value["application_id"],
-      type: value["type"],
-      token: value["token"],
-      ...(value["data"] === undefined ? {} : { data: value["data"] }),
-      ...(value["message"] === undefined ? {} : { message: value["message"] }),
-      ...(channelId === undefined ? {} : { channel_id: channelId }),
-      ...(guildId === undefined ? {} : { guild_id: guildId }),
-      ...(value["member"] === undefined ? {} : { member: value["member"] }),
-      ...(value["user"] === undefined ? {} : { user: value["user"] }),
-      ...(appPermissions === undefined ? {} : { app_permissions: appPermissions }),
-      ...(locale === undefined ? {} : { locale }),
-      ...(guildLocale === undefined ? {} : { guild_locale: guildLocale }),
+      id: value.id,
+      application_id: value.application_id,
+      type: value.type,
+      token: value.token,
+      ...optionalField("data", value.data),
+      ...optionalField("message", value.message),
+      ...optionalField("channel_id", optionalStringField(value, "channel_id")),
+      ...optionalField("guild_id", optionalStringField(value, "guild_id")),
+      ...optionalField("member", value.member),
+      ...optionalField("user", value.user),
+      ...optionalField("app_permissions", optionalStringField(value, "app_permissions")),
+      ...optionalField("locale", optionalStringField(value, "locale")),
+      ...optionalField("guild_locale", optionalStringField(value, "guild_locale")),
     };
   } catch {
     return undefined;
@@ -352,10 +354,12 @@ export class RestOptions {
   getMentionable(name: string): unknown {
     const id = this.getString(name);
     if (id === null) return null;
-    const users = this.#data.resolved?.["users"] as Record<string, unknown> | undefined;
-    const members = this.#data.resolved?.["members"] as Record<string, unknown> | undefined;
-    const roles = this.#data.resolved?.["roles"] as Record<string, unknown> | undefined;
-    return users?.[id] ?? members?.[id] ?? roles?.[id] ?? { id };
+    for (const collection of ["users", "members", "roles"] as const) {
+      const values = this.#data.resolved?.[collection] as Record<string, unknown> | undefined;
+      const found = values?.[id];
+      if (found !== undefined && found !== null) return found;
+    }
+    return { id };
   }
 
   getAttachment(name: string): import("./model").DiscordAttachment | null {
@@ -461,6 +465,62 @@ export interface RestInteractionOptions {
   readonly initialResponseSent?: boolean | undefined;
 }
 
+interface MessageRecord {
+  readonly id?: string | undefined;
+  readonly channel_id?: string | undefined;
+  readonly guild_id?: string | undefined;
+  readonly flags?: number | undefined;
+  readonly content?: string | undefined;
+  readonly author?:
+    | { readonly id?: string; readonly username?: string; readonly bot?: boolean }
+    | undefined;
+  readonly resource?: unknown;
+}
+
+type EditMessage = (payload: DiscordPayload) => Effect.Effect<RestMessage, DiscordMessageError>;
+type ReplyMessage = EditMessage;
+
+const messageAuthor = (
+  author: MessageRecord["author"],
+): { readonly id: string; readonly username: string; readonly bot?: boolean } => ({
+  id: author?.id ?? "",
+  username: author?.username ?? "",
+  ...optionalField("bot", author?.bot),
+});
+
+const isEphemeralFlags = (flags: number | undefined): boolean =>
+  (Number(flags ?? 0) & EPHEMERAL_FLAG) !== 0;
+
+const toRestMessage = (
+  record: MessageRecord,
+  defaults: {
+    readonly channelId?: string | undefined;
+    readonly guildId?: string | undefined;
+    readonly client?: unknown;
+  },
+  edit: EditMessage,
+  reply: ReplyMessage,
+): RestMessage =>
+  new RestMessage({
+    id: String(record.id ?? ""),
+    channelId: record.channel_id ?? defaults.channelId,
+    guildId: record.guild_id ?? defaults.guildId,
+    content: record.content ?? "",
+    author: messageAuthor(record.author),
+    ephemeral: isEphemeralFlags(record.flags),
+    ...(defaults.client === undefined ? {} : { client: defaults.client }),
+    edit,
+    reply,
+  });
+
+const adoptedMessageRecord = (body: unknown): MessageRecord => {
+  const root = (body ?? {}) as MessageRecord;
+  const resource = isRecord(root.resource) ? root.resource : undefined;
+  const nested =
+    resource !== undefined && isRecord(resource["message"]) ? resource["message"] : undefined;
+  return { ...root, ...resource, ...nested };
+};
+
 /**
  * A Discord interaction over a raw HTTP payload.
  *
@@ -488,35 +548,23 @@ export class RestInteraction implements DiscordInteraction {
     this.#respond = options.respond;
     this.#responded = options.initialResponseSent === true;
     this.#deferred = this.#responded && options.mode === "deferred";
-    this.#message =
-      options.raw.message === undefined
-        ? undefined
-        : new RestMessage({
-            id: String(options.raw.message.id ?? ""),
-            channelId: options.raw.message.channel_id ?? options.raw.channel_id ?? undefined,
-            guildId: options.raw.message.guild_id ?? options.raw.guild_id,
-            content: options.raw.message.content ?? "",
-            author: {
-              id: options.raw.message.author?.id ?? "",
-              username: options.raw.message.author?.username ?? "",
-              ...(options.raw.message.author?.bot === undefined
-                ? {}
-                : { bot: options.raw.message.author.bot }),
-            },
-            ephemeral: (Number(options.raw.message.flags ?? 0) & EPHEMERAL_FLAG) !== 0,
-            client: options.client,
-            edit: (payload) => this.#editMessage(payload, String(options.raw.message.id ?? "")),
-            reply: (payload) =>
-              this.#rest
-                .createMessage(
-                  options.raw.message.channel_id ?? options.raw.channel_id ?? "",
-                  payload,
-                )
-                .pipe(
-                  Effect.map((message) => this.#adopt(message)),
-                  Effect.mapError((cause) => restError("createMessage", cause)),
-                ),
-          });
+    this.#message = this.#messageFromRaw(options.raw);
+  }
+
+  #messageFromRaw(raw: RawDiscordInteraction): RestMessage | undefined {
+    const message = raw.message as MessageRecord | undefined;
+    if (message === undefined) return undefined;
+    const messageId = String(message.id ?? "");
+    return toRestMessage(
+      message,
+      { channelId: raw.channel_id, guildId: raw.guild_id, client: this.#client },
+      (payload) => this.#editMessage(payload, messageId),
+      (payload) =>
+        this.#rest.createMessage(message.channel_id ?? raw.channel_id ?? "", payload).pipe(
+          Effect.map((created) => this.#adopt(created)),
+          Effect.mapError((cause) => restError("createMessage", cause)),
+        ),
+    );
   }
 
   get raw(): RawDiscordInteraction {
@@ -649,90 +697,64 @@ export class RestInteraction implements DiscordInteraction {
   }
 
   #adopt(body: unknown): RestMessage {
-    const root = (body ?? {}) as {
-      id?: string;
-      channel_id?: string;
-      guild_id?: string;
-      flags?: number;
-      content?: string;
-      author?: { id?: string; username?: string; bot?: boolean };
-      resource?: unknown;
-    };
-    const resource =
-      typeof root.resource === "object" && root.resource !== null
-        ? (root.resource as Record<string, unknown>)
-        : undefined;
-    const nestedMessage =
-      resource !== undefined &&
-      typeof resource["message"] === "object" &&
-      resource["message"] !== null
-        ? (resource["message"] as Record<string, unknown>)
-        : undefined;
-    const candidate =
-      nestedMessage !== undefined
-        ? { ...root, ...nestedMessage }
-        : resource !== undefined
-          ? { ...root, ...resource }
-          : root;
-    const record = candidate as {
-      id?: string;
-      channel_id?: string;
-      guild_id?: string;
-      flags?: number;
-      content?: string;
-      author?: { id?: string; username?: string; bot?: boolean };
-    };
-    return new RestMessage({
-      id: String(record.id ?? ""),
-      channelId: record.channel_id ?? this.#raw.channel_id,
-      guildId: record.guild_id ?? this.#raw.guild_id,
-      content: record.content ?? "",
-      author: {
-        id: record.author?.id ?? "",
-        username: record.author?.username ?? "",
-        ...(record.author?.bot === undefined ? {} : { bot: record.author.bot }),
-      },
-      ephemeral: (Number(record.flags ?? 0) & EPHEMERAL_FLAG) !== 0,
-      edit: (payload) => this.#editMessage(payload, String(record.id ?? "")),
-      reply: (payload) =>
+    const record = adoptedMessageRecord(body);
+    const messageId = String(record.id ?? "");
+    return toRestMessage(
+      record,
+      { channelId: this.#raw.channel_id, guildId: this.#raw.guild_id },
+      (payload) => this.#editMessage(payload, messageId),
+      (payload) =>
         this.#rest.createMessage(record.channel_id ?? this.#raw.channel_id ?? "", payload).pipe(
           Effect.map((message) => this.#adopt(message)),
           Effect.mapError((cause) => restError("createMessage", cause)),
         ),
-    });
+    );
   }
 
-  #editMessage(
+  #edited(messageId: string): RestMessage {
+    return this.#message ?? this.#adopt({ id: messageId });
+  }
+
+  #editGateway(
+    payload: DiscordPayload,
+  ): Effect.Effect<RestMessage, DiscordMessageError> | undefined {
+    if (this.#mode !== "gateway" || this.#responded) return undefined;
+    this.#replied = true;
+    return this.#rest
+      .createInteractionResponse(
+        this.id,
+        this.token,
+        { type: InteractionResponseType.updateMessage, data: payload },
+        true,
+      )
+      .pipe(
+        Effect.map((body) => this.#message ?? this.#adopt(body)),
+        Effect.mapError((cause) => restError("createInteractionResponse", cause)),
+      );
+  }
+
+  #editInline(
+    payload: DiscordPayload,
+    messageId: string,
+  ): Effect.Effect<RestMessage, DiscordMessageError> | undefined {
+    if (this.#mode !== "inline") return undefined;
+    if (payload.files !== undefined && payload.files.length > 0) {
+      return messageError(
+        "HTTP interaction responses cannot upload files inline; use deferred mode",
+      );
+    }
+    if (this.#responded) return undefined;
+    this.#replied = true;
+    return this.#buffer({ type: InteractionResponseType.updateMessage, data: payload }).pipe(
+      Effect.as(this.#edited(messageId)),
+    );
+  }
+
+  #editViaRest(
     payload: DiscordPayload,
     messageId: string,
   ): Effect.Effect<RestMessage, DiscordMessageError> {
     return Effect.gen({ self: this }, function* () {
-      if (this.#modal) {
-        // A modal is the interaction response; the message edit happens after submit.
-        return this.#message ?? this.#adopt({ id: messageId });
-      }
-      if (this.#mode === "gateway" && !this.#responded) {
-        this.#replied = true;
-        const body = yield* this.#rest
-          .createInteractionResponse(
-            this.id,
-            this.token,
-            { type: InteractionResponseType.updateMessage, data: payload },
-            true,
-          )
-          .pipe(Effect.mapError((cause) => restError("createInteractionResponse", cause)));
-        return this.#message ?? this.#adopt(body);
-      }
-      if (this.#mode === "inline" && payload.files !== undefined && payload.files.length > 0) {
-        return yield* messageError(
-          "HTTP interaction responses cannot upload files inline; use deferred mode",
-        );
-      }
-      if (this.#mode === "inline" && !this.#responded) {
-        this.#replied = true;
-        yield* this.#buffer({ type: InteractionResponseType.updateMessage, data: payload });
-        return this.#message ?? this.#adopt({ id: messageId });
-      }
       if (this.#message?.ephemeral === true) {
         const body = yield* this.#rest
           .editOriginal(this.applicationId, this.token, payload)
@@ -752,64 +774,95 @@ export class RestInteraction implements DiscordInteraction {
     });
   }
 
+  #editMessage(
+    payload: DiscordPayload,
+    messageId: string,
+  ): Effect.Effect<RestMessage, DiscordMessageError> {
+    if (this.#modal) {
+      // A modal is the interaction response; the message edit happens after submit.
+      return Effect.succeed(this.#edited(messageId));
+    }
+    return (
+      this.#editGateway(payload) ??
+      this.#editInline(payload, messageId) ??
+      this.#editViaRest(payload, messageId)
+    );
+  }
+
+  #responseType(forceReply: boolean): number {
+    return forceReply || this.#message === undefined
+      ? InteractionResponseType.channelMessage
+      : InteractionResponseType.updateMessage;
+  }
+
+  #sendGateway(
+    payload: DiscordPayload,
+    forceReply: boolean,
+  ): Effect.Effect<RestMessage, DiscordMessageError> | undefined {
+    if (this.#mode !== "gateway" || this.#responded) return undefined;
+    this.#replied = true;
+    return this.#rest
+      .createInteractionResponse(
+        this.id,
+        this.token,
+        { type: this.#responseType(forceReply), data: payload },
+        true,
+      )
+      .pipe(
+        Effect.map((body) => this.#message ?? this.#adopt(body)),
+        Effect.mapError((cause) => restError("createInteractionResponse", cause)),
+      );
+  }
+
+  #sendInline(
+    payload: DiscordPayload,
+    forceReply: boolean,
+  ): Effect.Effect<RestMessage, DiscordMessageError> | undefined {
+    if (this.#mode !== "inline") return undefined;
+    if (payload.files !== undefined && payload.files.length > 0) {
+      return messageError(
+        "HTTP interaction responses cannot upload files inline; use deferred mode",
+      );
+    }
+    if (this.#responded) return undefined;
+    this.#replied = true;
+    return this.#buffer({ type: this.#responseType(forceReply), data: payload }).pipe(
+      Effect.as(
+        this.#message ??
+          this.#adopt({ id: "", channel_id: this.#raw.channel_id, flags: payload.flags }),
+      ),
+    );
+  }
+
+  #sendDeferred(
+    payload: DiscordPayload,
+  ): Effect.Effect<RestMessage, DiscordMessageError> | undefined {
+    if (this.#mode !== "deferred" || this.#message !== undefined) return undefined;
+    return this.#rest.editOriginal(this.applicationId, this.token, payload).pipe(
+      Effect.map((body) => this.#adopt(body)),
+      Effect.mapError((cause) => restError("editOriginal", cause)),
+    );
+  }
+
+  #followUp(payload: DiscordPayload): Effect.Effect<RestMessage, DiscordMessageError> {
+    return this.#rest.followUp(this.applicationId, this.token, payload).pipe(
+      Effect.map((body) => this.#adopt(body)),
+      Effect.mapError((cause) => restError("followUp", cause)),
+    );
+  }
+
   #sendFirst(
     payload: DiscordPayload,
     forceReply = false,
   ): Effect.Effect<RestMessage, DiscordMessageError> {
-    return Effect.gen({ self: this }, function* () {
-      if (this.#mode === "gateway" && !this.#responded) {
-        this.#replied = true;
-        const body = yield* this.#rest
-          .createInteractionResponse(
-            this.id,
-            this.token,
-            {
-              type:
-                forceReply || this.#message === undefined
-                  ? InteractionResponseType.channelMessage
-                  : InteractionResponseType.updateMessage,
-              data: payload,
-            },
-            true,
-          )
-          .pipe(Effect.mapError((cause) => restError("createInteractionResponse", cause)));
-        return this.#message ?? this.#adopt(body);
-      }
-      if (this.#mode === "inline" && payload.files !== undefined && payload.files.length > 0) {
-        return yield* messageError(
-          "HTTP interaction responses cannot upload files inline; use deferred mode",
-        );
-      }
-      if (this.#mode === "inline" && !this.#responded) {
-        this.#replied = true;
-        yield* this.#buffer({
-          type:
-            forceReply || this.#message === undefined
-              ? InteractionResponseType.channelMessage
-              : InteractionResponseType.updateMessage,
-          data: payload,
-        });
-        return (
-          this.#message ??
-          this.#adopt({ id: "", channel_id: this.#raw.channel_id, flags: payload.flags })
-        );
-      }
-
-      if (this.#mode === "deferred" && this.#message === undefined) {
-        const body = yield* this.#rest
-          .editOriginal(this.applicationId, this.token, payload)
-          .pipe(Effect.mapError((cause) => restError("editOriginal", cause)));
-        return this.#adopt(body);
-      }
-
-      if (this.#message !== undefined) {
-        return yield* this.#editMessage(payload, this.#message.id);
-      }
-      const body = yield* this.#rest
-        .followUp(this.applicationId, this.token, payload)
-        .pipe(Effect.mapError((cause) => restError("followUp", cause)));
-      return this.#adopt(body);
-    });
+    return (
+      this.#sendGateway(payload, forceReply) ??
+      this.#sendInline(payload, forceReply) ??
+      this.#sendDeferred(payload) ??
+      (this.#message === undefined
+        ? this.#followUp(payload)
+        : this.#editMessage(payload, this.#message.id))
+    );
   }
 
   send(payload: DiscordPayload): Effect.Effect<RestMessage, DiscordMessageError> {
@@ -952,6 +1005,160 @@ const defaultResponse = (raw: RawDiscordInteraction): DiscordInteractionResponse
       ? { type: InteractionResponseType.autocomplete, data: { choices: [] } }
       : { type: InteractionResponseType.deferredUpdate };
 
+type RequestErrorHandler = (error: unknown) => void;
+
+const requestErrorHandler = (options: DiscordInteractionsHandlerOptions): RequestErrorHandler =>
+  options.onError ?? ((error) => console.error(error));
+
+const autocompleteResponse = (
+  options: DiscordInteractionsHandlerOptions,
+  rest: DiscordRestShape,
+  raw: RawDiscordInteraction,
+  onError: RequestErrorHandler,
+): Effect.Effect<Response> =>
+  Effect.gen(function* () {
+    const interaction = new RestInteraction({
+      raw,
+      client: options.client,
+      rest,
+      mode: "inline",
+      respond: () => {},
+    });
+    if (options.autocomplete === undefined) {
+      return json({ type: InteractionResponseType.autocomplete, data: { choices: [] } });
+    }
+    const choices = yield* options.autocomplete(interaction).pipe(
+      Effect.catchCause((cause) =>
+        Effect.sync(() => {
+          onError(Cause.squash(cause));
+          return [];
+        }),
+      ),
+    );
+    return json({ type: InteractionResponseType.autocomplete, data: { choices } });
+  });
+
+const deferredResponse = (
+  options: DiscordInteractionsHandlerOptions,
+  rest: DiscordRestShape,
+  raw: RawDiscordInteraction,
+  onError: RequestErrorHandler,
+): Effect.Effect<Response> =>
+  Effect.gen(function* () {
+    const ack: DiscordInteractionResponse = {
+      type:
+        raw.type === dfx.InteractionTypes.APPLICATION_COMMAND
+          ? InteractionResponseType.deferredChannelMessage
+          : InteractionResponseType.deferredUpdate,
+    };
+    const interaction = new RestInteraction({
+      raw,
+      client: options.client,
+      rest,
+      mode: "deferred",
+      respond: () => {},
+      initialResponseSent: true,
+    });
+    const work = options.client.handleInteraction(interaction, { fresh: true }).pipe(
+      Effect.ensuring(
+        options.client.releaseSessionRoots.pipe(
+          Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
+        ),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.sync(() => {
+          onError(Cause.squash(cause));
+        }),
+      ),
+    );
+    yield* options.background === undefined
+      ? Effect.forkDetach(work).pipe(Effect.asVoid)
+      : options.background(work);
+    return json(ack);
+  });
+
+const inlineResponse = (
+  options: DiscordInteractionsHandlerOptions,
+  rest: DiscordRestShape,
+  raw: RawDiscordInteraction,
+  onError: RequestErrorHandler,
+): Effect.Effect<Response> =>
+  Effect.gen(function* () {
+    let response: DiscordInteractionResponse | undefined;
+    const interaction = new RestInteraction({
+      raw,
+      client: options.client,
+      rest,
+      mode: "inline",
+      respond: (next) => {
+        response ??= next;
+      },
+    });
+
+    const exit = yield* Effect.exit(
+      options.client
+        .handleInteraction(interaction, { fresh: true })
+        .pipe(
+          Effect.ensuring(
+            options.client.releaseSessionRoots.pipe(
+              Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
+            ),
+          ),
+        ),
+    );
+
+    if (Exit.isFailure(exit)) {
+      onError(Cause.squash(exit.cause));
+      response ??= {
+        type: InteractionResponseType.channelMessage,
+        data: { content: "This interaction failed. Please try again.", flags: EPHEMERAL_FLAG },
+      };
+    }
+
+    return json(response ?? defaultResponse(raw));
+  });
+
+const readInteraction = (
+  options: DiscordInteractionsHandlerOptions,
+  request: Request,
+): Effect.Effect<RawDiscordInteraction | Response> =>
+  Effect.gen(function* () {
+    if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
+
+    const body = yield* Effect.promise(() => request.text());
+    const signature = request.headers.get("x-signature-ed25519") ?? "";
+    const timestamp = request.headers.get("x-signature-timestamp") ?? "";
+    const verifyRequest = options.verify ?? verifyDiscordSignature;
+    const valid = yield* verifyRequest({
+      publicKey: options.publicKey,
+      signature,
+      timestamp,
+      body,
+    });
+    if (!valid) return new Response("invalid request signature", { status: 401 });
+
+    const raw = parseRawInteraction(body);
+    return raw ?? new Response("invalid JSON", { status: 400 });
+  });
+
+const routeInteraction = (
+  options: DiscordInteractionsHandlerOptions,
+  rest: DiscordRestShape,
+  raw: RawDiscordInteraction,
+  onError: RequestErrorHandler,
+): Effect.Effect<Response> => {
+  if (raw.type === dfx.InteractionTypes.PING) {
+    return Effect.succeed(json({ type: InteractionResponseType.pong }));
+  }
+  if (raw.type === dfx.InteractionTypes.APPLICATION_COMMAND_AUTOCOMPLETE) {
+    return autocompleteResponse(options, rest, raw, onError);
+  }
+  if (options.defer === true) {
+    return deferredResponse(options, rest, raw, onError);
+  }
+  return inlineResponse(options, rest, raw, onError);
+};
+
 /**
  * A Fetch API handler for Discord's Interactions Endpoint URL.
  *
@@ -965,118 +1172,7 @@ export const createInteractionsHandler =
   (request: Request): Effect.Effect<Response, never, DiscordRest> =>
     Effect.gen(function* () {
       const rest = yield* DiscordRest;
-      const onError =
-        options.onError ??
-        ((error: unknown) => {
-          console.error(error);
-        });
-      const verifyRequest = options.verify ?? verifyDiscordSignature;
-
-      if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
-
-      const body = yield* Effect.promise(() => request.text());
-      const signature = request.headers.get("x-signature-ed25519") ?? "";
-      const timestamp = request.headers.get("x-signature-timestamp") ?? "";
-      const valid = yield* verifyRequest({
-        publicKey: options.publicKey,
-        signature,
-        timestamp,
-        body,
-      });
-      if (!valid) return new Response("invalid request signature", { status: 401 });
-
-      const raw = parseRawInteraction(body);
-      if (raw === undefined) return new Response("invalid JSON", { status: 400 });
-
-      if (raw.type === dfx.InteractionTypes.PING) {
-        return json({ type: InteractionResponseType.pong });
-      }
-
-      if (raw.type === dfx.InteractionTypes.APPLICATION_COMMAND_AUTOCOMPLETE) {
-        const interaction = new RestInteraction({
-          raw,
-          client: options.client,
-          rest,
-          mode: "inline",
-          respond: () => {},
-        });
-        const choices =
-          options.autocomplete === undefined
-            ? []
-            : yield* options.autocomplete(interaction).pipe(
-                Effect.catchCause((cause) =>
-                  Effect.sync(() => {
-                    onError(Cause.squash(cause));
-                    return [];
-                  }),
-                ),
-              );
-        return json({ type: InteractionResponseType.autocomplete, data: { choices } });
-      }
-
-      if (options.defer === true) {
-        const ack: DiscordInteractionResponse = {
-          type:
-            raw.type === dfx.InteractionTypes.APPLICATION_COMMAND
-              ? InteractionResponseType.deferredChannelMessage
-              : InteractionResponseType.deferredUpdate,
-        };
-        const interaction = new RestInteraction({
-          raw,
-          client: options.client,
-          rest,
-          mode: "deferred",
-          respond: () => {},
-          initialResponseSent: true,
-        });
-        const work = options.client.handleInteraction(interaction, { fresh: true }).pipe(
-          Effect.ensuring(
-            options.client.releaseSessionRoots.pipe(
-              Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
-            ),
-          ),
-          Effect.catchCause((cause) =>
-            Effect.sync(() => {
-              onError(Cause.squash(cause));
-            }),
-          ),
-        );
-        yield* options.background === undefined
-          ? Effect.forkDetach(work).pipe(Effect.asVoid)
-          : options.background(work);
-        return json(ack);
-      }
-
-      let response: DiscordInteractionResponse | undefined;
-      const interaction = new RestInteraction({
-        raw,
-        client: options.client,
-        rest,
-        mode: "inline",
-        respond: (next) => {
-          response ??= next;
-        },
-      });
-
-      const exit = yield* Effect.exit(
-        options.client
-          .handleInteraction(interaction, { fresh: true })
-          .pipe(
-            Effect.ensuring(
-              options.client.releaseSessionRoots.pipe(
-                Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
-              ),
-            ),
-          ),
-      );
-
-      if (Exit.isFailure(exit)) {
-        onError(Cause.squash(exit.cause));
-        response ??= {
-          type: InteractionResponseType.channelMessage,
-          data: { content: "This interaction failed. Please try again.", flags: EPHEMERAL_FLAG },
-        };
-      }
-
-      return json(response ?? defaultResponse(raw));
+      const raw = yield* readInteraction(options, request);
+      if (raw instanceof Response) return raw;
+      return yield* routeInteraction(options, rest, raw, requestErrorHandler(options));
     });

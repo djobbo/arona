@@ -1,4 +1,4 @@
-export const CATALOG_VERSIONS: Readonly<Record<string, string>> = {
+const CATALOG_VERSIONS: Readonly<Record<string, string>> = {
   effect: "4.1.6",
   "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@fb618d45fb6d",
   typescript: "^5.8.3",

@@ -139,6 +139,14 @@ const metricDescriptions: Readonly<Record<string, string>> = {
 
 const durationBoundaries = Metric.exponentialBoundaries({ start: 1, factor: 2, count: 14 });
 
+const stringifyAttribute = (value: unknown): string => {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+    return value.toString();
+  }
+  return JSON.stringify(value) ?? "unknown";
+};
+
 const cleanAttributes = (
   attributes: Readonly<Record<string, unknown>> | undefined,
 ): Record<string, string> => {
@@ -146,12 +154,7 @@ const cleanAttributes = (
   const cleaned: Record<string, string> = {};
   for (const [key, value] of Object.entries(attributes)) {
     if (value === undefined || value === null) continue;
-    cleaned[key] =
-      typeof value === "string"
-        ? value
-        : typeof value === "number" || typeof value === "boolean" || typeof value === "bigint"
-          ? value.toString()
-          : (JSON.stringify(value) ?? "unknown");
+    cleaned[key] = stringifyAttribute(value);
   }
   return cleaned;
 };
@@ -248,22 +251,15 @@ export const histogram = (
 export const describeError = (error: unknown): string =>
   error instanceof Error ? error.name : typeof error;
 
+const truthyValues = new Set(["1", "true", "yes", "on"]);
+const falsyValues = new Set(["0", "false", "no", "off"]);
+
 const readBoolean = (value: string | undefined): boolean | undefined => {
   if (value === undefined) return undefined;
-  switch (value.trim().toLowerCase()) {
-    case "1":
-    case "true":
-    case "yes":
-    case "on":
-      return true;
-    case "0":
-    case "false":
-    case "no":
-    case "off":
-      return false;
-    default:
-      return undefined;
-  }
+  const normalized = value.trim().toLowerCase();
+  if (truthyValues.has(normalized)) return true;
+  if (falsyValues.has(normalized)) return false;
+  return undefined;
 };
 
 const parseHeaders = (value: string | undefined): Record<string, string> | undefined => {
@@ -414,19 +410,12 @@ const spanDepth = (span: Tracer.NativeSpan): number => {
   return depth;
 };
 
-const formatAttributeValue = (value: unknown): string =>
-  typeof value === "string"
-    ? value
-    : typeof value === "number" || typeof value === "boolean" || typeof value === "bigint"
-      ? value.toString()
-      : (JSON.stringify(value) ?? "unknown");
-
 const formatConsoleSpan = (span: Tracer.NativeSpan): string =>
   Match.value(span.status).pipe(
     Match.tag("Ended", (status) => {
       const durationMs = Number(status.endTime - status.startTime) / 1e6;
       const attributes = [...span.attributes]
-        .map(([key, value]) => `${key}=${formatAttributeValue(value)}`)
+        .map(([key, value]) => `${key}=${stringifyAttribute(value)}`)
         .join(" ");
       const marker = Exit.isSuccess(status.exit) ? "✔" : "✖";
 
@@ -491,79 +480,84 @@ const endpointFor = (
  * Provide the result at the root of your application runtime. Arona itself
  * only uses native `Effect.withSpan` and `Metric` operations.
  */
+const resourceFromConfig = (config: TelemetryConfig) => ({
+  ...(config.serviceName === undefined ? {} : { serviceName: config.serviceName }),
+  ...(config.serviceVersion === undefined ? {} : { serviceVersion: config.serviceVersion }),
+  ...(config.attributes === undefined ? {} : { attributes: { ...config.attributes } }),
+});
+
+const sharedFromConfig = (config: TelemetryConfig) => ({
+  resource: resourceFromConfig(config),
+  ...(config.headers === undefined ? {} : { headers: config.headers }),
+  ...(config.compression === undefined ? {} : { compression: config.compression }),
+  ...(config.shutdownTimeout === undefined ? {} : { shutdownTimeout: config.shutdownTimeout }),
+});
+
+const batchingOptions = (config: TelemetryConfig) => ({
+  ...(config.maxBatchSize === undefined ? {} : { maxBatchSize: config.maxBatchSize }),
+  ...(config.maxQueueSize === undefined ? {} : { maxQueueSize: config.maxQueueSize }),
+  ...(config.onDrop === undefined ? {} : { onDrop: config.onDrop }),
+});
+
+const traceExporter = (
+  config: TelemetryConfig,
+  shared: ReturnType<typeof sharedFromConfig>,
+): ExportLayer | undefined => {
+  if (config.traces === false) return undefined;
+  if (config.console === true) return asExportLayer(consoleTracerLayer);
+  const url = endpointFor(config, "traces");
+  if (url === undefined) return undefined;
+  return OtlpTracer.layer({
+    url,
+    ...shared,
+    ...(config.tracerExportInterval === undefined
+      ? {}
+      : { exportInterval: config.tracerExportInterval }),
+    ...batchingOptions(config),
+  });
+};
+
+const metricsExporter = (
+  config: TelemetryConfig,
+  shared: ReturnType<typeof sharedFromConfig>,
+): ExportLayer | undefined => {
+  if (config.metrics === false) return undefined;
+  const url = endpointFor(config, "metrics");
+  if (url === undefined) return undefined;
+  return OtlpMetrics.layer({
+    url,
+    ...shared,
+    ...(config.metricExportInterval === undefined
+      ? {}
+      : { exportInterval: config.metricExportInterval }),
+  });
+};
+
+const logsExporter = (
+  config: TelemetryConfig,
+  shared: ReturnType<typeof sharedFromConfig>,
+): ExportLayer | undefined => {
+  if (config.logs === false) return undefined;
+  const url = endpointFor(config, "logs");
+  if (url === undefined) return undefined;
+  return OtlpLogger.layer({
+    url,
+    ...shared,
+    ...(config.loggerExportInterval === undefined
+      ? {}
+      : { exportInterval: config.loggerExportInterval }),
+    ...batchingOptions(config),
+  });
+};
+
 export const layer = (config: TelemetryConfig): TelemetryLayer => {
   const enabled = config.enabled ?? config.console === true;
   if (!enabled) return Layer.empty;
 
-  const resource = {
-    ...(config.serviceName === undefined ? {} : { serviceName: config.serviceName }),
-    ...(config.serviceVersion === undefined ? {} : { serviceVersion: config.serviceVersion }),
-    ...(config.attributes === undefined ? {} : { attributes: { ...config.attributes } }),
-  };
-  const shared = {
-    resource,
-    ...(config.headers === undefined ? {} : { headers: config.headers }),
-    ...(config.compression === undefined ? {} : { compression: config.compression }),
-    ...(config.shutdownTimeout === undefined ? {} : { shutdownTimeout: config.shutdownTimeout }),
-  };
-
-  const exporters: Array<ExportLayer> = [];
-
-  if (config.traces !== false) {
-    if (config.console === true) {
-      exporters.push(asExportLayer(consoleTracerLayer));
-    } else {
-      const url = endpointFor(config, "traces");
-      if (url) {
-        exporters.push(
-          OtlpTracer.layer({
-            url,
-            ...shared,
-            ...(config.tracerExportInterval === undefined
-              ? {}
-              : { exportInterval: config.tracerExportInterval }),
-            ...(config.maxBatchSize === undefined ? {} : { maxBatchSize: config.maxBatchSize }),
-            ...(config.maxQueueSize === undefined ? {} : { maxQueueSize: config.maxQueueSize }),
-            ...(config.onDrop === undefined ? {} : { onDrop: config.onDrop }),
-          }),
-        );
-      }
-    }
-  }
-
-  if (config.metrics !== false) {
-    const url = endpointFor(config, "metrics");
-    if (url) {
-      exporters.push(
-        OtlpMetrics.layer({
-          url,
-          ...shared,
-          ...(config.metricExportInterval === undefined
-            ? {}
-            : { exportInterval: config.metricExportInterval }),
-        }),
-      );
-    }
-  }
-
-  if (config.logs !== false) {
-    const url = endpointFor(config, "logs");
-    if (url) {
-      exporters.push(
-        OtlpLogger.layer({
-          url,
-          ...shared,
-          ...(config.loggerExportInterval === undefined
-            ? {}
-            : { exportInterval: config.loggerExportInterval }),
-          ...(config.maxBatchSize === undefined ? {} : { maxBatchSize: config.maxBatchSize }),
-          ...(config.maxQueueSize === undefined ? {} : { maxQueueSize: config.maxQueueSize }),
-          ...(config.onDrop === undefined ? {} : { onDrop: config.onDrop }),
-        }),
-      );
-    }
-  }
-
+  const shared = sharedFromConfig(config);
+  const exporters = [traceExporter, metricsExporter, logsExporter]
+    .map((build) => build(config, shared))
+    .filter((exporter): exporter is ExportLayer => exporter !== undefined);
   const combined = exporters.reduce(
     (all, exporter) => Layer.merge(all, exporter),
     asExportLayer(Layer.empty),

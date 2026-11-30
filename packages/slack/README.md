@@ -23,11 +23,12 @@ const clientLayer = AronaSlackClient.layer({
   socketMode: true,
 });
 
-yield* Effect.gen(function* () {
-  const client = yield* AronaSlackClient;
-  client.message(/hi/i, ({ message }) => renderMessage(message, App, {}).pipe(Effect.asVoid));
-  yield* client.start;
-}).pipe(Effect.provide(clientLayer));
+yield *
+  Effect.gen(function* () {
+    const client = yield* AronaSlackClient;
+    client.message(/hi/i, ({ message }) => renderMessage(message, App, {}).pipe(Effect.asVoid));
+    yield* client.start;
+  }).pipe(Effect.provide(clientLayer));
 ```
 
 `AronaSlackClient` attaches itself to every incoming message as

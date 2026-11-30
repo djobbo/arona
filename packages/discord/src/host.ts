@@ -1,3 +1,4 @@
+// fallow-ignore-file unused-class-member -- public host API used by adapters and tests
 import { BotHost as BaseBotHost, TelemetrySpans, withSpan } from "@arona/core";
 import { Deferred, Duration, Effect, Match } from "effect";
 import { Renderer } from "@effect/ui";
@@ -10,6 +11,13 @@ import type { MessageSnapshot, ModalRequest } from "./types";
 import { type DiscordMessageTarget, MessageTarget } from "./target";
 import { Host } from "./vocabulary";
 import type { DiscordWire } from "./wire";
+
+const dispatchEvent = (interaction: DiscordInteraction): string | undefined => {
+  if (interaction.isButton()) return "click";
+  if (interaction.isAnySelectMenu()) return "change";
+  if (interaction.isModalSubmit()) return "submit";
+  return undefined;
+};
 
 const interactiveTags = new Set([
   "button",
@@ -62,17 +70,16 @@ export class DiscordHost extends BaseBotHost {
     this.#wire = options.wire;
   }
 
-  commit(): void {
-    this.commits++;
-
-    this.prepareInteractionIds();
+  #indexInteractiveNodes(): void {
     this.#nodesByCustomId.clear();
     for (const node of this.container.descendants()) {
       if (node.customId && (node.tag === "modal" || Object.keys(node.handlers).length > 0)) {
         this.#nodesByCustomId.set(node.customId, node);
       }
     }
+  }
 
+  #collectPendingModals(): boolean {
     let openingModal = false;
     for (const node of this.#wire.collectModals(this.container)) {
       if (node.modalShown) continue;
@@ -87,15 +94,26 @@ export class DiscordHost extends BaseBotHost {
       }
       this.modalShownFor = this.interaction;
     }
+    return openingModal;
+  }
 
+  #wakeWaiters(): void {
+    const waiters = this.#waiters;
+    this.#waiters = [];
+    for (const waiter of waiters) Deferred.doneUnsafe(waiter, Effect.void);
+  }
+
+  commit(): void {
+    this.commits++;
+    this.prepareInteractionIds();
+    this.#indexInteractiveNodes();
+
+    const openingModal = this.#collectPendingModals();
     // A modal is the interaction response. Do not also edit the message, or
     // Discord will have already acknowledged the interaction when showModal
     // runs.
     if (!openingModal) this.#onCommit?.(this.#wire.serializeMessage(this.container));
-
-    const waiters = this.#waiters;
-    this.#waiters = [];
-    for (const waiter of waiters) Deferred.doneUnsafe(waiter, Effect.void);
+    this.#wakeWaiters();
   }
 
   /** Waits until a commit after `after` has run, or the timeout elapses. */
@@ -147,32 +165,56 @@ export class DiscordHost extends BaseBotHost {
     });
   }
 
+  #missingHandler(interaction: DiscordInteraction): Effect.Effect<boolean, DiscordMessageError> {
+    if (interaction.isModalSubmit() && interaction.isRepliable()) {
+      return this.#acknowledge(interaction).pipe(Effect.as(false));
+    }
+    return Effect.succeed(false);
+  }
+
+  #finishDispatch(
+    interaction: DiscordInteraction,
+    before: number,
+  ): Effect.Effect<boolean, DiscordMessageError> {
+    return Effect.gen({ self: this }, function* () {
+      yield* this.waitForCommit(before);
+      this.interaction = null;
+
+      if (this.modalShownFor === interaction) {
+        this.modalShownFor = null;
+        yield* this.#flushModals;
+        return true;
+      }
+
+      yield* this.#acknowledge(interaction);
+      return true;
+    });
+  }
+
+  #interactionTarget(
+    interaction: DiscordInteraction,
+  ): { readonly node: DiscordNode; readonly event: string } | undefined {
+    if (!("customId" in interaction)) return undefined;
+    const event = dispatchEvent(interaction);
+    if (event === undefined) return undefined;
+    const customId = interaction.customId;
+    if (customId === undefined) return undefined;
+    const node = this.#nodesByCustomId.get(customId);
+    if (node === undefined) return undefined;
+    return { node, event };
+  }
+
   #dispatchInteraction(
     interaction: DiscordInteraction,
   ): Effect.Effect<boolean, DiscordMessageError> {
     return Effect.suspend(() => {
-      if (!("customId" in interaction)) return Effect.succeed(false);
-
-      const event = interaction.isButton()
-        ? "click"
-        : interaction.isAnySelectMenu()
-          ? "change"
-          : interaction.isModalSubmit()
-            ? "submit"
-            : undefined;
-      if (event === undefined) return Effect.succeed(false);
-
-      const customId = interaction.customId;
-      if (customId === undefined) return Effect.succeed(false);
-      const node = this.#nodesByCustomId.get(customId);
-      if (!node) return Effect.succeed(false);
+      const target = this.#interactionTarget(interaction);
+      if (target === undefined) return Effect.succeed(false);
+      const { node, event } = target;
 
       const handler = node.handlers[event];
       if (!handler || !node.dispatch) {
-        if (interaction.isModalSubmit() && interaction.isRepliable()) {
-          return this.#acknowledge(interaction).pipe(Effect.as(false));
-        }
-        return Effect.succeed(false);
+        return this.#missingHandler(interaction);
       }
 
       const payload =
@@ -188,19 +230,7 @@ export class DiscordHost extends BaseBotHost {
         return Effect.succeed(false);
       }
 
-      return Effect.gen({ self: this }, function* () {
-        yield* this.waitForCommit(before);
-        this.interaction = null;
-
-        if (this.modalShownFor === interaction) {
-          this.modalShownFor = null;
-          yield* this.#flushModals;
-          return true;
-        }
-
-        yield* this.#acknowledge(interaction);
-        return true;
-      });
+      return this.#finishDispatch(interaction, before);
     });
   }
 

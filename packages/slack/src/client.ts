@@ -99,13 +99,10 @@ const makeWebClient = (app: App): SlackWebClient => {
  * incoming message as `message.arona`, so rendering can find the Web API
  * client.
  */
-export class AronaSlackClient extends Context.Service<
-  AronaSlackClient,
-  AronaSlackClientShape
->()("@arona/slack/AronaSlackClient") {
-  static readonly layer = (
-    options: AronaSlackClientOptions = {},
-  ): Layer.Layer<AronaSlackClient> =>
+export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSlackClientShape>()(
+  "@arona/slack/AronaSlackClient",
+) {
+  static readonly layer = (options: AronaSlackClientOptions = {}): Layer.Layer<AronaSlackClient> =>
     Layer.effect(
       AronaSlackClient,
       Effect.gen(function* () {

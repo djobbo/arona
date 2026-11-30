@@ -482,65 +482,53 @@ const modalOnlyTags = new Set([
   "fileUpload",
 ]);
 
+type ChildSerializer = (node: DiscordNode, emit: Emit) => Json[];
+
+const present = (value: Json | null): Json[] => (value === null ? [] : [value]);
+
+const defaultTopLevelSerializer: ChildSerializer = (node, emit) => {
+  if (actionOnlyTags.has(node.tag)) {
+    throw new Error(`${node.tag} must be inside an ActionRow`);
+  }
+  if (galleryOnlyTags.has(node.tag)) {
+    throw new Error(`${node.tag} must be inside a Gallery`);
+  }
+  if (modalOnlyTags.has(node.tag)) {
+    throw new Error(`${node.tag} must be inside a Modal`);
+  }
+  return serializeTopLevelChildren(node.children, emit);
+};
+
+const separatorJson = (node: DiscordNode): Json => {
+  const spacing = numberValue(node, "spacing");
+  return {
+    type: 14,
+    divider: booleanValue(node, "divider") ?? true,
+    ...(spacing === undefined ? {} : { spacing }),
+  };
+};
+
+const topLevelSerializers: Readonly<Record<string, ChildSerializer>> = {
+  fragment: (node, emit) => serializeTopLevelChildren(node.children, emit),
+  container: (node, emit) => present(serializeContainer(node, emit)),
+  text: (node) => [{ type: 10, content: labelOf(node) || EMPTY_STRING }],
+  separator: (node) => [separatorJson(node)],
+  section: (node, emit) => serializeSection(node, emit),
+  actionRow: (node) => present(serializeActionRow(node)),
+  gallery: (node, emit) => present(serializeGallery(node, emit)),
+  thumbnail: () => {
+    throw new Error("thumbnail must be a Section accessory");
+  },
+  file: (node, emit) => present(serializeFile(node, emit)),
+  modal: () => [],
+};
+
 const serializeTopLevelChildren = (nodes: ReadonlyArray<DiscordNode>, emit: Emit): Json[] => {
   const out: Json[] = [];
   for (const node of nodes) {
-    switch (node.tag) {
-      case "fragment":
-        out.push(...serializeTopLevelChildren(node.children, emit));
-        break;
-      case "container": {
-        const container = serializeContainer(node, emit);
-        if (container) out.push(container);
-        break;
-      }
-      case "text":
-        out.push({ type: 10, content: labelOf(node) || EMPTY_STRING });
-        break;
-      case "separator": {
-        const spacing = numberValue(node, "spacing");
-        out.push({
-          type: 14,
-          divider: booleanValue(node, "divider") ?? true,
-          ...(spacing === undefined ? {} : { spacing }),
-        });
-        break;
-      }
-      case "section":
-        out.push(...serializeSection(node, emit));
-        break;
-      case "actionRow": {
-        const row = serializeActionRow(node);
-        if (row) out.push(row);
-        break;
-      }
-      case "gallery": {
-        const gallery = serializeGallery(node, emit);
-        if (gallery) out.push(gallery);
-        break;
-      }
-      case "thumbnail":
-        throw new Error("thumbnail must be a Section accessory");
-      case "file": {
-        const file = serializeFile(node, emit);
-        if (file) out.push(file);
-        break;
-      }
-      case "modal":
-        break;
-      default:
-        if (node.isText) break;
-        if (actionOnlyTags.has(node.tag)) {
-          throw new Error(`${node.tag} must be inside an ActionRow`);
-        }
-        if (galleryOnlyTags.has(node.tag)) {
-          throw new Error(`${node.tag} must be inside a Gallery`);
-        }
-        if (modalOnlyTags.has(node.tag)) {
-          throw new Error(`${node.tag} must be inside a Modal`);
-        }
-        out.push(...serializeTopLevelChildren(node.children, emit));
-    }
+    const serializer = topLevelSerializers[node.tag];
+    if (serializer === undefined && node.isText) continue;
+    out.push(...(serializer ?? defaultTopLevelSerializer)(node, emit));
   }
   return out;
 };
@@ -641,30 +629,29 @@ const buildFileUpload = (node: DiscordNode): Json => {
   };
 };
 
+const buildSelectField = (node: DiscordNode): Json => {
+  const select = serializeSelectAny(node);
+  if (!select) throw new Error(`Invalid select field ${node.id}`);
+  return select;
+};
+
+const modalFieldBuilders: Readonly<Record<string, (node: DiscordNode) => Json>> = {
+  textInput: buildTextInput,
+  select: buildSelectField,
+  userSelect: buildSelectField,
+  roleSelect: buildSelectField,
+  mentionableSelect: buildSelectField,
+  channelSelect: buildSelectField,
+  checkbox: buildCheckbox,
+  checkboxGroup: buildCheckboxGroup,
+  radioGroup: buildRadioGroup,
+  fileUpload: buildFileUpload,
+};
+
 const buildModalField = (node: DiscordNode): Json => {
-  switch (node.tag) {
-    case "textInput":
-      return buildTextInput(node);
-    case "select":
-    case "userSelect":
-    case "roleSelect":
-    case "mentionableSelect":
-    case "channelSelect": {
-      const select = serializeSelectAny(node);
-      if (!select) throw new Error(`Invalid select field ${node.id}`);
-      return select;
-    }
-    case "checkbox":
-      return buildCheckbox(node);
-    case "checkboxGroup":
-      return buildCheckboxGroup(node);
-    case "radioGroup":
-      return buildRadioGroup(node);
-    case "fileUpload":
-      return buildFileUpload(node);
-    default:
-      throw new Error(`Unsupported modal field ${node.tag}`);
-  }
+  const build = modalFieldBuilders[node.tag];
+  if (build === undefined) throw new Error(`Unsupported modal field ${node.tag}`);
+  return build(node);
 };
 
 const buildLabel = (labelNode: DiscordNode, field: DiscordNode): Json => {
@@ -685,28 +672,35 @@ export interface ModalJson {
   readonly components: ReadonlyArray<Json>;
 }
 
+const buildLabelJson = (labelNode: DiscordNode): Json => {
+  const fields = labelNode.children.filter(isModalField);
+  if (fields.length !== 1) {
+    throw new Error(`Label ${labelNode.id} must contain exactly one modal field`);
+  }
+  const field = fields[0];
+  if (field === undefined) {
+    throw new Error(`Label ${labelNode.id} must contain exactly one modal field`);
+  }
+  return buildLabel(labelNode, field);
+};
+
+const buildModalChild = (child: DiscordNode): Json => {
+  if (child.tag === "text") return { type: 10, content: labelOf(child) || EMPTY_STRING };
+  if (child.tag === "label") return buildLabelJson(child);
+  if (isModalField(child)) {
+    throw new Error(`${child.tag} must be inside a Label, not directly in a Modal`);
+  }
+  throw new Error(`Unsupported modal child ${child.tag}; use Text or Label`);
+};
+
 export const buildJsonModal = (node: DiscordNode): ModalJson => {
   const components: Json[] = [];
   let labelCount = 0;
   for (const child of node.children) {
-    if (child.tag === "text") {
-      components.push({ type: 10, content: labelOf(child) || EMPTY_STRING });
-      continue;
+    if (child.tag === "label" && ++labelCount > 5) {
+      throw new Error(`Modal ${node.id} can contain at most 5 labels`);
     }
-    if (child.tag === "label") {
-      if (++labelCount > 5) throw new Error(`Modal ${node.id} can contain at most 5 labels`);
-      const fields = child.children.filter(isModalField);
-      if (fields.length !== 1) {
-        throw new Error(`Label ${child.id} must contain exactly one modal field`);
-      }
-      const field = fields[0];
-      if (field) components.push(buildLabel(child, field));
-      continue;
-    }
-    if (isModalField(child)) {
-      throw new Error(`${child.tag} must be inside a Label, not directly in a Modal`);
-    }
-    throw new Error(`Unsupported modal child ${child.tag}; use Text or Label`);
+    components.push(buildModalChild(child));
   }
   if (components.length === 0) {
     throw new Error(`Modal ${node.id} must contain at least one component`);

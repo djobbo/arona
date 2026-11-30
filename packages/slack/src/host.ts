@@ -1,3 +1,4 @@
+// fallow-ignore-file unused-class-member -- public host API used by adapters and tests
 import { BotHost as BaseBotHost, type BotNode, TelemetrySpans, withSpan } from "@arona/core";
 import { Deferred, Duration, Effect, Schema } from "effect";
 import { Renderer } from "@effect/ui";

@@ -38,10 +38,7 @@ const ScaffoldError = Data.TaggedError("ScaffoldError");
 
 const detectPackageManager = () => {
   const userAgent = process.env.npm_config_user_agent || "";
-  if (userAgent.includes("yarn")) return "yarn";
-  if (userAgent.includes("pnpm")) return "pnpm";
-  if (userAgent.includes("bun")) return "bun";
-  return "npm";
+  return ["yarn", "pnpm", "bun"].find((manager) => userAgent.includes(manager)) ?? "npm";
 };
 
 const attempt = (operation, run) =>
@@ -123,7 +120,9 @@ const scaffold = Effect.gen(function* () {
   yield* Effect.log("Happy coding! 🚀");
 }).pipe(
   Effect.catchCause((cause) =>
-    Effect.logError("Failed to create project", cause).pipe(Effect.andThen(Effect.failCause(cause))),
+    Effect.logError("Failed to create project", cause).pipe(
+      Effect.andThen(Effect.failCause(cause)),
+    ),
   ),
 );
 

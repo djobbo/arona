@@ -158,110 +158,122 @@ export const App = Discord.component({
     const character =
       characters.find((entry) => String(entry.id) === model.selected) ?? characters[0];
 
-    return Fragment(h, {
-      children: [
-        Section(h, {
-          accessory: Button(h, {
-            onClick: AppMessage.ClickedSearch(),
-            children: ["Search"],
+    const searchSection = () =>
+      Section(h, {
+        accessory: Button(h, {
+          onClick: AppMessage.ClickedSearch(),
+          children: ["Search"],
+        }),
+        children: [
+          Text(h, "### Search Character"),
+          model.search
+            ? Text(h, `Current search: ${model.search}`)
+            : Text(h, "No search term set."),
+        ],
+      });
+
+    const characterCard = () =>
+      character
+        ? Container(h, {
+            props: { accentColor: statusColor(character.status) },
+            children: [
+              Section(h, {
+                accessory: Thumbnail(h, { url: character.image }),
+                children: [Text(h, `${character.name} \`${character.species}\``)],
+              }),
+              Text(h, character.status),
+            ],
+          })
+        : Container(h, { children: [Text(h, "No character selected")] });
+
+    const characterSelect = () =>
+      characters.length > 0
+        ? ActionRow(h, {
+            children: [
+              Select(h, {
+                disabled: isLoading,
+                onChange: (interaction) =>
+                  AppMessage.ChangedSelection({ id: interaction.values[0] ?? "" }),
+                children: characters.map((entry) =>
+                  Option(h, {
+                    value: String(entry.id),
+                    label: entry.name,
+                    description: `${entry.species} - ${entry.status}`,
+                    selected: entry.id === character?.id,
+                    emoji: statusEmojis[entry.status] ?? "❔",
+                  }),
+                ),
+              }),
+            ],
+          })
+        : false;
+
+    const pagination = () => {
+      const previousDisabled = !canNavigate || model.page <= 1;
+      const nextDisabled =
+        !canNavigate || (pageMetadata !== null && pageMetadata.pages <= model.page);
+      const pageLabel = `Page ${model.page}${pageMetadata === null ? "" : ` / ${pageMetadata.pages}`}`;
+      return ActionRow(h, {
+        children: [
+          Button(h, {
+            style: "Secondary",
+            onClick: () => AppMessage.ChangedPage({ page: 1 }),
+            disabled: previousDisabled,
+            children: ["<<"],
           }),
-          children: [
-            Text(h, "### Search Character"),
-            model.search
-              ? Text(h, `Current search: ${model.search}`)
-              : Text(h, "No search term set."),
-          ],
-        }),
-        character
-          ? Container(h, {
-              props: { accentColor: statusColor(character.status) },
-              children: [
-                Section(h, {
-                  accessory: Thumbnail(h, { url: character.image }),
-                  children: [Text(h, `${character.name} \`${character.species}\``)],
-                }),
-                Text(h, character.status),
-              ],
-            })
-          : Container(h, { children: [Text(h, "No character selected")] }),
-        characters.length > 0
-          ? ActionRow(h, {
-              children: [
-                Select(h, {
-                  disabled: isLoading,
-                  onChange: (interaction) =>
-                    AppMessage.ChangedSelection({ id: interaction.values[0] ?? "" }),
-                  children: characters.map((entry) =>
-                    Option(h, {
-                      value: String(entry.id),
-                      label: entry.name,
-                      description: `${entry.species} - ${entry.status}`,
-                      selected: entry.id === character?.id,
-                      emoji: statusEmojis[entry.status] ?? "❔",
-                    }),
-                  ),
-                }),
-              ],
-            })
-          : false,
-        ActionRow(h, {
-          children: [
-            Button(h, {
-              style: "Secondary",
-              onClick: () => AppMessage.ChangedPage({ page: 1 }),
-              disabled: !canNavigate || model.page <= 1,
-              children: ["<<"],
-            }),
-            Button(h, {
-              style: "Primary",
-              onClick: () => AppMessage.ChangedPage({ page: model.page - 1 }),
-              disabled: !canNavigate || model.page <= 1,
-              children: ["<"],
-            }),
-            Button(h, {
-              style: "Secondary",
-              disabled: true,
-              children: [
-                `Page ${model.page}${pageMetadata === null ? "" : ` / ${pageMetadata.pages}`}`,
-              ],
-            }),
-            Button(h, {
-              style: "Primary",
-              onClick: () => AppMessage.ChangedPage({ page: model.page + 1 }),
-              disabled: !canNavigate || (pageMetadata !== null && pageMetadata.pages <= model.page),
-              children: [">"],
-            }),
-            Button(h, {
-              style: "Secondary",
-              onClick: () => AppMessage.ChangedPage({ page: pageMetadata?.pages ?? 1 }),
-              disabled: !canNavigate || (pageMetadata !== null && pageMetadata.pages <= model.page),
-              children: [">>"],
-            }),
-          ],
-        }),
-        model.modalOpen
-          ? Modal(h, {
-              title: "Search Character",
-              onSubmit: (payload) =>
-                AppMessage.SubmittedSearch({ search: payload.values.search ?? "" }),
-              children: [
-                Label(h, {
-                  label: "Search for a character by name",
-                  children: [
-                    TextInput(h, {
-                      name: "search",
-                      style: "Short",
-                      value: model.search,
-                      placeholder: "e.g. Rick Sanchez, Morty Smith, etc.",
-                      minLength: 1,
-                      maxLength: 50,
-                    }),
-                  ],
-                }),
-              ],
-            })
-          : false,
-      ],
+          Button(h, {
+            style: "Primary",
+            onClick: () => AppMessage.ChangedPage({ page: model.page - 1 }),
+            disabled: previousDisabled,
+            children: ["<"],
+          }),
+          Button(h, {
+            style: "Secondary",
+            disabled: true,
+            children: [pageLabel],
+          }),
+          Button(h, {
+            style: "Primary",
+            onClick: () => AppMessage.ChangedPage({ page: model.page + 1 }),
+            disabled: nextDisabled,
+            children: [">"],
+          }),
+          Button(h, {
+            style: "Secondary",
+            onClick: () => AppMessage.ChangedPage({ page: pageMetadata?.pages ?? 1 }),
+            disabled: nextDisabled,
+            children: [">>"],
+          }),
+        ],
+      });
+    };
+
+    const searchModal = () =>
+      model.modalOpen
+        ? Modal(h, {
+            title: "Search Character",
+            onSubmit: (payload) =>
+              AppMessage.SubmittedSearch({ search: payload.values.search ?? "" }),
+            children: [
+              Label(h, {
+                label: "Search for a character by name",
+                children: [
+                  TextInput(h, {
+                    name: "search",
+                    style: "Short",
+                    value: model.search,
+                    placeholder: "e.g. Rick Sanchez, Morty Smith, etc.",
+                    minLength: 1,
+                    maxLength: 50,
+                  }),
+                ],
+              }),
+            ],
+          })
+        : false;
+
+    return Fragment(h, {
+      children: [searchSection(), characterCard(), characterSelect(), pagination(), searchModal()],
     });
   },
 });

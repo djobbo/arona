@@ -307,33 +307,27 @@ export function attachment(options: SlashCommandAttachmentOptionOptions): Schema
   });
 }
 
+type OptionReader = (options: DiscordCommandOptions, name: string) => unknown;
+
+const optionReaders: Readonly<Record<number, OptionReader>> = {
+  [ApplicationCommandOptionType.String]: (options, name) => options.getString(name),
+  [ApplicationCommandOptionType.Integer]: (options, name) => options.getInteger(name),
+  [ApplicationCommandOptionType.Boolean]: (options, name) => options.getBoolean(name),
+  [ApplicationCommandOptionType.User]: (options, name) => options.getUser(name),
+  [ApplicationCommandOptionType.Channel]: (options, name) => options.getChannel(name),
+  [ApplicationCommandOptionType.Role]: (options, name) => options.getRole(name),
+  [ApplicationCommandOptionType.Mentionable]: (options, name) => options.getMentionable(name),
+  [ApplicationCommandOptionType.Number]: (options, name) => options.getNumber(name),
+  [ApplicationCommandOptionType.Attachment]: (options, name) => options.getAttachment(name),
+};
+
 const readOptionValue = (
   type: ApplicationCommandOptionType,
   name: string,
   options: DiscordCommandOptions,
 ): unknown => {
-  switch (type) {
-    case ApplicationCommandOptionType.String:
-      return options.getString(name);
-    case ApplicationCommandOptionType.Integer:
-      return options.getInteger(name);
-    case ApplicationCommandOptionType.Boolean:
-      return options.getBoolean(name);
-    case ApplicationCommandOptionType.User:
-      return options.getUser(name);
-    case ApplicationCommandOptionType.Channel:
-      return options.getChannel(name);
-    case ApplicationCommandOptionType.Role:
-      return options.getRole(name);
-    case ApplicationCommandOptionType.Mentionable:
-      return options.getMentionable(name);
-    case ApplicationCommandOptionType.Number:
-      return options.getNumber(name);
-    case ApplicationCommandOptionType.Attachment:
-      return options.getAttachment(name);
-    default:
-      return options.get(name)?.value;
-  }
+  const reader = optionReaders[type];
+  return reader === undefined ? options.get(name)?.value : reader(options, name);
 };
 
 /** One declared option, in a form the contract and runtime can inspect. */
@@ -393,6 +387,24 @@ export interface SlashCommandConfig<
   readonly descriptionLocalizations?: Record<string, string> | undefined;
 }
 
+const optionalField = <Key extends string, Value>(
+  key: Key,
+  value: Value | undefined,
+): { [K in Key]?: Value } =>
+  value === undefined ? {} : ({ [key]: value } as { [K in Key]?: Value });
+
+const defaultPermissionsJson = (
+  value: SlashCommandConfig["defaultMemberPermissions"],
+): Pick<SlashCommandJson, "default_member_permissions"> => {
+  if (value === undefined) return {};
+  return { default_member_permissions: value === null ? null : value.toString() };
+};
+
+const optionsJson = (
+  options: ReadonlyArray<SlashCommandOptionContract>,
+): Pick<SlashCommandJson, "options"> =>
+  options.length === 0 ? {} : { options: options.map((option) => option.json) };
+
 const commandJson = (
   name: string,
   config: SlashCommandConfig,
@@ -401,25 +413,14 @@ const commandJson = (
   type: 1,
   name,
   description: config.description,
-  ...(config.defaultMemberPermissions === undefined
-    ? {}
-    : {
-        default_member_permissions:
-          config.defaultMemberPermissions === null
-            ? null
-            : config.defaultMemberPermissions.toString(),
-      }),
-  ...(config.dmPermission === undefined ? {} : { dm_permission: config.dmPermission }),
-  ...(config.nsfw === undefined ? {} : { nsfw: config.nsfw }),
-  ...(config.contexts === undefined ? {} : { contexts: config.contexts }),
-  ...(config.integrationTypes === undefined ? {} : { integration_types: config.integrationTypes }),
-  ...(config.nameLocalizations === undefined
-    ? {}
-    : { name_localizations: config.nameLocalizations }),
-  ...(config.descriptionLocalizations === undefined
-    ? {}
-    : { description_localizations: config.descriptionLocalizations }),
-  ...(options.length === 0 ? {} : { options: options.map((option) => option.json) }),
+  ...defaultPermissionsJson(config.defaultMemberPermissions),
+  ...optionalField("dm_permission", config.dmPermission),
+  ...optionalField("nsfw", config.nsfw),
+  ...optionalField("contexts", config.contexts),
+  ...optionalField("integration_types", config.integrationTypes),
+  ...optionalField("name_localizations", config.nameLocalizations),
+  ...optionalField("description_localizations", config.descriptionLocalizations),
+  ...optionsJson(options),
 });
 
 const optionContracts = (
@@ -440,27 +441,6 @@ const optionContracts = (
       read: (options: DiscordCommandOptions) => readOptionValue(metadata.type, name, options),
     };
   });
-
-/**
- * Declares a slash command contract without its component.
- *
- * The public entry point is `SlashCommand.make`, which includes the component
- * and layer in the same definition.
- */
-export function make<const Name extends string, const Options extends SlashCommandOptionFields>(
-  name: Name,
-  config: SlashCommandConfig<Options> & { readonly options: Options },
-): SlashCommandContract<Name, Schema.Struct.Type<Options>>;
-export function make<const Name extends string>(
-  name: Name,
-  config: SlashCommandConfig<{}>,
-): SlashCommandContract<Name, {}>;
-export function make(
-  name: string,
-  config: SlashCommandConfig,
-): SlashCommandContract<string, object> {
-  return declare(name, config);
-}
 
 /** Declares a contract without the public overloads. */
 export const declare = (

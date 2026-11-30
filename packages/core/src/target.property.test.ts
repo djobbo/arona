@@ -1,11 +1,7 @@
 import fc from "fast-check";
 import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
-import {
-  type BotMessageTarget,
-  MessageTargetError,
-  makeBotMessageTarget,
-} from "./target";
+import { type BotMessageTarget, MessageTargetError, makeBotMessageTarget } from "./target";
 
 interface RecorderState {
   attempts: number[];
@@ -24,9 +20,10 @@ interface Recorder extends BotMessageTarget<number, number> {
 }
 
 /** Creates a target whose requests run in the Effect runtime and can fail. */
-const makeRecorder = (
-  seed?: { readonly message: number; readonly skipInitial?: boolean },
-): Recorder => {
+const makeRecorder = (seed?: {
+  readonly message: number;
+  readonly skipInitial?: boolean;
+}): Recorder => {
   const state: RecorderState = {
     attempts: [],
     sent: [],
