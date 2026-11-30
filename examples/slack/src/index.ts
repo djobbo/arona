@@ -1,7 +1,7 @@
 import { Telemetry } from "@arona/core";
 import { AronaSlackClient, renderMessage } from "@arona/slack";
 import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect, Redacted } from "effect";
+import { Config, Effect, Stream } from "effect";
 import { App } from "./app";
 
 const program = Effect.gen(function* () {
@@ -14,15 +14,20 @@ const program = Effect.gen(function* () {
   return yield* Effect.gen(function* () {
     const client = yield* AronaSlackClient;
 
-    client.message(/hi/i, ({ message }) => renderMessage(message, App, {}).pipe(Effect.asVoid));
+    yield* Effect.forkChild(
+      client.messages.pipe(
+        Stream.filter((message) => "text" in message && /hi/i.test(message.text ?? "")),
+        Stream.runForEach((message) => renderMessage(message, App, {}).pipe(Effect.asVoid)),
+      ),
+    );
 
     yield* client.start;
     return yield* Effect.never;
   }).pipe(
     Effect.provide(
       AronaSlackClient.layer({
-        token: Redacted.value(config.token),
-        appToken: Redacted.value(config.appToken),
+        token: config.token,
+        appToken: config.appToken,
         socketMode: true,
         port: config.port,
       }),

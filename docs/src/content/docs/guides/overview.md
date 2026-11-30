@@ -32,7 +32,7 @@ import {
 } from "@arona/discord";
 import * as Discord from "@arona/discord";
 import { Intent } from "@arona/discord";
-import { Config, Effect, Option, Redacted, Schema } from "effect";
+import { Config, Effect, Option, Schema } from "effect";
 
 const CounterMessage = UiSchema.TaggedEnum({ ClickedIncrement: {} });
 
@@ -84,9 +84,10 @@ const program = Effect.gen(function* () {
   }).pipe(
     Effect.provide(
       DiscordGatewayClient.layer({
-        token: Redacted.value(config.token),
+        token: config.token,
         clientId: config.clientId,
-        devGuildId: Option.getOrUndefined(config.devGuildId),
+        devGuildId: config.devGuildId,
+        build: Option.none(),
         intents: [Intent.Guilds],
         commands: [counter],
       }),
@@ -133,6 +134,8 @@ const program = Effect.gen(function* () {
     DiscordGatewayClient.layer({
       token,
       clientId,
+      devGuildId: Option.none(),
+      build: Option.none(),
       intents: [Intent.Guilds],
       commands: [search],
     }),

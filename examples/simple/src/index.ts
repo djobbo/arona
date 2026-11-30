@@ -1,7 +1,7 @@
 import { Telemetry } from "@arona/core";
-import { DiscordGatewayClient, Events, Intent, renderMessage } from "@arona/discord";
+import { DiscordGatewayClient, DiscordGatewayEvent, Intent, renderMessage } from "@arona/discord";
 import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect, Option, Redacted } from "effect";
+import { Config, Effect, Option, Stream } from "effect";
 import { App } from "./app";
 
 const program = Effect.gen(function* () {
@@ -14,10 +14,19 @@ const program = Effect.gen(function* () {
   return yield* Effect.gen(function* () {
     const client = yield* DiscordGatewayClient;
 
-    client.on(Events.MessageCreate, (message) =>
-      message.author.bot
-        ? Effect.void
-        : renderMessage(message, App, { message }).pipe(Effect.asVoid),
+    yield* Effect.forkChild(
+      Stream.runForEach(
+        client.events,
+        DiscordGatewayEvent.$match({
+          MessageCreate: ({ message }) =>
+            message.author.bot
+              ? Effect.void
+              : renderMessage(message, App, { message }).pipe(Effect.asVoid),
+          Ready: () => Effect.void,
+          InteractionCreate: () => Effect.void,
+          Dispatch: () => Effect.void,
+        }),
+      ),
     );
 
     const user = yield* client.login;
@@ -26,9 +35,10 @@ const program = Effect.gen(function* () {
   }).pipe(
     Effect.provide(
       DiscordGatewayClient.layer({
-        token: Redacted.value(config.token),
+        token: config.token,
         clientId: config.clientId,
-        devGuildId: Option.getOrUndefined(config.devGuildId),
+        devGuildId: config.devGuildId,
+        build: Option.none(),
         intents: [Intent.Guilds, Intent.GuildMessages, Intent.MessageContent],
       }),
     ),

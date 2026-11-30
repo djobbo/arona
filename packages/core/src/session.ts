@@ -27,9 +27,6 @@ import {
   type SessionStatus,
 } from "./state-machine";
 
-/** Backwards-compatible name for the stored session status. */
-export type MessageSessionStatus = SessionStatus;
-
 /** The prefix that marks an Arona interaction id. */
 export const INTERACTION_ID_PREFIX = "ar1";
 /** Discord rejects a `custom_id` longer than this. */

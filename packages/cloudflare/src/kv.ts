@@ -158,7 +158,7 @@ const allSessions = (
  * same version and overwrite each other. Use `layerD1` when correctness under
  * concurrency matters.
  */
-const kvStore = (
+export const kvSessionStore = (
   kv: KVNamespaceLike,
   clock: () => number = nowMillis,
 ): MessageSessionStoreShape => ({
@@ -325,10 +325,5 @@ const kvStore = (
 });
 
 /** A KV-backed store. Prefer D1 under concurrent traffic. */
-export const kvSessionStore = (
-  kv: KVNamespaceLike,
-  clock: () => number = nowMillis,
-): MessageSessionStoreShape => kvStore(kv, clock);
-
 export const layerKv = (kv: KVNamespaceLike): Layer.Layer<MessageSessionStore> =>
-  Layer.succeed(MessageSessionStore, kvStore(kv));
+  Layer.succeed(MessageSessionStore, kvSessionStore(kv));

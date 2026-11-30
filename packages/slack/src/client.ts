@@ -1,6 +1,6 @@
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
 import { App, type AppOptions } from "@slack/bolt";
-import { Cause, Context, Effect, Layer, Schema } from "effect";
+import { Cause, Context, Effect, Layer, PubSub, Redacted, Schema, Stream } from "effect";
 import { runBolt } from "./bolt-adapter";
 import type {
   SlackActionPayload,
@@ -28,7 +28,22 @@ export interface SlackMessageRootLike {
   readonly close: Effect.Effect<void>;
 }
 
-export interface AronaSlackClientOptions extends AppOptions {}
+interface SlackTokens {
+  readonly token: Redacted.Redacted<string>;
+  readonly appToken: Redacted.Redacted<string>;
+}
+
+/** Bolt options whose tokens must be `Config.Redacted` values. */
+export type AronaSlackClientOptions = Omit<AppOptions, keyof SlackTokens> & SlackTokens;
+
+const resolveAppOptions = (options: AronaSlackClientOptions): AppOptions => {
+  const { token, appToken, ...rest } = options;
+  return {
+    ...rest,
+    token: Redacted.value(token),
+    appToken: Redacted.value(appToken),
+  };
+};
 
 const isSlackActionPayload = (value: unknown): value is SlackActionPayload =>
   typeof value === "object" &&
@@ -43,15 +58,10 @@ const isSlackActionPayload = (value: unknown): value is SlackActionPayload =>
 
 /** The Slack client surface consumed by applications and rendered messages. */
 export interface AronaSlackClientShape {
-  /** The underlying Bolt app, for integrations that still need it. */
-  readonly app: App;
   /** An Effect-native adapter over Bolt's Web API client. */
   readonly webClient: SlackWebClient;
-  /** Registers an Effect-native message listener. */
-  message(
-    pattern: string | RegExp,
-    handler: (args: { readonly message: SlackMessageEvent }) => Effect.Effect<void, unknown>,
-  ): void;
+  /** Incoming message events, one stream per subscriber. */
+  readonly messages: Stream.Stream<SlackMessageEvent>;
   /** Routes a block action to the owning rendered message. */
   handleAction(payload: SlackActionPayload): Effect.Effect<void>;
   /** Starts the Bolt app. */
@@ -60,7 +70,6 @@ export interface AronaSlackClientShape {
   readonly destroy: Effect.Effect<void, SlackClientError>;
   addRoot(root: SlackMessageRootLike): void;
   removeInteractionListener(uuid: string): void;
-  removeRoot(uuid: string): void;
 }
 
 const makeWebClient = (app: App): SlackWebClient => {
@@ -102,12 +111,14 @@ const makeWebClient = (app: App): SlackWebClient => {
 export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSlackClientShape>()(
   "@arona/slack/AronaSlackClient",
 ) {
-  static readonly layer = (options: AronaSlackClientOptions = {}): Layer.Layer<AronaSlackClient> =>
+  static readonly layer = (options: AronaSlackClientOptions): Layer.Layer<AronaSlackClient> =>
     Layer.effect(
       AronaSlackClient,
       Effect.gen(function* () {
-        const app = new App(options);
+        const app = new App(resolveAppOptions(options));
         const interactionRoots = new Map<string, SlackMessageRootLike>();
+        const messages = yield* PubSub.unbounded<SlackMessageEvent>();
+        yield* Effect.addFinalizer(() => PubSub.shutdown(messages));
         const webClient = makeWebClient(app);
 
         const handleAction: AronaSlackClientShape["handleAction"] = (payload) =>
@@ -205,6 +216,11 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
           ),
         );
 
+        app.message(/.*/, (args) => {
+          const message = (args as { readonly message: SlackMessageEvent }).message;
+          return runBolt(PubSub.publish(messages, message).pipe(Effect.asVoid));
+        });
+
         app.action(/.*/, (args) => {
           if (!isSlackActionPayload(args)) return Promise.resolve();
           return runBolt(handleAction(args));
@@ -223,13 +239,8 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
         });
 
         const client: AronaSlackClientShape = {
-          app,
           webClient,
-          message(pattern, handler) {
-            app.message(pattern, (args) =>
-              runBolt(handler(args as { readonly message: SlackMessageEvent })),
-            );
-          },
+          messages: Stream.fromPubSub(messages),
           handleAction,
           start: withSpan(
             Effect.tryPromise({
@@ -264,9 +275,6 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
             interactionRoots.set(root.uuid, root);
           },
           removeInteractionListener(uuid) {
-            interactionRoots.delete(uuid);
-          },
-          removeRoot(uuid) {
             interactionRoots.delete(uuid);
           },
         };

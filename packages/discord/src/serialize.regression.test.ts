@@ -1,8 +1,8 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import { DiscordNode } from "./node";
-import { buildModal, serializeMessage } from "./serialize";
-import { buildJsonModal, serializeJsonMessage } from "./wire-json";
+import { buildJsonModal, buildJsonModal as buildModal, serializeJsonMessage } from "./wire-json";
+import { serializeMessage } from "./wire-node";
 
 const node = (tag: string, id = tag): DiscordNode => new DiscordNode(tag, id);
 

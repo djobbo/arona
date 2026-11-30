@@ -7,7 +7,8 @@ import type { DiscordComponent, MessageAttachment } from "./model";
 
 /** The subset of the Discord REST API Arona needs. */
 export interface DiscordRestOptions {
-  readonly token: string;
+  /** Bot token. Pass a `Config.Redacted` value directly. */
+  readonly token: Redacted.Redacted<string>;
   /** Defaults to `https://discord.com/api/v10`. */
   readonly apiBase?: string | undefined;
 }
@@ -68,7 +69,7 @@ const restLayer = (options: DiscordRestOptions): Layer.Layer<DiscordREST> =>
     Layer.provide(
       Layer.mergeAll(
         DiscordConfig.layer({
-          token: Redacted.make(options.token),
+          token: options.token,
           ...(options.apiBase === undefined ? {} : { rest: { baseUrl: options.apiBase } }),
         }),
         FetchHttpClient.layer,
@@ -269,9 +270,3 @@ export class DiscordRest extends Context.Service<DiscordRest, DiscordRestShape>(
   static readonly layer = (options: DiscordRestOptions): Layer.Layer<DiscordRest> =>
     Layer.effect(DiscordRest, makeRest()).pipe(Layer.provide(restLayer(options)));
 }
-
-/** Alias for {@link DiscordRest.layer}. */
-export const discordRestLayer = DiscordRest.layer;
-
-/** Backwards-compatible service name. */
-export const DiscordRestService = DiscordRest;

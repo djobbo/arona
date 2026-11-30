@@ -6,7 +6,7 @@ import {
   DiscordRest,
   type WorkerCommand,
 } from "@arona/discord/worker";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer, Option, Redacted } from "effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
@@ -21,7 +21,7 @@ export interface DiscordCloudflareRuntimeEnv {
 
 /** The values Alchemy puts into the Worker's env at deploy time. */
 export interface DiscordCloudflareBindings {
-  readonly DISCORD_APP_TOKEN: string | Redacted.Redacted<string>;
+  readonly DISCORD_APP_TOKEN: Redacted.Redacted<string>;
   readonly DISCORD_PUBLIC_KEY: string;
   readonly BUILD_ID?: string | undefined;
 }
@@ -129,7 +129,7 @@ const clientLayer = (
   options.client === undefined
     ? DiscordWorkerClient.layer({
         sessions: d1SessionStore(runtime.DB),
-        ...(runtime.BUILD_ID === undefined ? {} : { build: runtime.BUILD_ID }),
+        build: Option.fromNullishOr(runtime.BUILD_ID),
         commands: options.commands ?? [],
       })
     : Layer.succeed(
@@ -167,9 +167,6 @@ const workerModule = (
     return { fetch: fetchHandler(handler, rest) };
   }).pipe(Effect.provide(workerLayer));
 
-const tokenOf = (token: DiscordCloudflareBindings["DISCORD_APP_TOKEN"]): string =>
-  typeof token === "string" ? token : Redacted.value(token);
-
 export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
   Cloudflare.Worker(
     id,
@@ -181,5 +178,5 @@ export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
     Effect.gen(function* () {
       const runtime = requireEnv(yield* Cloudflare.WorkerEnvironment);
       return yield* workerModule(runtime, clientLayer(options, runtime));
-    }).pipe(Effect.provide(DiscordRest.layer({ token: tokenOf(options.env.DISCORD_APP_TOKEN) }))),
+    }).pipe(Effect.provide(DiscordRest.layer({ token: options.env.DISCORD_APP_TOKEN }))),
   );

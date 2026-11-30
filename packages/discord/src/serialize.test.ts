@@ -2,7 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { DiscordNode } from "./node";
 import type { DiscordAttachment, DiscordInteraction } from "./model";
 import { modalValues } from "./modal";
-import { buildModal, serializeMessage } from "./serialize";
+import { buildJsonModal as buildModal } from "./wire-json";
+import { serializeMessage } from "./wire-node";
 
 const node = (tag: string, id = tag) => new DiscordNode(tag, id);
 

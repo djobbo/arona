@@ -1,4 +1,4 @@
-import { type Component, Renderer } from "@effect/ui";
+import { Renderer } from "@effect/ui";
 import {
   Cause,
   Deferred,
@@ -19,8 +19,7 @@ import {
 import type { MessageTarget } from "./target";
 import { MessageTargetError } from "./target";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "./telemetry";
-
-type AnyComponent = Component.Members<string, any, any, any, any, any, any, any>;
+import type { AnyComponent } from "./component";
 
 /** The renderer could not be mounted or its first target message failed. */
 export class MessageMountError extends Schema.TaggedError<
@@ -44,7 +43,6 @@ export interface MountBotMessageOptions<Host, Message, Snapshot, Interaction, Pr
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
   ) => Effect.Effect<void, unknown>;
   readonly client: MessageRootClient | undefined;
-  readonly ref: unknown;
   readonly renderOptions: MessageRenderOptions;
   /** Models from `Root.snapshot` to resume instead of calling `init`. */
   readonly state?: Renderer.State | undefined;
@@ -86,7 +84,7 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
   R
 > =>
   Effect.gen(function* () {
-    const { target, host, container, layer, onInteraction, client, ref } = options;
+    const { target, host, container, layer, onInteraction, client } = options;
     const platform = platformOf(host);
     const component = componentNameOf(options.component);
     const attributes = {
@@ -139,8 +137,6 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
         scope,
         host,
         target,
-        ref,
-        renderOptions: options.renderOptions,
         client,
         interaction: onInteraction,
         snapshot: rendered.snapshot,

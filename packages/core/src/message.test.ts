@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { BotMessageRoot } from "./message";
 import { MessageTargetError } from "./target";
 
-const makeRoot = (options: { readonly unmountAfter?: number } = {}) =>
+const makeRoot = () =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
     let closes = 0;
@@ -19,8 +19,6 @@ const makeRoot = (options: { readonly unmountAfter?: number } = {}) =>
       scope,
       host: "test",
       target,
-      ref: {},
-      renderOptions: options,
       client: undefined,
       interaction: () => Effect.void,
       snapshot: Effect.succeed({}),
@@ -67,8 +65,6 @@ describe("message root lifecycle", () => {
           scope,
           host: "test",
           target,
-          ref: {},
-          renderOptions: {},
           client: undefined,
           interaction: () =>
             Effect.gen(function* () {

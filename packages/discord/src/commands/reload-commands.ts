@@ -1,22 +1,22 @@
 import { TelemetryMetrics, count, withSpan, TelemetrySpans } from "@arona/core";
-import { Effect, Schema } from "effect";
-import { ApplicationCommandOptionType } from "../../model";
-import { DiscordRest } from "../../rest";
-import { SlashCommandBuilder } from "../command-builder";
+import { Effect, Option, Schema } from "effect";
+import { ApplicationCommandOptionType } from "../model";
+import { DiscordRest } from "../rest";
 
 export interface ReloadCommandsOptions {
   readonly clientId: string;
-  readonly devGuildId?: string | undefined;
+  /** Pass `Config.option(...)` directly; `None` registers commands globally. */
+  readonly devGuildId: Option.Option<string>;
   /** Resolved guild name, used for logs and span attributes when available. */
   readonly guildName?: string | undefined;
   readonly commands: ReadonlyArray<CommandDefinition>;
 }
 
-/** A registered command, with either a builder or pre-built JSON. */
-export type CommandDefinition =
-  | SlashCommandBuilder<any>
-  | { readonly command: SlashCommandBuilder<any> }
-  | { readonly name: string; readonly json?: unknown };
+/** A registered command and its pre-built registration JSON. */
+export type CommandDefinition = {
+  readonly name: string;
+  readonly json?: unknown;
+};
 
 interface CommandOptionJson {
   readonly name: string;
@@ -38,20 +38,18 @@ const isCommandJson = (value: unknown): value is CommandJson =>
   typeof value["name"] === "string" &&
   (value["options"] === undefined || Array.isArray(value["options"]));
 
-const jsonOf = (command: CommandDefinition): unknown => {
-  if (command instanceof SlashCommandBuilder) return command.toJSON();
-  if ("command" in command) return command.command.toJSON();
-  return command.json;
-};
+const jsonOf = (command: CommandDefinition): unknown => command.json;
 
 /** The REST route application commands are registered on. */
 export const commandRoute = ({
   clientId,
   devGuildId,
-}: Pick<ReloadCommandsOptions, "clientId" | "devGuildId">): `/${string}` =>
-  devGuildId
-    ? `/applications/${clientId}/guilds/${devGuildId}/commands`
+}: Pick<ReloadCommandsOptions, "clientId" | "devGuildId">): `/${string}` => {
+  const guildId = Option.getOrUndefined(devGuildId);
+  return guildId
+    ? `/applications/${clientId}/guilds/${guildId}/commands`
     : `/applications/${clientId}/commands`;
+};
 
 /** The JSON bodies sent to Discord for the registered commands. */
 export const commandBodies = (commands: ReadonlyArray<CommandDefinition>): unknown[] =>
@@ -111,12 +109,13 @@ export const commandSummaries = (
 export const fetchGuildName = ({
   devGuildId,
 }: {
-  readonly devGuildId?: string | undefined;
+  readonly devGuildId: Option.Option<string>;
 }): Effect.Effect<string | undefined, never, DiscordRest> =>
   Effect.gen(function* () {
-    if (devGuildId === undefined) return undefined;
+    const guildId = Option.getOrUndefined(devGuildId);
+    if (guildId === undefined) return undefined;
     const rest = yield* DiscordRest;
-    return yield* rest.getGuild(devGuildId).pipe(
+    return yield* rest.getGuild(guildId).pipe(
       Effect.map((guild) => (typeof guild.name === "string" ? guild.name : undefined)),
       Effect.catchCause(() => Effect.undefined),
     );
@@ -136,13 +135,14 @@ const commandTarget = (guildName: string | undefined, devGuildId: string | undef
 
 const commandAttributes = (
   options: ReloadCommandsOptions,
+  devGuildId: string | undefined,
   summaries: ReadonlyArray<string>,
   guildName: string | undefined,
 ): Readonly<Record<string, unknown>> => ({
   "messaging.system": "discord",
   "arona.commands.count": options.commands.length,
   ...optionalEntry("arona.commands", summaries.length === 0 ? undefined : summaries.join(", ")),
-  ...optionalEntry("arona.guild.id", options.devGuildId),
+  ...optionalEntry("arona.guild.id", devGuildId),
   ...optionalEntry("arona.guild.name", guildName),
 });
 
@@ -157,11 +157,9 @@ export const reloadCommands = (
 ): Effect.Effect<void, never, DiscordRest> =>
   Effect.gen(function* () {
     const rest = yield* DiscordRest;
+    const devGuildId = Option.getOrUndefined(options.devGuildId);
     const resolvedGuildName =
-      options.guildName ??
-      (yield* fetchGuildName(
-        options.devGuildId === undefined ? {} : { devGuildId: options.devGuildId },
-      ));
+      options.guildName ?? (yield* fetchGuildName({ devGuildId: options.devGuildId }));
     const summaries = yield* Effect.try({
       try: () => commandSummaries(options.commands),
       catch: (cause) =>
@@ -170,8 +168,8 @@ export const reloadCommands = (
           cause,
         }),
     }).pipe(Effect.orElseSucceed(() => []));
-    const target = commandTarget(resolvedGuildName, options.devGuildId);
-    const attributes = commandAttributes(options, summaries, resolvedGuildName);
+    const target = commandTarget(resolvedGuildName, devGuildId);
+    const attributes = commandAttributes(options, devGuildId, summaries, resolvedGuildName);
     const details = summaryDetails(summaries);
     const countText = `${options.commands.length} application (/) command${plural(options.commands.length)}`;
 
@@ -180,10 +178,10 @@ export const reloadCommands = (
     yield* withSpan(
       Effect.gen(function* () {
         const body = commandBodies(options.commands);
-        if (options.devGuildId === undefined) {
+        if (devGuildId === undefined) {
           yield* rest.bulkSetApplicationCommands(options.clientId, body);
         } else {
-          yield* rest.bulkSetGuildApplicationCommands(options.clientId, options.devGuildId, body);
+          yield* rest.bulkSetGuildApplicationCommands(options.clientId, devGuildId, body);
         }
         yield* count(TelemetryMetrics.commandsReloaded, 1, attributes);
         yield* Effect.logInfo(`✅ Successfully reloaded ${countText}${target}.`);

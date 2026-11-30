@@ -1,6 +1,6 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
 import { BotHost as BaseBotHost, type BotNode, TelemetrySpans, withSpan } from "@arona/core";
-import { Deferred, Duration, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Renderer } from "@effect/ui";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
@@ -34,9 +34,6 @@ export interface SlackHostOptions {
 export class SlackHost extends BaseBotHost {
   readonly #onCommit: ((blocks: ReadonlyArray<SlackBlock>) => void) | undefined;
   #nodesByActionId = new Map<string, BotNode>();
-  #waiters: Array<Deferred.Deferred<void>> = [];
-
-  commits = 0;
 
   constructor(options: SlackHostOptions = {}) {
     super({
@@ -48,8 +45,6 @@ export class SlackHost extends BaseBotHost {
   }
 
   commit(): void {
-    this.commits++;
-
     this.prepareInteractionIds();
     this.#nodesByActionId.clear();
     for (const node of this.container.descendants()) {
@@ -59,35 +54,12 @@ export class SlackHost extends BaseBotHost {
     }
 
     this.#onCommit?.(serializeBlocks(this.container));
-
-    const waiters = this.#waiters;
-    this.#waiters = [];
-    for (const waiter of waiters) Deferred.doneUnsafe(waiter, Effect.void);
+    this.recordCommit();
   }
 
   /** Whether a rendered button owns this Slack `action_id`. */
   handles(actionId: string): boolean {
     return this.#nodesByActionId.has(actionId);
-  }
-
-  /** Waits until a commit after `after` has run, or the timeout elapses. */
-  waitForCommit(after: number, timeoutMs = 100): Effect.Effect<void> {
-    return Effect.suspend(() => {
-      if (this.commits > after) return Effect.void;
-      const waiter = Deferred.makeUnsafe<void>();
-      this.#waiters.push(waiter);
-      return Deferred.await(waiter).pipe(
-        Effect.timeoutOrElse({
-          duration: Duration.millis(timeoutMs),
-          orElse: () => Effect.void,
-        }),
-        Effect.ensuring(
-          Effect.sync(() => {
-            this.#waiters = this.#waiters.filter((candidate) => candidate !== waiter);
-          }),
-        ),
-      );
-    });
   }
 
   /**

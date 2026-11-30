@@ -1,11 +1,11 @@
 import { Effect } from "effect";
 import type { View } from "@effect/ui";
-import { nodeWire } from "./serialize";
+import type { AnyComponent } from "@arona/core";
+import { nodeWire } from "./wire-node";
 import {
   mountMessageWith,
   mountSessionMessageWith,
   type MountWireOptions,
-  type SessionComponent,
   type SessionMountOptions,
 } from "./session-render";
 import type { DiscordMessage } from "./model";
@@ -15,17 +15,7 @@ import type { InteractionRef } from "./types";
 export type { SessionMountOptions };
 
 /** Message rendering options plus Layers for the component tree. */
-export interface MountMessageOptions extends MountWireOptions {}
-
-type AnyComponent<
-  Name extends string = string,
-  Props = any,
-  Model = any,
-  Msg = any,
-  Events = any,
-  R = any,
-  V extends View.Elements = View.Elements,
-> = SessionComponent<Name, Props, Model, Msg, Events, R, V>;
+export type MountMessageOptions = MountWireOptions;
 
 /**
  * Mounts an Effect UI component into a Discord message and resolves with the
@@ -108,6 +98,3 @@ export const renderMessage = <
   | import("@arona/core").MessageMountError
   | import("@arona/core").MessageTargetError
 > => mountMessage(ref, component, props, options).pipe(Effect.map(({ message }) => message));
-
-/** @deprecated Use `mountMessage` when you need the root. */
-export const render = mountMessage;

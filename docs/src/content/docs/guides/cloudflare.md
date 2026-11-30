@@ -113,7 +113,7 @@ bulk-set endpoint):
 yield *
   registerWorkerCommands({
     applicationId,
-    guildId, // optional
+    guildId: Option.none(), // or Option.some(guildId)
     commands: [counter.json],
   }).pipe(Effect.provide(DiscordRest.layer({ token })));
 ```
@@ -137,7 +137,7 @@ import {
   SlashCommand,
 } from "@arona/discord/worker";
 import { d1SessionStore } from "@arona/cloudflare";
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import type { ApiEnv } from "../alchemy.run.ts";
 import { Counter } from "./counter";
 
@@ -145,7 +145,7 @@ export default {
   async fetch(request: Request, env: ApiEnv, ctx: ExecutionContext) {
     const clientLayer = DiscordWorkerClient.layer({
       sessions: d1SessionStore(env.DB),
-      build: env.BUILD_ID,
+      build: Option.fromNullishOr(env.BUILD_ID),
       commands: [
         SlashCommand.make("counter", {
           description: "A resumable counter",

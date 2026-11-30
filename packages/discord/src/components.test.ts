@@ -28,7 +28,7 @@ import {
   Thumbnail,
   UserSelect,
 } from "./components";
-import { buildModal } from "./serialize";
+import { buildJsonModal as buildModal } from "./wire-json";
 import { mountMessage } from "./render";
 import { FakeChannel, asDiscordInteraction, findComponent } from "./testing";
 import * as Discord from "./vocabulary";

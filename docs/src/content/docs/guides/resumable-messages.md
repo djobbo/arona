@@ -108,11 +108,12 @@ const config = Effect.runSync(
 );
 
 const clientLayer = DiscordGatewayClient.layer({
-  token: Redacted.value(config.token),
+  token: config.token,
   clientId: config.clientId,
   intents: [Intent.Guilds],
+  devGuildId: Option.none(),
   sessions,
-  build: Option.getOrUndefined(config.build),
+  build: config.build,
 });
 
 // Inside your effect:
@@ -177,7 +178,7 @@ import { DiscordWorkerClient } from "@arona/discord/worker";
 
 const clientLayer = DiscordWorkerClient.layer({
   sessions,
-  build: Option.getOrUndefined(config.build),
+  build: config.build,
   commands: [],
 });
 

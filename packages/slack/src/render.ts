@@ -1,5 +1,5 @@
-import { mountBotMessage } from "@arona/core";
-import type { Component, View } from "@effect/ui";
+import { mountBotMessage, type AnyComponent } from "@arona/core";
+import type { View } from "@effect/ui";
 import { Effect, Layer, Schema, type Layer as LayerType } from "effect";
 import { create as createHost, type SlackHost, layerFor as hostLayerFor } from "./host";
 import type { SlackMessageRoot } from "./root";
@@ -27,16 +27,6 @@ export interface MountMessageOptions extends MessageRenderOptions {
   readonly client?: SlackWebClient;
   readonly layer?: LayerType.Layer<any, any, any> | undefined;
 }
-
-type AnyComponent<
-  Name extends string = string,
-  Props = any,
-  Model = any,
-  Msg = any,
-  Events = any,
-  R = any,
-  V extends View.Elements = View.Elements,
-> = Component.Members<Name, Props, Model, Msg, Events, R, V, any>;
 
 const webClientOf = (
   ref: SlackMessageRef,
@@ -100,7 +90,6 @@ export const mountMessage = <
       layer,
       onInteraction: (payload) => host.dispatchInteraction(payload).pipe(Effect.asVoid),
       client: ref.arona?.client,
-      ref,
       renderOptions: options,
     });
   });
@@ -144,6 +133,3 @@ export const renderMessage = <
   | import("@arona/core").MessageMountError
   | import("@arona/core").MessageTargetError
 > => mountMessage(ref, component, props, options).pipe(Effect.map(({ message }) => message));
-
-/** @deprecated Use `mountMessage` when you need the root. */
-export const render = mountMessage;

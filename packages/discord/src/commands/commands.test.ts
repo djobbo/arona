@@ -1,61 +1,36 @@
 import { layerMemory, MessageSessionStore } from "@arona/core";
 import { UiSchema } from "@effect/ui";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Redacted, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { ActionRow, Button, Container, Text } from "../components";
 import { makeDiscordClient } from "../core";
 import { RestOptions } from "../http";
-import {
-  asChatInputCommandInteraction,
-  asDiscordInteraction,
-  FakeChannel,
-  findButtonCustomId,
-  findComponent,
-} from "../testing";
+import { asDiscordInteraction, FakeChannel, findButtonCustomId, findComponent } from "../testing";
 import * as Discord from "../vocabulary";
 import { ApplicationCommandOptionType } from "../model";
-import { SlashCommandBuilder, getTypedInteraction } from "./command-builder";
-import { SlashCommand } from "./slash-command-api";
+import { SlashCommand } from "./slash-command";
 import { DiscordRest } from "../rest";
-import {
-  commandBodies,
-  commandRoute,
-  commandSummaries,
-  fetchGuildName,
-} from "./helpers/reload-commands";
-
-describe("getTypedInteraction", () => {
-  it("reads typed option values into params", () => {
-    const command = new SlashCommandBuilder<unknown>()
-      .addTypedStringOption((option) => option.setName("name").setRequired(true))
-      .addTypedIntegerOption((option) => option.setName("count"));
-
-    const interaction = {
-      options: {
-        getString: (name: string) => (name === "name" ? "Ada" : null),
-        getInteger: (name: string) => (name === "count" ? 2 : null),
-      },
-    };
-
-    const typed = getTypedInteraction(command, asChatInputCommandInteraction(interaction));
-    expect(typed.params).toEqual({ name: "Ada", count: 2 });
-  });
-});
+import { commandBodies, commandRoute, commandSummaries, fetchGuildName } from "./reload-commands";
 
 describe("reload command helpers", () => {
-  const command = new SlashCommandBuilder().setName("ping").setDescription("Ping");
+  const command = {
+    name: "ping",
+    json: { type: 1, name: "ping", description: "Ping" },
+  };
 
   it("uses guild routes when a dev guild is set", () => {
-    expect(commandRoute({ clientId: "client", devGuildId: "guild" })).toBe(
+    expect(commandRoute({ clientId: "client", devGuildId: Option.some("guild") })).toBe(
       "/applications/client/guilds/guild/commands",
     );
-    expect(commandRoute({ clientId: "client" })).toBe("/applications/client/commands");
+    expect(commandRoute({ clientId: "client", devGuildId: Option.none() })).toBe(
+      "/applications/client/commands",
+    );
   });
 
-  it("maps command wrappers and builders to JSON bodies", () => {
+  it("maps command definitions to JSON bodies", () => {
     const bodies = commandBodies([
       command,
-      { command: new SlashCommandBuilder().setName("pong").setDescription("Pong") },
+      { name: "pong", json: { type: 1, name: "pong", description: "Pong" } },
     ]);
     const nameOf = (body: unknown): string | undefined => {
       if (typeof body !== "object" || body === null || !("name" in body)) return undefined;
@@ -65,13 +40,27 @@ describe("reload command helpers", () => {
   });
 
   it("summarizes command names and their arguments", () => {
-    const search = new SlashCommandBuilder<unknown>()
-      .setName("search")
-      .setDescription("Search")
-      .addTypedStringOption((option) =>
-        option.setName("query").setDescription("Query").setRequired(true),
-      )
-      .addTypedIntegerOption((option) => option.setName("limit").setDescription("Limit"));
+    const search = {
+      name: "search",
+      json: {
+        type: 1,
+        name: "search",
+        description: "Search",
+        options: [
+          {
+            type: ApplicationCommandOptionType.String,
+            name: "query",
+            description: "Query",
+            required: true,
+          },
+          {
+            type: ApplicationCommandOptionType.Integer,
+            name: "limit",
+            description: "Limit",
+          },
+        ],
+      },
+    };
 
     expect(commandSummaries([command, search])).toEqual([
       "ping",
@@ -81,7 +70,11 @@ describe("reload command helpers", () => {
 
   it("does not fetch a guild name without a dev guild", async () => {
     await expect(
-      Effect.runPromise(fetchGuildName({}).pipe(Effect.provide(DiscordRest.layer({ token: "t" })))),
+      Effect.runPromise(
+        fetchGuildName({ devGuildId: Option.none() }).pipe(
+          Effect.provide(DiscordRest.layer({ token: Redacted.make("t") })),
+        ),
+      ),
     ).resolves.toBeUndefined();
   });
 });
@@ -201,8 +194,11 @@ describe("SlashCommand", () => {
       },
       component: CommandView,
     });
-    const client = makeDiscordClient({ sessions: store });
-    client.addCommands([command]);
+    const client = makeDiscordClient({
+      sessions: store,
+      commands: [command],
+      build: Option.none(),
+    });
 
     const channel = new FakeChannel();
     await Effect.runPromise(
@@ -258,11 +254,8 @@ describe("SlashCommand", () => {
       component: View,
     });
 
-    const makeClient = () => {
-      const client = makeDiscordClient({ sessions: store });
-      client.addCommands([command]);
-      return client;
-    };
+    const makeClient = () =>
+      makeDiscordClient({ sessions: store, commands: [command], build: Option.none() });
 
     const first = makeClient();
     const channel = new FakeChannel();

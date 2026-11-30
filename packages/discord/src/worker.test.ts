@@ -1,6 +1,6 @@
 import { layerMemory, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
 import { UiSchema } from "@effect/ui";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import {
   ActionRow,
@@ -26,7 +26,7 @@ import {
 import type { WorkerInteractionRef } from "./types";
 import * as Discord from "./vocabulary";
 import { type DiscordClientShape, makeDiscordClient } from "./core";
-import { SlashCommand } from "./commands/slash-command-api";
+import { SlashCommand } from "./commands/slash-command";
 
 const CounterMessage = UiSchema.TaggedEnum({ Clicked: {} });
 
@@ -209,7 +209,7 @@ describe("Worker profile", () => {
 
   it("resumes a session in the Worker client after a restart", async () => {
     const store = await memoryStore();
-    const client = makeDiscordClient({ sessions: store, build: "test" });
+    const client = makeDiscordClient({ sessions: store, build: Option.some("test") });
     client.registerComponent("WorkerCounter", Counter as AnyComponent);
 
     const channel = new FakeChannel();
@@ -229,7 +229,7 @@ describe("Worker profile", () => {
     await Effect.runPromise(first.root.close);
     await Effect.runPromise(client.releaseSessionRoots);
 
-    const restarted = makeDiscordClient({ sessions: store, build: "test" });
+    const restarted = makeDiscordClient({ sessions: store, build: Option.some("test") });
     restarted.registerComponent("WorkerCounter", Counter as AnyComponent);
     const edits: unknown[] = [];
     await Effect.runPromise(
@@ -240,9 +240,12 @@ describe("Worker profile", () => {
 
   it("mounts a component from a plain Worker command descriptor", async () => {
     const store = await memoryStore();
-    const client = makeDiscordClient({ sessions: store });
     const command = SlashCommand.make("counter", { description: "Count", component: Counter });
-    client.addCommands([command]);
+    const client = makeDiscordClient({
+      sessions: store,
+      commands: [command],
+      build: Option.none(),
+    });
     expect(client.commands[0]?.json).toMatchObject({ name: "counter" });
 
     const channel = new FakeChannel();

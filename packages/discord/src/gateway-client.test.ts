@@ -1,6 +1,7 @@
-import { Effect } from "effect";
+import { Effect, Option, Redacted } from "effect";
 import { describe, expect, it } from "vite-plus/test";
-import { DiscordGatewayClient, type DiscordMessageRootLike } from "./gateway-client";
+import type { MessageRootLike } from "./core";
+import { DiscordGatewayClient } from "./gateway-client";
 
 const command = {
   name: "ping",
@@ -9,30 +10,37 @@ const command = {
 };
 
 const options = {
-  token: "token",
+  token: Redacted.make("token"),
   clientId: "client",
+  devGuildId: Option.none(),
+  build: Option.none(),
   intents: [] as ReadonlyArray<number>,
 };
 
 describe("DiscordGatewayClient", () => {
-  it("registers, lists, and removes commands", () =>
+  it("exposes the configured commands", () =>
     Effect.runPromise(
       Effect.gen(function* () {
         const client = yield* DiscordGatewayClient;
 
-        client.addCommands([command]);
-        expect(client.commands.map((entry) => entry.name)).toEqual(["ping"]);
-        client.addCommand({
-          ...command,
-          name: "pong",
-          json: { name: "pong", description: "Pong", type: 1 },
-        });
         expect(client.commands.map((entry) => entry.name)).toEqual(["ping", "pong"]);
-        client.removeCommand("ping");
-        expect(client.commands.map((entry) => entry.name)).toEqual(["pong"]);
 
         yield* client.destroy;
-      }).pipe(Effect.provide(DiscordGatewayClient.layer(options))),
+      }).pipe(
+        Effect.provide(
+          DiscordGatewayClient.layer({
+            ...options,
+            commands: [
+              command,
+              {
+                ...command,
+                name: "pong",
+                json: { name: "pong", description: "Pong", type: 1 },
+              },
+            ],
+          }),
+        ),
+      ),
     ));
 
   it("tracks and removes message roots", () =>
@@ -43,7 +51,7 @@ describe("DiscordGatewayClient", () => {
           uuid: "root-1",
           close: Effect.void,
           interactionListener: () => Effect.void,
-        } satisfies DiscordMessageRootLike;
+        } satisfies MessageRootLike;
 
         client.addRoot(root);
         client.removeInteractionListener("root-1");

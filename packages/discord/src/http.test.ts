@@ -1,12 +1,12 @@
 import { layerMemory, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
 import { UiSchema } from "@effect/ui";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Redacted, Schema } from "effect";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { makeDiscordClient } from "./core";
 import { ActionRow, Button, Container, Label, Modal, Text, TextInput } from "./components";
-import { SlashCommand } from "./commands/slash-command-api";
+import { SlashCommand } from "./commands/slash-command";
 import type { AnyComponent } from "./core";
 import {
   createInteractionsHandler,
@@ -51,7 +51,7 @@ const runHandler = (
     handler(request).pipe(
       Effect.provide(
         DiscordRest.layer({
-          token: "bot-token",
+          token: Redacted.make("bot-token"),
           ...(apiBase === undefined ? {} : { apiBase }),
         }),
       ),
@@ -132,6 +132,7 @@ const startDiscordApi = async (): Promise<TestDiscordApi> => {
 const makeClient = (store: MessageSessionStoreShape) =>
   makeDiscordClient({
     sessions: store,
+    build: Option.none(),
   });
 
 describe("HTTP interactions", () => {
@@ -228,8 +229,11 @@ describe("HTTP interactions", () => {
       description: "Say hello",
       component: CommandView,
     });
-    const client = makeClient(store);
-    client.addCommands([command]);
+    const client = makeDiscordClient({
+      sessions: store,
+      commands: [command],
+      build: Option.none(),
+    });
     const handler = createInteractionsHandler({
       client,
       publicKey: publicHex,
@@ -422,8 +426,11 @@ describe("HTTP interactions", () => {
       component: CommandView,
     });
 
-    const client = makeClient(store);
-    client.addCommands([command]);
+    const client = makeDiscordClient({
+      sessions: store,
+      commands: [command],
+      build: Option.none(),
+    });
     let pending: Effect.Effect<void> = Effect.void;
     const handler = createInteractionsHandler({
       client,

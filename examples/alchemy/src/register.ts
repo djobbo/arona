@@ -1,6 +1,6 @@
 import { DiscordRest, registerWorkerCommands } from "@arona/discord/worker";
 import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect, Option, Redacted } from "effect";
+import { Config, Effect } from "effect";
 import { counter } from "./counter.ts";
 
 const program = Effect.gen(function* () {
@@ -16,9 +16,9 @@ const program = Effect.gen(function* () {
 
   yield* registerWorkerCommands({
     applicationId: config.applicationId,
-    ...(Option.isNone(config.guildId) ? {} : { guildId: config.guildId.value }),
+    guildId: config.guildId,
     commands: [counter.json],
-  }).pipe(Effect.provide(DiscordRest.layer({ token: Redacted.value(config.token) })));
+  }).pipe(Effect.provide(DiscordRest.layer({ token: config.token })));
 
   yield* Effect.log("Registered the counter command");
 });

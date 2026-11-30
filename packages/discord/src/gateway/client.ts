@@ -17,7 +17,8 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as Socket from "effect/socket/Socket";
 
 export interface GatewayClientOptions {
-  readonly token: string;
+  /** Bot token. Pass a `Config.Redacted` value directly. */
+  readonly token: Redacted.Redacted<string>;
   readonly intents: number;
   readonly presence?: unknown;
   /** Shard count to request. Defaults to one shard. */
@@ -100,7 +101,7 @@ export class GatewayService extends Context.Service<GatewayService, GatewayServi
 
         const presence = presenceOf(options.presence);
         const config = discordConfigLayer({
-          token: Redacted.make(options.token),
+          token: options.token,
           ...(options.apiBase === undefined ? {} : { rest: { baseUrl: options.apiBase } }),
           gateway: {
             intents: options.intents,
@@ -161,4 +162,3 @@ export class GatewayService extends Context.Service<GatewayService, GatewayServi
 }
 
 /** Provides a started Gateway client for the lifetime of the layer scope. */
-export const gatewayLayer = GatewayService.layer;

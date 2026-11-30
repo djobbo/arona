@@ -3,7 +3,6 @@
 The platform-agnostic part of Arona:
 
 - the `arona` CLI, powered by Vite's SSR build and watch mode
-- `CommandRegistry`, the name-keyed command store used by platform clients
 - `BotNode`, `BotHost`, and `BotMessageTarget`: the shared renderer tree, host operations, and coalescing message lifecycle
 - `mountBotMessage`, the scoped mount used by the Discord and Slack integrations
 - `Telemetry`, an Effect Layer for OTLP tracing, metrics, and logs built on `effect/observability`

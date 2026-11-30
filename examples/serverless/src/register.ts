@@ -1,6 +1,6 @@
 import { DiscordRest, commandSummaries, reloadCommands } from "@arona/discord";
 import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect, Option, Redacted } from "effect";
+import { Config, Effect } from "effect";
 import { counter } from "./commands/counter.ts";
 
 const program = Effect.gen(function* () {
@@ -13,9 +13,9 @@ const program = Effect.gen(function* () {
   yield* Effect.log(`Registering ${commandSummaries([counter]).join(", ")}`);
   yield* reloadCommands({
     clientId: config.clientId,
-    ...(Option.isNone(config.devGuildId) ? {} : { devGuildId: config.devGuildId.value }),
+    devGuildId: config.devGuildId,
     commands: [counter],
-  }).pipe(Effect.provide(DiscordRest.layer({ token: Redacted.value(config.token) })));
+  }).pipe(Effect.provide(DiscordRest.layer({ token: config.token })));
 });
 
 NodeRuntime.runMain(program);

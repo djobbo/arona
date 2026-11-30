@@ -3,9 +3,9 @@
 ## Client
 
 - one shared Discord core for commands, sessions, roots and interaction routing
-- `DiscordGatewayClient` gateway transport through dfx
+- `DiscordGatewayClient` gateway transport through dfx, with gateway events as one `Stream` per subscriber
 - `DiscordWorkerClient` HTTP transport for serverless and Workers
-- Discord command registry and automatic command refresh
+- immutable command lists with automatic command refresh
 
 ## Commands
 
@@ -103,7 +103,7 @@ Arona does not add structural components implicitly.
 - `registerWorkerCommands` bulk registration through dfx
 - `createInteractionsHandler` for Discord's HTTP Interactions Endpoint URL
 - dfx gateway client with sharding, heartbeat, identify, resume, reconnect and typed dispatch events
-- `DiscordRestService` and `GatewayService` semantic layers for Effect-native consumers
+- `DiscordRest` and `GatewayService` semantic layers for Effect-native consumers
 - Ed25519 signature verification and `PING`
 - inline mode (supports modals, must fit the 3s deadline) and deferred mode with a background hook
 - `DiscordRest` for raw channel, `@original`, and follow-up edits

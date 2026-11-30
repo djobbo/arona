@@ -1,21 +1,20 @@
 import {
-  makeCommandRegistry,
   parseInteractionId,
+  type AnyComponent,
   type InteractionIdParts,
   type MessageSession,
   type MessageSessionStoreShape,
   type SessionStoreError,
 } from "@arona/core";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
-import type { Component } from "@effect/ui";
-import { Cause, Clock, Context, Effect, Layer, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 import { mountSessionMessageWith } from "./session-render";
 import type { DiscordInteraction } from "./model";
 import type { DiscordMessageRoot } from "./root";
 import type { DiscordWire } from "./wire";
 import { jsonWire } from "./wire-json";
 
-export type AnyComponent = Component.Members<string, any, any, any, any, any, any, any>;
+export type { AnyComponent } from "@arona/core";
 
 /** The root capabilities the client stores and resumes. */
 export interface MessageRootLike {
@@ -81,7 +80,8 @@ export interface RegisteredCommand<Json = unknown> {
 
 export interface DiscordClientOptions {
   readonly sessions?: MessageSessionStoreShape | undefined;
-  readonly build?: string | undefined;
+  /** Pass `Config.option(...)` directly; `None` disables build checks. */
+  readonly build: Option.Option<string>;
   readonly wire?: DiscordWire | undefined;
   /** Commands installed when the client is created. */
   readonly commands?: ReadonlyArray<RegisteredCommand> | undefined;
@@ -94,9 +94,6 @@ export interface DiscordClientShape extends CommandClient {
     component: AnyComponent,
     options?: ResumableComponentOptions,
   ): void;
-  addCommand(command: RegisteredCommand): void;
-  addCommands(commands: ReadonlyArray<RegisteredCommand>): void;
-  removeCommand(name: string): void;
   addRoot(root: MessageRootLike): void;
   removeInteractionListener(uuid: string): void;
   readonly releaseSessionRoots: Effect.Effect<void>;
@@ -122,11 +119,14 @@ const interactionType = (interaction: DiscordInteraction): string => {
 };
 
 /**
- * Builds the transport-neutral Discord client core: command registry, session
+ * Builds the transport-neutral Discord client core: command list, session
  * registry, rendered-response roots and interaction routing.
  */
-export const makeDiscordClient = (options: DiscordClientOptions = {}): DiscordClientShape => {
-  const commands = makeCommandRegistry<RegisteredCommand>();
+export const makeDiscordClient = (
+  options: DiscordClientOptions = { build: Option.none() },
+): DiscordClientShape => {
+  const commands = options.commands ?? [];
+  const commandsByName = new Map(commands.map((command) => [command.name, command]));
   const interactionRoots = new Map<string, MessageRootLike>();
   const sessionRoots = new Map<string, MessageRootLike>();
   const components = new Map<
@@ -134,7 +134,7 @@ export const makeDiscordClient = (options: DiscordClientOptions = {}): DiscordCl
     { readonly component: AnyComponent; readonly options: ResumableComponentOptions }
   >();
   const sessions = options.sessions;
-  const build = options.build ?? "";
+  const build = Option.getOrUndefined(options.build) ?? "";
   const wire = options.wire ?? jsonWire;
 
   const registerComponent = (
@@ -181,24 +181,14 @@ export const makeDiscordClient = (options: DiscordClientOptions = {}): DiscordCl
     });
   });
 
-  const registerCommandSession = (command: RegisteredCommand): void => {
-    if (command.session === undefined) return;
+  for (const command of commands) {
+    if (command.session === undefined) continue;
     registerComponent(
       command.session.key,
       command.session.component,
       command.session.decodeProps === undefined ? {} : { decodeProps: command.session.decodeProps },
     );
-  };
-
-  const addCommand = (command: RegisteredCommand): void => {
-    commands.add(command);
-    registerCommandSession(command);
-  };
-
-  const addCommands = (next: ReadonlyArray<RegisteredCommand>): void => {
-    commands.addAll(next);
-    for (const command of next) registerCommandSession(command);
-  };
+  }
 
   const resumeSession = (
     interaction: DiscordInteraction,
@@ -251,7 +241,9 @@ export const makeDiscordClient = (options: DiscordClientOptions = {}): DiscordCl
       return Effect.void;
     }
     return interaction.deferUpdate.pipe(
-      Effect.catchCause((cause) => Effect.sync(() => console.error(Cause.squash(cause)))),
+      Effect.catchCause((cause) =>
+        Effect.logError("Discord stale interaction acknowledgment failed", cause),
+      ),
     );
   };
 
@@ -320,7 +312,7 @@ export const makeDiscordClient = (options: DiscordClientOptions = {}): DiscordCl
           const command =
             interaction.commandName === undefined
               ? undefined
-              : commands.get(interaction.commandName);
+              : commandsByName.get(interaction.commandName);
           if (command) {
             handled = true;
             yield* withSpan(
@@ -388,15 +380,8 @@ export const makeDiscordClient = (options: DiscordClientOptions = {}): DiscordCl
     sessions,
     build,
     wire,
-    get commands() {
-      return commands.list();
-    },
+    commands,
     registerComponent,
-    addCommand,
-    addCommands,
-    removeCommand(name) {
-      commands.remove(name);
-    },
     addRoot,
     removeInteractionListener,
     releaseSessionRoots,
@@ -404,20 +389,5 @@ export const makeDiscordClient = (options: DiscordClientOptions = {}): DiscordCl
     handleInteraction,
   };
 
-  if (options.commands !== undefined) addCommands(options.commands);
-
   return client;
 };
-
-/**
- * The transport-neutral Discord client as an Effect service.
- *
- * Commands, sessions, roots and interaction routing live here; transport
- * clients compose this service with their own Layer.
- */
-export class DiscordClient extends Context.Service<DiscordClient, DiscordClientShape>()(
-  "@arona/discord/DiscordClient",
-) {
-  static readonly layer = (options: DiscordClientOptions = {}): Layer.Layer<DiscordClient> =>
-    Layer.sync(DiscordClient, () => makeDiscordClient(options));
-}

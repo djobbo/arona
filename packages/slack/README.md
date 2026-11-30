@@ -8,6 +8,7 @@ host, target, and Block Kit vocabulary are platform-specific.
 
 ```ts
 import { AronaSlackClient, renderMessage } from "@arona/slack";
+import { Config, Effect, Stream } from "effect";
 import { App } from "./app";
 
 const config = Effect.runSync(
@@ -18,15 +19,20 @@ const config = Effect.runSync(
 );
 
 const clientLayer = AronaSlackClient.layer({
-  token: Redacted.value(config.token),
-  appToken: Redacted.value(config.appToken),
+  token: config.token,
+  appToken: config.appToken,
   socketMode: true,
 });
 
 yield *
   Effect.gen(function* () {
     const client = yield* AronaSlackClient;
-    client.message(/hi/i, ({ message }) => renderMessage(message, App, {}).pipe(Effect.asVoid));
+    yield* Effect.forkChild(
+      client.messages.pipe(
+        Stream.filter((message) => "text" in message && /hi/i.test(message.text ?? "")),
+        Stream.runForEach((message) => renderMessage(message, App, {}).pipe(Effect.asVoid)),
+      ),
+    );
     yield* client.start;
   }).pipe(Effect.provide(clientLayer));
 ```

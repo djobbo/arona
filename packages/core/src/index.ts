@@ -1,5 +1,4 @@
-export * from "./command-registry";
-export * from "./helpers/asserts";
+export * from "./component";
 export * from "./node";
 export * from "./host";
 export * from "./message";

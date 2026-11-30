@@ -1,17 +1,11 @@
 import { Effect } from "effect";
-import type { ChatInputCommandInteraction, DiscordInteraction, DiscordMessage } from "./model";
-import type { SlashCommandInteraction } from "./commands/command-builder";
+import type { DiscordInteraction, DiscordMessage } from "./model";
 import type { InteractionRef } from "./types";
 
 /** Test-only casts for partial fake interactions. */
 export const asDiscordInteraction = (value: unknown): DiscordInteraction =>
   value as DiscordInteraction;
 export const asDiscordMessage = (value: unknown): DiscordMessage => value as DiscordMessage;
-export const asChatInputCommandInteraction = (value: unknown): ChatInputCommandInteraction =>
-  value as ChatInputCommandInteraction;
-export const asSlashCommandInteraction = <Params>(
-  value: unknown,
-): SlashCommandInteraction<Params> => value as SlashCommandInteraction<Params>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;

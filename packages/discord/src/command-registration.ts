@@ -1,11 +1,11 @@
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { type DiscordRestError, DiscordRest } from "./rest";
 import type { SlashCommandJson } from "./commands/slash-command";
 
 export interface RegisterWorkerCommandsOptions {
   readonly applicationId: string;
-  /** Register in one guild instead of globally. */
-  readonly guildId?: string | undefined;
+  /** Register in one guild instead of globally. Pass `Config.option(...)` directly. */
+  readonly guildId: Option.Option<string>;
   readonly commands: ReadonlyArray<SlashCommandJson>;
 }
 
@@ -21,14 +21,12 @@ export const registerWorkerCommands = (
   Effect.gen(function* () {
     const rest = yield* DiscordRest;
     const body = [...options.commands];
-    if (options.guildId === undefined) {
+    const guildId = Option.getOrUndefined(options.guildId);
+    if (guildId === undefined) {
       yield* rest.bulkSetApplicationCommands(options.applicationId, body).pipe(Effect.asVoid);
     } else {
       yield* rest
-        .bulkSetGuildApplicationCommands(options.applicationId, options.guildId, body)
+        .bulkSetGuildApplicationCommands(options.applicationId, guildId, body)
         .pipe(Effect.asVoid);
     }
   });
-
-/** Alias retained for callers that used the effect-named export. */
-export const registerWorkerCommandsEffect = registerWorkerCommands;

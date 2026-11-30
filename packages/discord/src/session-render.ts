@@ -3,11 +3,12 @@ import {
   mountBotMessage,
   SessionConflict,
   SessionStoreError,
+  type AnyComponent,
   type MessageSession,
   type MessageSessionStoreShape,
   type MessageSessionStore,
 } from "@arona/core";
-import { type Component, type Renderer, type View } from "@effect/ui";
+import type { Renderer, View } from "@effect/ui";
 import {
   Clock,
   Duration,
@@ -28,21 +29,10 @@ import { type DiscordMessageTarget, makeDiscordMessageTarget, MessageTarget } fr
 import type { InteractionRef, MessageRenderOptions } from "./types";
 import type { DiscordWire } from "./wire";
 
-/** A component whose shape the session mount accepts. */
-export type SessionComponent<
-  Name extends string = string,
-  Props = any,
-  Model = any,
-  Msg = any,
-  Events = any,
-  R = any,
-  V extends View.Elements = View.Elements,
-> = Component.Members<Name, Props, Model, Msg, Events, R, V, any>;
-
 interface RootClient {
   addRoot(root: DiscordMessageRoot): unknown;
   removeInteractionListener(uuid: string): unknown;
-  registerComponent?(key: string, component: SessionComponent): unknown;
+  registerComponent?(key: string, component: AnyComponent): unknown;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -91,7 +81,7 @@ export const mountMessageWith = <
 >(
   wire: DiscordWire,
   ref: InteractionRef,
-  component: SessionComponent<Name, Props, Model, Msg, Events, R, V>,
+  component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: MountWireOptions = {},
 ) => {
@@ -114,18 +104,12 @@ export const mountMessageWith = <
     layer,
     onInteraction: (interaction) => host.dispatchInteraction(interaction).pipe(Effect.asVoid),
     client: clientOf(ref),
-    ref,
     renderOptions: options,
     ...(options.state === undefined ? {} : { state: options.state }),
   });
 };
 
-export interface SessionMountOptions extends MessageRenderOptions {
-  readonly layer?: LayerType.Layer<any, any, any> | undefined;
-  /** Models from `Root.snapshot` to resume from. */
-  readonly state?: Renderer.State | undefined;
-  /** Serializer/modal adapter. Defaults to the profile's wire. */
-  readonly wire?: DiscordWire | undefined;
+export interface SessionMountOptions extends MountWireOptions {
   readonly store: MessageSessionStoreShape;
   /** Key the client uses to resolve the component again after a restart. */
   readonly componentKey: string;
@@ -323,7 +307,7 @@ export const mountSessionMessageWith = <
 >(
   wire: DiscordWire,
   ref: InteractionRef,
-  component: SessionComponent<Name, Props, Model, Msg, Events, R, V>,
+  component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: SessionMountOptions,
 ) =>
@@ -366,7 +350,6 @@ export const mountSessionMessageWith = <
       layer,
       onInteraction: interaction,
       client,
-      ref,
       renderOptions: options,
       ...(session.state === undefined ? {} : { state: session.state }),
       session: { id: session.id, version: session.version },

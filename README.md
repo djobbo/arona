@@ -15,7 +15,7 @@ pnpm dev
 
 ## 📦 Packages
 
-- `@arona/core` — the `arona` CLI (Vite+ powered), command registry, and shared message lifecycle
+- `@arona/core` — the `arona` CLI (Vite+ powered), shared renderer tree, and message lifecycle
 - `@arona/discord` — the Discord Effect UI host, vocabulary, components, and slash commands
 - `@arona/slack` — the Slack Block Kit host, vocabulary, and components
 - `create-arona-app` — the scaffolding CLI
@@ -36,7 +36,7 @@ import * as Discord from "@arona/discord";
 import { Intent } from "@arona/discord";
 import { NodeRuntime } from "@effect/platform-node";
 import { Telemetry } from "@arona/core";
-import { Config, Effect, Option, Redacted, Schema } from "effect";
+import { Config, Effect, Option, Schema } from "effect";
 
 const CounterMessage = UiSchema.TaggedEnum({ ClickedIncrement: {} });
 
@@ -86,9 +86,10 @@ const program = Effect.gen(function* () {
   }).pipe(
     Effect.provide(
       DiscordGatewayClient.layer({
-        token: Redacted.value(config.token),
+        token: config.token,
         clientId: config.clientId,
-        devGuildId: Option.getOrUndefined(config.devGuildId),
+        devGuildId: config.devGuildId,
+        build: Option.none(),
         intents: [Intent.Guilds],
         commands: [counter],
       }),
@@ -111,6 +112,7 @@ import {
   Section,
   Text,
 } from "@arona/slack";
+import { Config, Effect, Stream } from "effect";
 import { App } from "./app";
 
 const program = Effect.gen(function* () {
@@ -122,15 +124,20 @@ const program = Effect.gen(function* () {
   return yield* Effect.gen(function* () {
     const client = yield* AronaSlackClient;
 
-    client.message(/hi/i, ({ message }) => renderMessage(message, App, {}).pipe(Effect.asVoid));
+    yield* Effect.forkChild(
+      client.messages.pipe(
+        Stream.filter((message) => "text" in message && /hi/i.test(message.text ?? "")),
+        Stream.runForEach((message) => renderMessage(message, App, {}).pipe(Effect.asVoid)),
+      ),
+    );
 
     yield* client.start;
     return yield* Effect.never;
   }).pipe(
     Effect.provide(
       AronaSlackClient.layer({
-        token: Redacted.value(config.token),
-        appToken: Redacted.value(config.appToken),
+        token: config.token,
+        appToken: config.appToken,
         socketMode: true,
       }),
     ),

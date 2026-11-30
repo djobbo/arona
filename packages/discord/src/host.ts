@@ -1,6 +1,6 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
 import { BotHost as BaseBotHost, TelemetrySpans, withSpan } from "@arona/core";
-import { Deferred, Duration, Effect, Match } from "effect";
+import { Effect, Match } from "effect";
 import { Renderer } from "@effect/ui";
 import type { DiscordInteraction } from "./model";
 import * as Context from "effect/Context";
@@ -50,7 +50,6 @@ export class DiscordHost extends BaseBotHost {
   readonly #onCommit: ((snapshot: MessageSnapshot) => void) | undefined;
   readonly #wire: DiscordWire;
   #nodesByCustomId = new Map<string, DiscordNode>();
-  #waiters: Array<Deferred.Deferred<void>> = [];
   #pendingModals: Array<{
     readonly interaction: DiscordInteraction;
     readonly request: ModalRequest;
@@ -58,7 +57,6 @@ export class DiscordHost extends BaseBotHost {
 
   interaction: DiscordInteraction | null = null;
   modalShownFor: DiscordInteraction | null = null;
-  commits = 0;
 
   constructor(options: DiscordHostOptions) {
     super({
@@ -97,14 +95,7 @@ export class DiscordHost extends BaseBotHost {
     return openingModal;
   }
 
-  #wakeWaiters(): void {
-    const waiters = this.#waiters;
-    this.#waiters = [];
-    for (const waiter of waiters) Deferred.doneUnsafe(waiter, Effect.void);
-  }
-
   commit(): void {
-    this.commits++;
     this.prepareInteractionIds();
     this.#indexInteractiveNodes();
 
@@ -113,27 +104,7 @@ export class DiscordHost extends BaseBotHost {
     // Discord will have already acknowledged the interaction when showModal
     // runs.
     if (!openingModal) this.#onCommit?.(this.#wire.serializeMessage(this.container));
-    this.#wakeWaiters();
-  }
-
-  /** Waits until a commit after `after` has run, or the timeout elapses. */
-  waitForCommit(after: number, timeoutMs = 100): Effect.Effect<void> {
-    return Effect.suspend(() => {
-      if (this.commits > after) return Effect.void;
-      const waiter = Deferred.makeUnsafe<void>();
-      this.#waiters.push(waiter);
-      return Deferred.await(waiter).pipe(
-        Effect.timeoutOrElse({
-          duration: Duration.millis(timeoutMs),
-          orElse: () => Effect.void,
-        }),
-        Effect.ensuring(
-          Effect.sync(() => {
-            this.#waiters = this.#waiters.filter((candidate) => candidate !== waiter);
-          }),
-        ),
-      );
-    });
+    this.recordCommit();
   }
 
   /** Routes an interaction to the rendered node that owns it. */

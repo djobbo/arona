@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { AronaSlackClient, type SlackMessageRootLike } from "./client";
 import { fakeAction } from "./testing";
@@ -15,7 +15,8 @@ const fakeRoot = (actionId: string) => {
 };
 
 const options = {
-  token: "xoxb-test",
+  token: Redacted.make("xoxb-test"),
+  appToken: Redacted.make("xapp-test"),
   signingSecret: "secret",
 };
 

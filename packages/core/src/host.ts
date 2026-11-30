@@ -1,5 +1,6 @@
 // fallow-ignore-file unused-class-member -- renderer host contract called by @effect/ui
 import type { Renderer, View } from "@effect/ui";
+import { Deferred, Duration, Effect } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { BotNode } from "./node";
 import { encodeInteractionId, MAX_INTERACTION_ID_LENGTH } from "./session";
@@ -37,6 +38,13 @@ export class BotHost implements Renderer.Host<BotNode> {
   readonly #interactiveTags: ReadonlySet<string>;
   #counter = 0;
   #session: HostSession | null = null;
+  #commits = 0;
+  #waiters: Array<Deferred.Deferred<void>> = [];
+
+  /** How many commits this host has completed. */
+  get commits(): number {
+    return this.#commits;
+  }
 
   constructor(options: BotHostOptions) {
     this.platform = options.name;
@@ -90,6 +98,37 @@ export class BotHost implements Renderer.Host<BotNode> {
       }
       node.customId = customId;
     }
+  }
+
+  /**
+   * Marks a commit complete and wakes everyone waiting for the next one.
+   * Platform hosts call this once they have serialized their tree.
+   */
+  protected recordCommit(): void {
+    this.#commits++;
+    const waiters = this.#waiters;
+    this.#waiters = [];
+    for (const waiter of waiters) Deferred.doneUnsafe(waiter, Effect.void);
+  }
+
+  /** Waits until a commit after `after` has run, or the timeout elapses. */
+  waitForCommit(after: number, timeoutMs = 100): Effect.Effect<void> {
+    return Effect.suspend(() => {
+      if (this.#commits > after) return Effect.void;
+      const waiter = Deferred.makeUnsafe<void>();
+      this.#waiters.push(waiter);
+      return Deferred.await(waiter).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(timeoutMs),
+          orElse: () => Effect.void,
+        }),
+        Effect.ensuring(
+          Effect.sync(() => {
+            this.#waiters = this.#waiters.filter((candidate) => candidate !== waiter);
+          }),
+        ),
+      );
+    });
   }
 
   createElement(tag: string): BotNode {

@@ -2,7 +2,7 @@ import { Renderer } from "@effect/ui";
 import { Data, Effect, Layer } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { DiscordHost, layer as hostLayer } from "./host";
-import { nodeWire } from "./serialize";
+import { nodeWire } from "./wire-node";
 import { makeDiscordMessageTarget, MessageTarget } from "./target";
 import { FakeChannel, asDiscordInteraction } from "./testing";
 import { Host } from "./vocabulary";

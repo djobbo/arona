@@ -6,10 +6,9 @@ export * from "./model";
 export * from "./constants";
 export * from "./vocabulary";
 
-export * from "./commands/command-builder";
 export * from "./commands/command-provider";
-export * from "./commands/slash-command-api";
-export * from "./commands/helpers/reload-commands";
+export * from "./commands/slash-command";
+export * from "./commands/reload-commands";
 
 export * from "./core";
 export * from "./gateway-client";

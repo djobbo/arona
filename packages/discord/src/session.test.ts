@@ -195,7 +195,7 @@ describe("resumable messages", () => {
     await Effect.runPromise(initial.root.close);
 
     const makeClient = () => {
-      const client = makeDiscordClient({ sessions: store });
+      const client = makeDiscordClient({ sessions: store, build: Option.none() });
       client.registerComponent("SessionCounter", Counter as AnyComponent);
       return client;
     };

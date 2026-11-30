@@ -37,36 +37,6 @@ export const Intent = {
 
 export type Intent = (typeof Intent)[keyof typeof Intent];
 
-/** Event names Arona emits. These mirror Discord's gateway names. */
-export const Events = {
-  ClientReady: "ready",
-  InteractionCreate: "interactionCreate",
-  MessageCreate: "messageCreate",
-  MessageUpdate: "messageUpdate",
-  MessageDelete: "messageDelete",
-  GuildCreate: "guildCreate",
-  GuildDelete: "guildDelete",
-  GuildMemberAdd: "guildMemberAdd",
-  GuildMemberRemove: "guildMemberRemove",
-  GuildMemberUpdate: "guildMemberUpdate",
-  ChannelCreate: "channelCreate",
-  ChannelUpdate: "channelUpdate",
-  ChannelDelete: "channelDelete",
-  ThreadCreate: "threadCreate",
-  ThreadUpdate: "threadUpdate",
-  ThreadDelete: "threadDelete",
-  VoiceStateUpdate: "voiceStateUpdate",
-  PresenceUpdate: "presenceUpdate",
-  TypingStart: "typingStart",
-  MessageReactionAdd: "messageReactionAdd",
-  MessageReactionRemove: "messageReactionRemove",
-  GuildRoleCreate: "guildRoleCreate",
-  GuildRoleUpdate: "guildRoleUpdate",
-  GuildRoleDelete: "guildRoleDelete",
-} as const;
-
-export type DiscordEvent = (typeof Events)[keyof typeof Events];
-
 export interface DiscordUser {
   readonly id: Snowflake;
   readonly username: string;
@@ -208,11 +178,7 @@ export interface DiscordInteraction {
 /** A platform message operation failed. */
 import type { DiscordMessageError } from "./errors";
 
-/** Alias names kept for the public interaction payload types. */
-export type ChatInputCommandInteraction = DiscordInteraction;
-export type ContextMenuCommandInteraction = DiscordInteraction;
-export type MessageComponentInteraction = DiscordInteraction;
-export type ModalSubmitInteraction = DiscordInteraction;
+/** Interaction payload aliases used by the element vocabulary. */
 export type ButtonInteraction = DiscordInteraction;
 export type StringSelectMenuInteraction = DiscordInteraction;
 export type UserSelectMenuInteraction = DiscordInteraction;

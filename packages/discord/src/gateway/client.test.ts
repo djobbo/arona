@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
 import * as Socket from "effect/socket/Socket";
 import { describe, expect, it } from "vite-plus/test";
 import { GatewayService } from "./client";
@@ -117,7 +117,7 @@ describe("GatewayService", () => {
         }).pipe(
           Effect.provide(
             GatewayService.layer({
-              token: "token",
+              token: Redacted.make("token"),
               intents: 0,
               apiBase,
             }),

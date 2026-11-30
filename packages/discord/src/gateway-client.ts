@@ -1,12 +1,23 @@
 import { TelemetrySpans, withSpan } from "@arona/core";
 import { NodeSocket } from "@effect/platform-node";
-import { Cause, Context, Deferred, Effect, Exit, Layer, Option, Scope, Stream } from "effect";
-import type * as Socket from "effect/socket/Socket";
+import {
+  Context,
+  Data,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  PubSub,
+  Redacted,
+  Scope,
+  Stream,
+} from "effect";
 import {
   commandSummaries,
   fetchGuildName,
   reloadCommands as reloadApplicationCommands,
-} from "./commands/helpers/reload-commands";
+} from "./commands/reload-commands";
 import {
   type DiscordClientOptions,
   type DiscordClientShape,
@@ -20,21 +31,23 @@ import { RestInteraction, type RawDiscordInteraction } from "./http";
 import { DiscordRest, type DiscordRestShape } from "./rest";
 import { nodeWire } from "./wire-node";
 
-type Listener = (...args: ReadonlyArray<unknown>) => void | Effect.Effect<void, unknown>;
+/** The typed events the gateway client publishes. */
+export type DiscordGatewayEvent = Data.TaggedEnum<{
+  Ready: { readonly user: DiscordUser };
+  MessageCreate: { readonly message: DiscordMessage };
+  InteractionCreate: { readonly interaction: DiscordInteraction };
+  /** A gateway dispatch Arona does not model explicitly. */
+  Dispatch: { readonly name: string; readonly data: unknown };
+}>;
 
-/** The typed events Arona emits. */
-export interface DiscordGatewayClientEvents {
-  readonly ready: readonly [DiscordUser];
-  readonly messageCreate: readonly [DiscordMessage];
-  readonly interactionCreate: readonly [DiscordInteraction];
-}
-
-export type { MessageRootLike as DiscordMessageRootLike } from "./core";
+export const DiscordGatewayEvent = Data.taggedEnum<DiscordGatewayEvent>();
 
 export interface DiscordGatewayClientOptions extends DiscordClientOptions {
-  readonly token: string;
+  /** Bot token. Pass a `Config.Redacted` value directly. */
+  readonly token: Redacted.Redacted<string>;
   readonly clientId: string;
-  readonly devGuildId?: string | undefined;
+  /** Pass `Config.option(...)` directly; `None` registers commands globally. */
+  readonly devGuildId: Option.Option<string>;
   /** A bitfield or a list of intent bits. */
   readonly intents: number | ReadonlyArray<number>;
   /** Shard count to request from dfx. Defaults to one shard. */
@@ -44,21 +57,10 @@ export interface DiscordGatewayClientOptions extends DiscordClientOptions {
 
 /** The gateway client surface consumed by applications and tests. */
 export interface DiscordGatewayClientShape extends DiscordClientShape {
-  readonly user: DiscordUser | undefined;
-  readonly userOption: Option.Option<DiscordUser>;
-  readonly rest: DiscordRestShape | undefined;
-  readonly restOption: Option.Option<DiscordRestShape>;
-  on<K extends keyof DiscordGatewayClientEvents>(
-    event: K,
-    listener: (...args: DiscordGatewayClientEvents[K]) => void | Effect.Effect<void, unknown>,
-  ): void;
-  on(event: string, listener: Listener): void;
-  once<K extends keyof DiscordGatewayClientEvents>(
-    event: K,
-    listener: (...args: DiscordGatewayClientEvents[K]) => void | Effect.Effect<void, unknown>,
-  ): void;
-  once(event: string, listener: Listener): void;
-  off(event: string, listener: Listener): void;
+  readonly user: Option.Option<DiscordUser>;
+  readonly rest: DiscordRestShape;
+  /** Gateway events, one stream per subscriber. */
+  readonly events: Stream.Stream<DiscordGatewayEvent>;
   /** Connects the Gateway and resolves with the bot user on READY. */
   readonly login: Effect.Effect<DiscordUser, GatewayError>;
   /** Replaces the application's command list with the registered commands. */
@@ -79,7 +81,7 @@ const eventNameOf = (dispatch: GatewayDispatch): string =>
  * The Node gateway client as an Effect service.
  *
  * Commands, sessions and interaction routing live in the core client; this
- * layer owns the Gateway transport, the REST client and the event facade.
+ * layer owns the Gateway transport, the REST client and the event stream.
  */
 export class DiscordGatewayClient extends Context.Service<
   DiscordGatewayClient,
@@ -93,41 +95,18 @@ export class DiscordGatewayClient extends Context.Service<
       Effect.gen(function* () {
         const rest = yield* DiscordRest;
         const core = makeDiscordClient({ ...options, wire: options.wire ?? nodeWire });
-        const listeners = new Map<string, Set<Listener>>();
+        const events = yield* PubSub.unbounded<DiscordGatewayEvent>();
         const scope = yield* Scope.make();
         yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
+        yield* Effect.addFinalizer(() => PubSub.shutdown(events));
         const clientId = options.clientId;
-        const devGuildId = options.devGuildId;
+        const devGuildId = Option.getOrUndefined(options.devGuildId);
         const intents = intentsOf(options.intents);
         let user: DiscordUser | undefined;
         let ready: Deferred.Deferred<DiscordUser, GatewayError> | undefined;
 
-        const emit = (event: string, ...args: ReadonlyArray<unknown>): Effect.Effect<void> =>
-          Effect.gen(function* () {
-            const registered = listeners.get(event);
-            if (registered === undefined) return;
-            yield* Effect.forEach(
-              [...registered],
-              (listener) =>
-                Effect.suspend(() => {
-                  try {
-                    const result = listener(...args);
-                    return Effect.isEffect(result)
-                      ? Effect.forkIn(scope)(
-                          result.pipe(
-                            Effect.catchCause((cause) =>
-                              Effect.logError("Discord event listener failed", Cause.squash(cause)),
-                            ),
-                          ),
-                        ).pipe(Effect.asVoid)
-                      : Effect.void;
-                  } catch (cause) {
-                    return Effect.logError("Discord event listener threw", cause);
-                  }
-                }),
-              { discard: true },
-            );
-          });
+        const publish = (event: DiscordGatewayEvent): Effect.Effect<void> =>
+          PubSub.publish(events, event).pipe(Effect.asVoid);
 
         const dispatch = (incoming: GatewayDispatch): Effect.Effect<void> =>
           Effect.gen(function* () {
@@ -147,11 +126,11 @@ export class DiscordGatewayClient extends Context.Service<
                   .handleInteraction(interaction)
                   .pipe(
                     Effect.catchCause((cause) =>
-                      Effect.sync(() => console.error(Cause.squash(cause))),
+                      Effect.logError("Discord interaction failed", cause),
                     ),
                   ),
               );
-              yield* emit(name, interaction);
+              yield* publish(DiscordGatewayEvent.InteractionCreate({ interaction }));
               return;
             }
 
@@ -161,11 +140,11 @@ export class DiscordGatewayClient extends Context.Service<
                 client: core,
                 rest,
               });
-              yield* emit(name, message);
+              yield* publish(DiscordGatewayEvent.MessageCreate({ message }));
               return;
             }
 
-            yield* emit(name, incoming.d);
+            yield* publish(DiscordGatewayEvent.Dispatch({ name, data: incoming.d }));
           });
 
         const startGateway = (readyDeferred: Deferred.Deferred<DiscordUser, GatewayError>) =>
@@ -195,7 +174,7 @@ export class DiscordGatewayClient extends Context.Service<
             });
             const loggedIn = readyDispatch.user as DiscordUser;
             user = loggedIn;
-            yield* emit("ready", loggedIn);
+            yield* publish(DiscordGatewayEvent.Ready({ user: loggedIn }));
             yield* Deferred.succeed(readyDeferred, loggedIn);
           });
 
@@ -210,9 +189,9 @@ export class DiscordGatewayClient extends Context.Service<
 
         const reloadCommands: Effect.Effect<void, never> = Effect.gen(function* () {
           const summaries = commandSummaries(core.commands);
-          const guildName = yield* fetchGuildName(
-            devGuildId === undefined ? {} : { devGuildId },
-          ).pipe(Effect.provideService(DiscordRest, rest));
+          const guildName = yield* fetchGuildName({
+            devGuildId: options.devGuildId,
+          }).pipe(Effect.provideService(DiscordRest, rest));
           yield* Effect.annotateCurrentSpan({
             "messaging.system": "discord",
             "arona.client.id": clientId,
@@ -223,7 +202,7 @@ export class DiscordGatewayClient extends Context.Service<
           });
           yield* reloadApplicationCommands({
             clientId,
-            ...(devGuildId === undefined ? {} : { devGuildId }),
+            devGuildId: options.devGuildId,
             ...(guildName === undefined ? {} : { guildName }),
             commands: core.commands,
           }).pipe(Effect.provideService(DiscordRest, rest));
@@ -233,7 +212,6 @@ export class DiscordGatewayClient extends Context.Service<
         const destroy: Effect.Effect<void> = Effect.suspend(() => {
           if (destroyed) return Effect.void;
           destroyed = true;
-          listeners.clear();
           user = undefined;
           ready = undefined;
           return Effect.gen(function* () {
@@ -244,36 +222,11 @@ export class DiscordGatewayClient extends Context.Service<
 
         const client: DiscordGatewayClientShape = {
           ...core,
-          get commands() {
-            return core.commands;
-          },
           get user() {
-            return user;
-          },
-          get userOption() {
             return Option.fromNullishOr(user);
           },
-          get rest() {
-            return rest;
-          },
-          get restOption() {
-            return Option.fromNullishOr(rest);
-          },
-          on(event: string, listener: Listener) {
-            const registered = listeners.get(event) ?? new Set<Listener>();
-            registered.add(listener);
-            listeners.set(event, registered);
-          },
-          once(event: string, listener: Listener) {
-            const wrapped: Listener = (...args) => {
-              client.off(event, wrapped);
-              return listener(...args);
-            };
-            client.on(event, wrapped);
-          },
-          off(event: string, listener: Listener) {
-            listeners.get(event)?.delete(listener);
-          },
+          rest,
+          events: Stream.fromPubSub(events),
           login,
           reloadCommands,
           destroy,

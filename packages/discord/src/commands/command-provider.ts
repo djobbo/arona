@@ -1,11 +1,11 @@
 import { type View } from "@effect/ui";
 import { Schema } from "effect";
+import type { DiscordInteraction } from "../model";
 import * as Discord from "../vocabulary";
-import type { SlashCommandInteraction } from "./command-builder";
 
 /** What a command component reads from its surrounding `CommandProvider`. */
 export interface CommandContext {
-  readonly interaction: SlashCommandInteraction<object>;
+  readonly interaction: DiscordInteraction;
 }
 
 const CommandProps = Schema.Struct({
@@ -13,7 +13,7 @@ const CommandProps = Schema.Struct({
 });
 
 export interface CommandProviderProps {
-  readonly interaction: SlashCommandInteraction<object>;
+  readonly interaction: DiscordInteraction;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

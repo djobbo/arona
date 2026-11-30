@@ -9,10 +9,10 @@ export * from "./vocabulary";
 export * from "./wire";
 export * from "./wire-json";
 export * from "./commands/command-provider";
-export * from "./commands/slash-command-api";
+export * from "./commands/slash-command";
 export * from "./command-registration";
 
-import { Context, Layer } from "effect";
+import { Context, Layer, Option } from "effect";
 import {
   type DiscordClientOptions,
   type DiscordClientShape,
@@ -45,7 +45,7 @@ export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, Di
   "@arona/discord/DiscordWorkerClient",
 ) {
   static readonly layer = (
-    options: DiscordWorkerClientOptions = {},
+    options: DiscordWorkerClientOptions = { build: Option.none() },
   ): Layer.Layer<DiscordWorkerClient> =>
     Layer.sync(DiscordWorkerClient, () =>
       makeDiscordClient({ ...options, wire: options.wire ?? jsonWire }),

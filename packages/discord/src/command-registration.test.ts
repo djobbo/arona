@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { Effect } from "effect";
+import { Effect, Option, Redacted } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { registerWorkerCommands } from "./command-registration";
 import { DiscordRest } from "./rest";
@@ -45,8 +45,9 @@ describe("registerWorkerCommands", () => {
       await Effect.runPromise(
         registerWorkerCommands({
           applicationId: "app",
+          guildId: Option.none(),
           commands: [{ name: "counter", description: "Count", type: 1 }],
-        }).pipe(Effect.provide(DiscordRest.layer({ token: "token", apiBase }))),
+        }).pipe(Effect.provide(DiscordRest.layer({ token: Redacted.make("token"), apiBase }))),
       );
       expect(calls[0]?.method).toBe("PUT");
       expect(calls[0]?.url).toBe("/applications/app/commands");
@@ -59,9 +60,9 @@ describe("registerWorkerCommands", () => {
       await Effect.runPromise(
         registerWorkerCommands({
           applicationId: "app",
-          guildId: "guild",
+          guildId: Option.some("guild"),
           commands: [{ name: "counter", description: "Count", type: 1 }],
-        }).pipe(Effect.provide(DiscordRest.layer({ token: "token", apiBase }))),
+        }).pipe(Effect.provide(DiscordRest.layer({ token: Redacted.make("token"), apiBase }))),
       );
       expect(calls[0]?.method).toBe("PUT");
       expect(calls[0]?.url).toBe("/applications/app/guilds/guild/commands");

@@ -1,18 +1,12 @@
 import type { DiscordMessageError } from "./errors";
 import type {
-  ButtonInteraction,
-  ChannelSelectMenuInteraction,
   DiscordAttachment,
   DiscordComponent,
   DiscordMessage,
   DiscordInteraction,
-  MentionableSelectMenuInteraction,
   Message,
   MessageAttachment,
-  RoleSelectMenuInteraction,
   SendableChannels,
-  StringSelectMenuInteraction,
-  UserSelectMenuInteraction,
 } from "./model";
 import type { Duration, Effect } from "effect";
 import type { DiscordNode } from "./node";
@@ -88,15 +82,6 @@ export interface ModalSubmitValues {
 export interface ModalSubmitPayload extends ModalSubmitValues {
   readonly interaction: DiscordInteraction;
 }
-
-export type ButtonPayload = ButtonInteraction;
-export type StringSelectPayload = StringSelectMenuInteraction;
-export type UserSelectPayload = UserSelectMenuInteraction;
-export type RoleSelectPayload = RoleSelectMenuInteraction;
-export type MentionableSelectPayload = MentionableSelectMenuInteraction;
-export type ChannelSelectPayload = ChannelSelectMenuInteraction;
-/** @deprecated Use the per-kind select payload aliases. */
-export type SelectPayload = StringSelectMenuInteraction;
 
 export type {
   MessageAttachment,

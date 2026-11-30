@@ -28,8 +28,6 @@ export interface BotMessageRootOptions<Host, Message, Snapshot, Interaction> {
   readonly scope: Scope.Closeable;
   readonly host: Host;
   readonly target: MessageTarget<Message, Snapshot>;
-  readonly ref: unknown;
-  readonly renderOptions: MessageRenderOptions;
   readonly client: MessageRootClient | undefined;
   readonly interaction: (
     interaction: Interaction,
@@ -54,7 +52,6 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   readonly #scope: Scope.Closeable;
   readonly #host: Host;
   readonly #target: MessageTarget<Message, Snapshot>;
-  readonly #ref: unknown;
   readonly #interaction: (
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
@@ -72,7 +69,6 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     this.#scope = options.scope;
     this.#host = options.host;
     this.#target = options.target;
-    this.#ref = options.ref;
     this.#interaction = options.interaction;
     this.#client = options.client;
     this.#snapshot = options.snapshot;
@@ -82,14 +78,6 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
 
   get host(): Host {
     return this.#host;
-  }
-
-  get target(): MessageTarget<Message, Snapshot> {
-    return this.#target;
-  }
-
-  get interactionRef(): unknown {
-    return this.#ref;
   }
 
   /** `true` while closing or after close, so callers never use a closing root. */

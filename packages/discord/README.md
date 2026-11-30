@@ -42,7 +42,7 @@ The package exports:
 - Components V2 view helpers (`Container`, `Text`, `Section`, `Button`, string/user/role/mentionable/channel selects, `Modal`, labels, checkboxes, radio groups, file uploads, ...)
 - `DiscordHost` and `MessageTarget` Layers
 - `renderMessage`, `mountMessage`, and scoped `mountMessageScoped`
-- `DiscordRestService` and `GatewayService` semantic Effect layers
+- `DiscordRest` and `GatewayService` semantic Effect layers
 - one Components V2 JSON wire shared by Node and Worker
 - explicit `root.close` Effect lifecycle
 - single-definition `SlashCommand.make` commands and reload helpers

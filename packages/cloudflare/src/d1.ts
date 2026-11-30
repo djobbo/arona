@@ -5,8 +5,8 @@ import {
   MessageSessionSchema,
   MessageSessionStore,
   type MessageSession,
-  type MessageSessionStatus,
   type MessageSessionStoreShape,
+  type SessionStatus,
   SessionAdvance,
   SessionAlreadyExists,
   SessionConflict,
@@ -48,7 +48,7 @@ const DDL = [
 interface Row {
   readonly id: string;
   readonly version: number;
-  readonly status: MessageSessionStatus;
+  readonly status: SessionStatus;
   readonly component: string;
   readonly build: string;
   readonly props: string;
@@ -211,7 +211,8 @@ export const migrateD1 = (db: D1DatabaseLike): Effect.Effect<void, SessionStoreE
     discard: true,
   });
 
-const d1Store = (
+/** The D1-backed session store for an existing database. */
+export const d1SessionStore = (
   db: D1DatabaseLike,
   clock: () => number = nowMillis,
 ): MessageSessionStoreShape => ({
@@ -397,12 +398,6 @@ const d1Store = (
     ).pipe(Effect.asVoid),
 });
 
-/** The D1-backed store for an existing database. */
-export const d1SessionStore = (
-  db: D1DatabaseLike,
-  clock: () => number = nowMillis,
-): MessageSessionStoreShape => d1Store(db, clock);
-
 /** A Layer for the D1-backed store. */
 export const layerD1 = (
   db: D1DatabaseLike,
@@ -411,6 +406,6 @@ export const layerD1 = (
   Layer.effect(
     MessageSessionStore,
     options.migrate === true
-      ? migrateD1(db).pipe(Effect.as(d1Store(db)))
-      : Effect.succeed(d1Store(db)),
+      ? migrateD1(db).pipe(Effect.as(d1SessionStore(db)))
+      : Effect.succeed(d1SessionStore(db)),
   );

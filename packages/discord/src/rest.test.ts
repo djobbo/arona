@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { DiscordRest } from "./rest";
 
@@ -44,7 +44,7 @@ const withRest = <A, E>(
   apiBase: string,
   effect: Effect.Effect<A, E, DiscordRest>,
 ): Effect.Effect<A, E> =>
-  effect.pipe(Effect.provide(DiscordRest.layer({ token: "token", apiBase })));
+  effect.pipe(Effect.provide(DiscordRest.layer({ token: Redacted.make("token"), apiBase })));
 
 describe("DiscordRest", () => {
   it("keeps Components V2 on webhook follow-ups and edits", async () => {
