@@ -316,8 +316,9 @@ const exercise = async (
             session.status === "closed" ||
             (session.expiresAt !== undefined && session.expiresAt <= clock.now),
         ).length;
-        const result = await runExit(store.sweep(clock.now));
-        expect(result).toMatchObject({ ok: true, value: expectedRemoved });
+        const result = await runExit(store.sweep(clock.now, { limit: 10 }));
+        expect(result.ok).toBe(true);
+        if (result.ok) expect(result.value.removed).toBe(expectedRemoved);
         for (const [id, session] of model) {
           if (
             session.status === "closed" ||
@@ -334,10 +335,10 @@ const exercise = async (
     });
 
     // Global invariants, checked after every operation.
-    const active = await runExit(store.listActive);
+    const active = await runExit(store.listActive({ limit: 10 }));
     expect(active.ok).toBe(true);
     if (active.ok) {
-      const actual = new Set(active.value.map((session) => session.id));
+      const actual = new Set(active.value.sessions.map((session) => session.id));
       const expected = new Set(
         [...model.entries()]
           .filter(([, session]) => activeNow(session, clock.now))

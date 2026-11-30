@@ -1,7 +1,7 @@
 import type { Renderer } from "@effect/ui";
 import { Context, DateTime, Effect, HashMap, Match, Option, PlatformError, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { LEASE_FREE, LeaseState, isExpired, type Lease } from "../state-machine";
+import { LEASE_FREE, LeaseState, type Lease } from "../state-machine";
 
 /** The prefix that marks an Arona interaction id. */
 export const INTERACTION_ID_PREFIX = "ar1";
@@ -123,6 +123,38 @@ export type MutationError =
   | SessionExpired
   | SessionLeaseLost;
 
+/** Default rows returned by a session page. */
+export const DEFAULT_SESSION_PAGE_LIMIT = 100;
+/** Hard cap so a caller cannot ask one page to materialize the whole store. */
+export const MAX_SESSION_PAGE_LIMIT = 1_000;
+
+/** A bounded session read or sweep. Cursors are opaque to callers. */
+export interface SessionPageOptions {
+  /** Maximum rows in this page. Clamped to 1..1000. Defaults to 100. */
+  readonly limit?: number | undefined;
+  /** The cursor returned by the previous page, passed back unchanged. */
+  readonly cursor?: string | undefined;
+}
+
+export interface SessionPage {
+  readonly sessions: ReadonlyArray<MessageSession>;
+  /** Present when another page may exist. */
+  readonly cursor?: string | undefined;
+}
+
+export interface SessionSweepPage {
+  readonly removed: number;
+  /** Present when another sweep page may exist. */
+  readonly cursor?: string | undefined;
+}
+
+/** Clamps an untrusted page limit before it reaches a query. */
+export const sessionPageLimit = (limit: number | undefined): number => {
+  const requested =
+    limit === undefined || !Number.isFinite(limit) ? DEFAULT_SESSION_PAGE_LIMIT : Math.trunc(limit);
+  return Math.min(MAX_SESSION_PAGE_LIMIT, Math.max(1, requested));
+};
+
 /** The service shape of a message session store. */
 export interface MessageSessionStoreShape {
   create(session: MessageSession): Effect.Effect<void, SessionStoreError | SessionAlreadyExists>;
@@ -156,10 +188,19 @@ export interface MessageSessionStoreShape {
   findByMessage(messageId: string): Effect.Effect<Option.Option<string>, SessionStoreError>;
   /** Marks a session closed. Closing a closed session is a no-op. */
   close(id: string): Effect.Effect<void, SessionStoreError | SessionNotFound>;
-  /** Removes closed and expired sessions. Returns how many were removed. */
-  sweep(now: number): Effect.Effect<number, SessionStoreError>;
-  /** Sessions a restart could resume eagerly. */
-  readonly listActive: Effect.Effect<ReadonlyArray<MessageSession>, SessionStoreError>;
+  /**
+   * Removes one bounded page of closed and expired sessions, ordered by id.
+   * Pass the returned cursor back until it is absent.
+   */
+  sweep(
+    now: number,
+    options?: SessionPageOptions,
+  ): Effect.Effect<SessionSweepPage, SessionStoreError>;
+  /**
+   * One bounded page of sessions a restart could resume eagerly, ordered by
+   * id. Pass the returned cursor back until it is absent.
+   */
+  listActive(options?: SessionPageOptions): Effect.Effect<SessionPage, SessionStoreError>;
   /**
    * Acquires a short lease for one writer. Returns `false` when another owner
    * holds an unexpired lease. Expired leases are taken over.

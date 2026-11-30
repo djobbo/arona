@@ -101,10 +101,23 @@ export class MemoryKV implements KVNamespaceLike {
     this.values.delete(key);
   }
 
-  async list(options?: { readonly prefix?: string | undefined }) {
-    const keys = [...this.values.keys()]
+  async list(options?: {
+    readonly prefix?: string | undefined;
+    readonly cursor?: string | undefined;
+    readonly limit?: number | undefined;
+  }) {
+    const names = [...this.values.keys()]
       .filter((key) => key.startsWith(options?.prefix ?? ""))
-      .map((name) => ({ name }));
-    return { keys, list_complete: true };
+      .sort();
+    const after = options?.cursor;
+    const remaining = after === undefined ? names : names.filter((name) => name > after);
+    const page = remaining.slice(0, options?.limit ?? remaining.length);
+    const complete = page.length === remaining.length;
+    const last = page[page.length - 1];
+    return {
+      keys: page.map((name) => ({ name })),
+      list_complete: complete,
+      ...(complete || last === undefined ? {} : { cursor: last }),
+    };
   }
 }

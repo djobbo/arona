@@ -271,7 +271,7 @@ describe("Worker profile", () => {
       "# Count: 0",
     );
 
-    const active = await Effect.runPromise(store.listActive);
+    const active = (await Effect.runPromise(store.listActive({ limit: 10 }))).sessions;
     expect(active[0]?.component).toBe("counter");
   });
 });

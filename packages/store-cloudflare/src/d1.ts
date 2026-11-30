@@ -14,6 +14,7 @@ import {
   SessionLeaseLost,
   SessionNotFound,
   SessionStoreError,
+  sessionPageLimit,
 } from "@arona/core";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import type { D1DatabaseLike, D1ResultLike, D1StatementLike } from "./types";
@@ -347,21 +348,54 @@ export const d1SessionStore = (
       // Already closed: close is idempotent.
     }),
 
-  sweep: (now) =>
-    runBound(
-      db,
-      `DELETE FROM ${TABLE} WHERE status = 'closed' OR (expires_at IS NOT NULL AND expires_at <= ?)`,
-      [now],
-    ).pipe(Effect.map(changesOf)),
+  sweep: (now, options = {}) =>
+    Effect.gen(function* () {
+      const limit = sessionPageLimit(options.limit);
+      const after = options.cursor ?? "";
+      const rows = yield* all<{ readonly id: string }>(
+        db,
+        `SELECT id FROM ${TABLE}
+           WHERE (status = 'closed' OR (expires_at IS NOT NULL AND expires_at <= ?))
+             AND id > ?
+           ORDER BY id
+           LIMIT ?`,
+        [now, after, limit],
+      );
+      const ids = rows.map((row) => row.id);
+      const last = ids[ids.length - 1];
+      if (ids.length === 0) return { removed: 0 };
 
-  listActive: Effect.suspend(() =>
-    all<Row>(
-      db,
-      `SELECT ${COLUMNS} FROM ${TABLE}
-         WHERE status != 'closed' AND (expires_at IS NULL OR expires_at > ?)`,
-      [clock()],
-    ),
-  ).pipe(Effect.map((rows) => rows.map(rowToSession))),
+      const placeholders = ids.map(() => "?").join(", ");
+      const result = yield* runBound(db, `DELETE FROM ${TABLE} WHERE id IN (${placeholders})`, ids);
+      return {
+        removed: changesOf(result),
+        ...(ids.length === limit && last !== undefined ? { cursor: last } : {}),
+      };
+    }),
+
+  listActive: (options = {}) =>
+    Effect.suspend(() => {
+      const limit = sessionPageLimit(options.limit);
+      const after = options.cursor ?? "";
+      return all<Row>(
+        db,
+        `SELECT ${COLUMNS} FROM ${TABLE}
+           WHERE status != 'closed' AND (expires_at IS NULL OR expires_at > ?)
+             AND id > ?
+           ORDER BY id
+           LIMIT ?`,
+        [clock(), after, limit],
+      ).pipe(
+        Effect.map((rows) => {
+          const sessions = rows.map(rowToSession);
+          const last = sessions[sessions.length - 1];
+          return {
+            sessions,
+            ...(sessions.length === limit && last !== undefined ? { cursor: last.id } : {}),
+          };
+        }),
+      );
+    }),
 
   acquire: (id, owner, ttlMs) =>
     Effect.gen(function* () {

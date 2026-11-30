@@ -130,14 +130,16 @@ const eventOf = (op: Op, now: number, store: MessageSessionStoreShape) =>
         ),
     release: (op) => store.release(op.id, op.owner),
     close: (op) => store.close(op.id),
-    sweep: () => store.sweep(now),
+    sweep: () => store.sweep(now, { limit: 10 }).pipe(Effect.map((page) => page.removed)),
     advance: () => Effect.void,
     listActive: () =>
-      store.listActive.pipe(
-        Effect.map((sessions) =>
-          sessions.map(normSession).sort((a, b) => a.id.localeCompare(b.id)),
+      store
+        .listActive({ limit: 10 })
+        .pipe(
+          Effect.map((page) =>
+            page.sessions.map(normSession).sort((a, b) => a.id.localeCompare(b.id)),
+          ),
         ),
-      ),
     findByMessage: (op) =>
       store.findByMessage(op.messageId).pipe(Effect.map((found) => Option.getOrNull(found))),
   });

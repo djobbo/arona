@@ -274,7 +274,7 @@ describe("HTTP interactions", () => {
     expect(payload.type).toBe(4);
     expect(textOf(payload.data)).toBe("Inline hello");
 
-    const active = await Effect.runPromise(store.listActive);
+    const active = (await Effect.runPromise(store.listActive({ limit: 10 }))).sessions;
     expect(active).toHaveLength(1);
     await Effect.runPromise(client.closeRoots);
   });
@@ -482,7 +482,7 @@ describe("HTTP interactions", () => {
     expect(api.calls[0]?.url).toContain("/webhooks/app/interaction-token/messages/@original");
     expect(api.calls[0]?.body).toContain("Hello from HTTP");
 
-    const active = await Effect.runPromise(store.listActive);
+    const active = (await Effect.runPromise(store.listActive({ limit: 10 }))).sessions;
     expect(active).toHaveLength(1);
     expect(active[0]?.component).toBe("hello");
     await Effect.runPromise(client.closeRoots);

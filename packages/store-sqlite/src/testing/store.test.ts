@@ -62,7 +62,7 @@ const lifecycle = (store: MessageSessionStoreShape) =>
     const byMessage = yield* store.findByMessage("message-1");
     expect(Option.getOrUndefined(byMessage)).toBe(id);
 
-    expect((yield* store.listActive).length).toBe(1);
+    expect((yield* store.listActive({ limit: 10 })).sessions.length).toBe(1);
 
     expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);
     expect(yield* store.renew(id, "owner-a", 1_000)).toBe(true);
@@ -75,11 +75,53 @@ const lifecycle = (store: MessageSessionStoreShape) =>
     yield* store.close(id);
     expect(Option.getOrUndefined(yield* store.get(id))?.status).toBe("closed");
 
-    expect(yield* store.sweep(Date.now())).toBe(1);
+    expect((yield* store.sweep(Date.now(), { limit: 10 })).removed).toBe(1);
     expect(Option.isNone(yield* store.get(id))).toBe(true);
   });
 
+const paging = (store: MessageSessionStoreShape) =>
+  Effect.gen(function* () {
+    for (const id of ["a", "b", "c", "d", "e"]) yield* store.create(session(id));
+
+    const first = yield* store.listActive({ limit: 2 });
+    expect(first.sessions.map((entry) => entry.id)).toEqual(["a", "b"]);
+    expect(first.cursor).toBeDefined();
+
+    const second = yield* store.listActive({ limit: 2, cursor: first.cursor });
+    expect(second.sessions.map((entry) => entry.id)).toEqual(["c", "d"]);
+    expect(second.cursor).toBeDefined();
+
+    const third = yield* store.listActive({ limit: 2, cursor: second.cursor });
+    expect(third.sessions.map((entry) => entry.id)).toEqual(["e"]);
+    expect(third.cursor).toBeUndefined();
+
+    for (const id of ["a", "b", "c"]) yield* store.close(id);
+
+    let cursor: string | undefined;
+    let removed = 0;
+    do {
+      const page = yield* store.sweep(1_000, {
+        limit: 2,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      removed += page.removed;
+      cursor = page.cursor;
+    } while (cursor !== undefined);
+
+    expect(removed).toBe(3);
+  });
+
 describe("@arona/store-sqlite", () => {
+  it("pages active sessions and sweeps in bounded batches", async () => {
+    const db = openSqlite(":memory:");
+    try {
+      await Effect.runPromise(migrateSqlite(db));
+      await Effect.runPromise(paging(sqliteSessionStore(db)));
+    } finally {
+      db.close();
+    }
+  });
+
   it("runs the session lifecycle on SQLite", async () => {
     const db = openSqlite(":memory:");
     try {

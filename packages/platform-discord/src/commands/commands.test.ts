@@ -220,7 +220,7 @@ describe("SlashCommand", () => {
       ),
     );
 
-    const active = await Effect.runPromise(store.listActive);
+    const active = (await Effect.runPromise(store.listActive({ limit: 10 }))).sessions;
     expect(active).toHaveLength(1);
     expect(active[0]?.component).toBe("hello");
     expect(active[0]?.props).toEqual({ params: { name: "world" } });

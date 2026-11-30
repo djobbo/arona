@@ -72,8 +72,8 @@ const exercise = (store: MessageSessionStoreShape) =>
     const byMessage = yield* store.findByMessage("message-1");
     expect(Option.getOrUndefined(byMessage)).toBe(id);
 
-    const active = yield* store.listActive;
-    expect(active.map((entry) => entry.id)).toEqual([id]);
+    const active = yield* store.listActive();
+    expect(active.sessions.map((entry) => entry.id)).toEqual([id]);
 
     expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);
     expect(yield* store.renew(id, "owner-a", 1_000)).toBe(true);
@@ -88,7 +88,7 @@ const exercise = (store: MessageSessionStoreShape) =>
     expect(Option.getOrUndefined(closed)?.status).toBe("closed");
 
     const removed = yield* store.sweep(Date.now());
-    expect(removed).toBe(1);
+    expect(removed.removed).toBe(1);
     const gone = yield* store.get(id);
     expect(Option.isNone(gone)).toBe(true);
   });
@@ -99,7 +99,54 @@ const inMemory = <A, E>(program: Effect.Effect<A, E, MessageSessionStore>) =>
 const inFile = <A, E>(directory: string, program: Effect.Effect<A, E, MessageSessionStore>) =>
   Effect.runPromise(program.pipe(Effect.provide(layerFileNode(directory))));
 
+const pagination = Effect.gen(function* () {
+  const store = yield* MessageSessionStore;
+  for (const id of ["a", "b", "c", "d", "e"]) yield* store.create(session(id));
+
+  const first = yield* store.listActive({ limit: 2 });
+  expect(first.sessions.map((entry) => entry.id)).toEqual(["a", "b"]);
+  expect(first.cursor).toBe("b");
+
+  const second = yield* store.listActive({ limit: 2, cursor: first.cursor });
+  expect(second.sessions.map((entry) => entry.id)).toEqual(["c", "d"]);
+  expect(second.cursor).toBe("d");
+
+  const third = yield* store.listActive({ limit: 2, cursor: second.cursor });
+  expect(third.sessions.map((entry) => entry.id)).toEqual(["e"]);
+  expect(third.cursor).toBeUndefined();
+
+  for (const id of ["a", "b", "c"]) yield* store.close(id);
+
+  let cursor: string | undefined;
+  let removed = 0;
+  do {
+    const page = yield* store.sweep(1_000, {
+      limit: 2,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    removed += page.removed;
+    cursor = page.cursor;
+  } while (cursor !== undefined);
+
+  expect(removed).toBe(3);
+  expect((yield* store.listActive({ limit: 10 })).sessions.map((entry) => entry.id)).toEqual([
+    "d",
+    "e",
+  ]);
+});
+
 describe("MessageSessionStore", () => {
+  it("pages active sessions and sweeps in bounded batches", async () => {
+    await inMemory(pagination);
+
+    const directory = await mkdtemp(join(tmpdir(), "arona-sessions-"));
+    try {
+      await inFile(directory, pagination);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("rejects a write when the caller does not hold the lease", () =>
     Effect.runPromise(
       Effect.gen(function* () {

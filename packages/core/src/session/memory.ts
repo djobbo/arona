@@ -11,7 +11,6 @@ import {
 import {
   SessionAdvance,
   SessionMutation,
-  advanceError,
   advanceSession,
   checkSessionMutable,
   isActive,
@@ -27,6 +26,7 @@ import {
   hget,
   leaseStateOf,
   nowMillis,
+  sessionPageLimit,
   type MessageSession,
   type MessageSessionStoreShape,
   type MutationError,
@@ -268,31 +268,72 @@ export const memoryStore = (
             found ? Effect.void : Effect.fail(new SessionNotFound({ id })),
           ),
         ),
-      sweep: (now) =>
-        Ref.modify(ref, (state): readonly [number, MemoryState] => {
+      sweep: (now, options = {}) =>
+        Ref.modify(ref, (state) => {
+          const limit = sessionPageLimit(options.limit);
+          const after = options.cursor;
+          const ids = [...HashMap.keys(state.sessions)]
+            .filter((id) => after === undefined || id > after)
+            .sort();
+          let sessions = state.sessions;
+          let byMessage = state.byMessage;
+          let leases = state.leases;
           let removed = 0;
-          let sessions = HashMap.empty<string, MessageSession>();
-          let byMessage = HashMap.empty<string, string>();
-          for (const [id, session] of HashMap.entries(state.sessions)) {
-            if (session.status === "closed" || isExpired(session, now)) {
-              removed++;
-              continue;
+          let examined = 0;
+          let last: string | undefined;
+
+          for (const id of ids) {
+            if (examined === limit) break;
+            const session = hget(state.sessions, id);
+            if (session === undefined) continue;
+            examined += 1;
+            last = id;
+            if (session.status !== "closed" && !isExpired(session, now)) continue;
+
+            sessions = HashMap.remove(sessions, id);
+            leases = HashMap.remove(leases, id);
+            if (session.message !== undefined) {
+              byMessage = HashMap.remove(byMessage, session.message.id);
             }
-            sessions = HashMap.set(sessions, id, session);
-            byMessage = reindex(byMessage, undefined, session);
+            removed += 1;
           }
-          let leases = HashMap.empty<string, Lease>();
-          for (const [id, held] of HashMap.entries(state.leases)) {
-            if (HashMap.has(sessions, id)) leases = HashMap.set(leases, id, held);
-          }
-          return [removed, { sessions, byMessage, leases }];
+
+          return [
+            {
+              removed,
+              ...(examined === limit && last !== undefined ? { cursor: last } : {}),
+            },
+            removed === 0 ? state : { sessions, byMessage, leases },
+          ];
         }),
-      listActive: Ref.get(ref).pipe(
-        Effect.map((state) => {
-          const now = clock();
-          return [...HashMap.values(state.sessions)].filter((session) => isActive(session, now));
-        }),
-      ),
+      listActive: (options = {}) =>
+        Ref.get(ref).pipe(
+          Effect.map((state) => {
+            const now = clock();
+            const limit = sessionPageLimit(options.limit);
+            const after = options.cursor;
+            const ids = [...HashMap.keys(state.sessions)]
+              .filter((id) => after === undefined || id > after)
+              .sort();
+            const sessions: Array<MessageSession> = [];
+            let examined = 0;
+            let last: string | undefined;
+
+            for (const id of ids) {
+              if (examined === limit) break;
+              const session = hget(state.sessions, id);
+              if (session === undefined) continue;
+              examined += 1;
+              last = id;
+              if (isActive(session, now)) sessions.push(session);
+            }
+
+            return {
+              sessions,
+              ...(examined === limit && last !== undefined ? { cursor: last } : {}),
+            };
+          }),
+        ),
       acquire: (id, owner, ttlMs) => lease(id, LeaseEvent.acquire({ owner, ttlMs, now: clock() })),
       renew: (id, owner, ttlMs) => lease(id, LeaseEvent.renew({ owner, ttlMs, now: clock() })),
       release: (id, owner) =>

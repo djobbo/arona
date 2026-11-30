@@ -13,6 +13,7 @@ import {
   SessionLeaseLost,
   SessionNotFound,
   SessionStoreError,
+  sessionPageLimit,
 } from "@arona/core";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import type { KVNamespaceLike } from "./types";
@@ -33,23 +34,44 @@ interface Lease {
 const fail = (message: string, cause: unknown): SessionStoreError =>
   new SessionStoreError({ message, cause });
 
-const read = (
+const readKey = (
   kv: KVNamespaceLike,
-  id: string,
+  key: string,
+  label: string,
 ): Effect.Effect<Option.Option<MessageSession>, SessionStoreError> =>
   Effect.tryPromise({
-    try: () => kv.get<unknown>(sessionKey(id), "json"),
-    catch: (cause) => fail(`KV read failed for session ${id}`, cause),
+    try: () => kv.get<unknown>(key, "json"),
+    catch: (cause) => fail(`KV read failed for ${label}`, cause),
   }).pipe(
     Effect.flatMap((value) =>
       value === null
         ? Effect.succeedNone
         : Schema.decodeUnknownEffect(MessageSessionSchema)(value).pipe(
             Effect.asSome,
-            Effect.mapError((cause) => fail(`KV session ${id} is invalid`, cause)),
+            Effect.mapError((cause) => fail(`KV ${label} is invalid`, cause)),
           ),
     ),
   );
+
+const read = (
+  kv: KVNamespaceLike,
+  id: string,
+): Effect.Effect<Option.Option<MessageSession>, SessionStoreError> =>
+  readKey(kv, sessionKey(id), `session ${id}`);
+
+const listPage = (
+  kv: KVNamespaceLike,
+  options: { readonly limit: number; readonly cursor?: string | undefined },
+) =>
+  Effect.tryPromise({
+    try: () =>
+      kv.list({
+        prefix: SESSION_PREFIX,
+        limit: options.limit,
+        ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
+      }),
+    catch: (cause) => fail("KV list failed", cause),
+  });
 
 const nowMillis = (): number => DateTime.toEpochMillis(DateTime.nowUnsafe());
 
@@ -116,39 +138,6 @@ const writeSession = (
   session: MessageSession,
 ): Effect.Effect<void, SessionStoreError> =>
   put(kv, session).pipe(Effect.andThen(writeMessageIndex(kv, session)));
-
-const allSessions = (
-  kv: KVNamespaceLike,
-): Effect.Effect<ReadonlyArray<MessageSession>, SessionStoreError> =>
-  Effect.gen(function* () {
-    const raw = yield* Effect.tryPromise({
-      try: async () => {
-        const sessions: Array<unknown> = [];
-        let cursor: string | undefined;
-        do {
-          const page = await kv.list({
-            prefix: SESSION_PREFIX,
-            ...(cursor === undefined ? {} : { cursor }),
-          });
-          for (const key of page.keys) {
-            const value = await kv.get<unknown>(key.name, "json");
-            if (value !== null) sessions.push(value);
-          }
-          cursor = page.list_complete ? undefined : page.cursor;
-        } while (cursor !== undefined);
-        return sessions;
-      },
-      catch: (cause) => fail("KV list failed", cause),
-    });
-    return yield* Effect.forEach(
-      raw,
-      (value) =>
-        Schema.decodeUnknownEffect(MessageSessionSchema)(value).pipe(
-          Effect.mapError((cause) => fail("KV session is invalid", cause)),
-        ),
-      { concurrency: 8 },
-    );
-  });
 
 /**
  * A KV-backed session store.
@@ -262,13 +251,22 @@ export const kvSessionStore = (
       yield* put(kv, advanced.session);
     }),
 
-  sweep: (now) =>
+  sweep: (now, options = {}) =>
     Effect.gen(function* () {
-      const sessions = yield* allSessions(kv);
+      const limit = sessionPageLimit(options.limit);
+      const page = yield* listPage(kv, {
+        limit,
+        ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
+      });
       let removed = 0;
-      for (const session of sessions) {
+
+      for (const key of page.keys) {
+        const found = yield* readKey(kv, key.name, key.name);
+        if (Option.isNone(found)) continue;
+        const session = found.value;
         const expired = session.expiresAt !== undefined && session.expiresAt <= now;
         if (session.status !== "closed" && !expired) continue;
+
         yield* Effect.tryPromise({
           try: () => kv.delete(sessionKey(session.id)),
           catch: (cause) => fail(`KV delete failed for session ${session.id}`, cause),
@@ -280,20 +278,42 @@ export const kvSessionStore = (
           try: () => kv.delete(leaseKey(session.id)),
           catch: (cause) => fail(`KV lease delete failed for ${session.id}`, cause),
         });
-        removed++;
+        removed += 1;
       }
-      return removed;
+
+      return {
+        removed,
+        ...(page.list_complete ? {} : page.cursor === undefined ? {} : { cursor: page.cursor }),
+      };
     }),
 
-  listActive: allSessions(kv).pipe(
-    Effect.map((sessions) =>
-      sessions.filter(
-        (session) =>
+  listActive: (options = {}) =>
+    Effect.gen(function* () {
+      const limit = sessionPageLimit(options.limit);
+      const now = clock();
+      const page = yield* listPage(kv, {
+        limit,
+        ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
+      });
+      const sessions: Array<MessageSession> = [];
+
+      for (const key of page.keys) {
+        const found = yield* readKey(kv, key.name, key.name);
+        if (Option.isNone(found)) continue;
+        const session = found.value;
+        if (
           session.status !== "closed" &&
-          (session.expiresAt === undefined || session.expiresAt > clock()),
-      ),
-    ),
-  ),
+          (session.expiresAt === undefined || session.expiresAt > now)
+        ) {
+          sessions.push(session);
+        }
+      }
+
+      return {
+        sessions,
+        ...(page.list_complete ? {} : page.cursor === undefined ? {} : { cursor: page.cursor }),
+      };
+    }),
 
   acquire: (id, owner, ttlMs) =>
     Effect.gen(function* () {

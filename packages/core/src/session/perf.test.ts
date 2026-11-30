@@ -112,8 +112,9 @@ const copyOnWriteStore = (): Effect.Effect<MessageSessionStoreShape> =>
           }),
         ),
       close: (id: string) => write(id, true).pipe(Effect.asVoid),
-      sweep: (_now: number) => Effect.succeed(0),
-      listActive: Ref.get(ref).pipe(Effect.map((sessions) => [...sessions.values()])),
+      sweep: (_now: number, _options) => Effect.succeed({ removed: 0 }),
+      listActive: (_options) =>
+        Ref.get(ref).pipe(Effect.map((sessions) => ({ sessions: [...sessions.values()] }))),
       acquire: (_id: string, _owner: string, _ttlMs: number) => Effect.succeed(true),
       renew: (_id: string, _owner: string, _ttlMs: number) => Effect.succeed(true),
       release: (_id: string, _owner: string) => Effect.void,

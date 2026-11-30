@@ -11,8 +11,10 @@ import {
 } from "./schema";
 
 export {
+  DEFAULT_SESSION_PAGE_LIMIT,
   INTERACTION_ID_PREFIX,
   MAX_INTERACTION_ID_LENGTH,
+  MAX_SESSION_PAGE_LIMIT,
   InteractionIdParts,
   MessageSessionSchema,
   MessageSessionState,
@@ -28,8 +30,12 @@ export {
   encodeInteractionId,
   makeSessionId,
   parseInteractionId,
+  sessionPageLimit,
   type MessageSession,
   type MessageSessionStoreShape,
+  type SessionPage,
+  type SessionPageOptions,
+  type SessionSweepPage,
 } from "./schema";
 
 export {

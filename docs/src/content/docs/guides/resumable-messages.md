@@ -54,8 +54,24 @@ const sqlite = layerSqlite(openSqlite("./.arona/sessions.sqlite"), { migrate: tr
 
 Every implementation provides `create`, `get`, `update` (version CAS),
 `setState`, `attachMessage`, `findByMessage`, `close`, `sweep`, and
-`listActive`. A durable adapter such as Postgres, Redis, D1, or DynamoDB only
-needs those operations; `update` is the concurrency primitive.
+`listActive`. `sweep` and `listActive` are bounded pages: pass the returned
+`cursor` back until it is absent. A durable adapter such as Postgres, Redis,
+D1, or DynamoDB only needs those operations; `update` is the concurrency
+primitive.
+
+```ts
+const resumeAll = Effect.gen(function* () {
+  let cursor: string | undefined;
+  do {
+    const page = yield* store.listActive({
+      limit: 100,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    resume(page.sessions);
+    cursor = page.cursor;
+  } while (cursor !== undefined);
+});
+```
 
 ## Mounting a session
 
@@ -168,7 +184,8 @@ leaves, the next edit carries the recomputed ids.
 On the gateway, the warm root map is only a cache. After a restart, the first
 interaction for a session loads the record and resumes lazily. Self-updating
 messages (queries, subscriptions, `unmountAfter`) do not run while the process
-is down; resume them eagerly with `listActive` if that matters.
+is down; resume them eagerly by paging `listActive` until its cursor is
+absent if that matters.
 
 ## HTTP interactions
 

@@ -21,6 +21,7 @@ import {
   hasPlatformReason,
   leaseStateOf,
   nowMillis,
+  sessionPageLimit,
   storeError,
   type MessageSession,
   type MessageSessionStoreShape,
@@ -196,6 +197,36 @@ export const fileStore = (
         ),
       );
 
+    const idOfFile = (name: string): string => decodeURIComponent(name.slice(0, -".json".length));
+
+    const sessionPage = (
+      after: string | undefined,
+      limit: number,
+    ): Effect.Effect<
+      ReadonlyArray<{ readonly name: string; readonly id: string }>,
+      SessionStoreError
+    > =>
+      fs.readDirectory(root).pipe(
+        Effect.mapError((cause) => storeError("Could not list session directory", cause)),
+        Effect.map((names) =>
+          names
+            .filter((name) => name.endsWith(".json"))
+            .map((name) => ({ name, id: idOfFile(name) }))
+            .filter((entry) => after === undefined || entry.id > after)
+            .sort((left, right) => left.id.localeCompare(right.id))
+            .slice(0, limit),
+        ),
+      );
+
+    const readNamed = (
+      name: string,
+      id: string,
+    ): Effect.Effect<MessageSession, SessionStoreError> =>
+      fs.readFileString(path.join(root, name)).pipe(
+        Effect.mapError((cause) => storeError(`Could not read session ${id}`, cause)),
+        Effect.flatMap((text) => parse(text, `Could not read session ${id}`)),
+      );
+
     return {
       create: (session) => writeNew(session),
       get: (id) => read(id).pipe(Effect.map(Option.fromNullishOr)),
@@ -229,33 +260,49 @@ export const fileStore = (
             return yield* Effect.die(new Error(`close(${id}) cannot fail`));
           if (advanced.session !== current) yield* write(advanced.session);
         }),
-      sweep: (now) =>
-        all().pipe(
-          Effect.flatMap((sessions) =>
-            Effect.reduce(
-              sessions,
-              () => 0,
-              (removed, session) =>
-                session.status === "closed" || isExpired(session, now)
-                  ? removeLease(session.id).pipe(
-                      Effect.andThen(
-                        fs
-                          .remove(fileOf(session.id), { force: true })
-                          .pipe(
-                            Effect.mapError((cause) =>
-                              storeError(`Could not remove session ${session.id}`, cause),
-                            ),
-                          ),
-                      ),
-                      Effect.as(removed + 1),
-                    )
-                  : Effect.succeed(removed),
-            ),
-          ),
-        ),
-      listActive: all().pipe(
-        Effect.map((sessions) => sessions.filter((session) => isActive(session, clock()))),
-      ),
+      sweep: (now, options = {}) =>
+        Effect.gen(function* () {
+          const limit = sessionPageLimit(options.limit);
+          const page = yield* sessionPage(options.cursor, limit);
+          let removed = 0;
+
+          for (const entry of page) {
+            const session = yield* readNamed(entry.name, entry.id);
+            if (session.status !== "closed" && !isExpired(session, now)) continue;
+            yield* removeLease(session.id);
+            yield* fs
+              .remove(fileOf(session.id), { force: true })
+              .pipe(
+                Effect.mapError((cause) =>
+                  storeError(`Could not remove session ${session.id}`, cause),
+                ),
+              );
+            removed += 1;
+          }
+
+          const last = page[page.length - 1];
+          return {
+            removed,
+            ...(page.length === limit && last !== undefined ? { cursor: last.id } : {}),
+          };
+        }),
+      listActive: (options = {}) =>
+        Effect.gen(function* () {
+          const limit = sessionPageLimit(options.limit);
+          const page = yield* sessionPage(options.cursor, limit);
+          const sessions: Array<MessageSession> = [];
+
+          for (const entry of page) {
+            const session = yield* readNamed(entry.name, entry.id);
+            if (isActive(session, clock())) sessions.push(session);
+          }
+
+          const last = page[page.length - 1];
+          return {
+            sessions,
+            ...(page.length === limit && last !== undefined ? { cursor: last.id } : {}),
+          };
+        }),
       acquire: (id, owner, ttlMs) =>
         Effect.gen(function* () {
           const now = clock();

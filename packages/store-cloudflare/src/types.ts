@@ -44,6 +44,7 @@ export interface KVNamespaceLike {
   list(options?: {
     readonly prefix?: string | undefined;
     readonly cursor?: string | undefined;
+    readonly limit?: number | undefined;
   }): Promise<{
     readonly keys: ReadonlyArray<{ readonly name: string }>;
     readonly list_complete: boolean;
