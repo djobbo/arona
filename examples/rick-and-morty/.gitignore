@@ -1,6 +1,9 @@
 # dependencies (bun install)
 node_modules
 
+# local session database
+.arona/
+
 # output
 out
 dist

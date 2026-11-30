@@ -90,13 +90,14 @@ Arona does not add structural components implicitly.
 - stale interactions heal the message from stored state and are dropped
 - slash commands use sessions automatically when the client has a store
 - `decodeProps` hook reattaches live props on resume
-- `@arona/cloudflare` D1 store with SQL CAS and KV store with documented consistency limits
+- `@arona/store-cloudflare` D1 store with SQL CAS and KV store with documented consistency limits
+- `@arona/store-sqlite` Node `node:sqlite` store with the same SQL CAS schema as D1
 - D1 migration SQL and Alchemy v2 D1/KV/Worker wiring guide
-- `@arona/discord/worker` profile with plain Components V2 JSON and no gateway/Resvg
+- `@arona/platform-discord/worker` profile with plain Components V2 JSON and no gateway/Resvg
 - `DiscordWorkerClient`, `SlashCommand`, and `jsonWire`
 - dfx Discord REST transport for JSON operations and multipart uploads
 - runnable Alchemy v2 Cloudflare Worker example with D1 migrations, KV, and the Worker profile
-- `@arona/alchemy` `Discord.Cloudflare.Worker` binds D1/KV and builds a `DiscordWorkerClient` from stack config
+- `@arona/platform-discord-alchemy` `Worker` binds D1/KV and builds a `DiscordWorkerClient` from stack config
 - per-session leases with TTL and renewal in memory, file, D1, and best-effort KV stores
 - HTTP autocomplete hook and dfx-typed Worker command JSON
 - pre-rendered Canvas/File URL support in the Worker profile

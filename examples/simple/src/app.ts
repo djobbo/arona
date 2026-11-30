@@ -14,8 +14,8 @@ import {
   Separator,
   Text,
   TextInput,
-} from "@arona/discord";
-import * as Discord from "@arona/discord";
+} from "@arona/platform-discord";
+import * as Discord from "@arona/platform-discord";
 import { DateTime, Schema } from "effect";
 
 const AppMessage = UiSchema.TaggedEnum({

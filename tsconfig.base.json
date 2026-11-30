@@ -21,15 +21,18 @@
     "paths": {
       "@arona/core": ["./packages/core/src/index.ts"],
       "@arona/core/cli": ["./packages/core/src/cli/index.ts"],
-      "@arona/core/node": ["./packages/core/src/session-node.ts"],
-      "@arona/cloudflare": ["./packages/cloudflare/src/index.ts"],
-      "@arona/alchemy": ["./packages/alchemy/src/index.ts"],
-      "@arona/discord": ["./packages/discord/src/index.ts"],
-      "@arona/discord/testing": ["./packages/discord/src/testing.ts"],
-      "@arona/discord/worker": ["./packages/discord/src/worker.ts"],
-      "@arona/discord/gateway": ["./packages/discord/src/gateway-entry.ts"],
-      "@arona/slack": ["./packages/slack/src/index.ts"],
-      "@arona/slack/testing": ["./packages/slack/src/testing/index.ts"]
+      "@arona/core/node": ["./packages/core/src/session/node.ts"],
+      "@arona/store-cloudflare": ["./packages/store-cloudflare/src/index.ts"],
+      "@arona/store-cloudflare/migrations": ["./packages/store-cloudflare/src/migrations.ts"],
+      "@arona/store-sqlite": ["./packages/store-sqlite/src/index.ts"],
+      "@arona/store-sqlite/migrations": ["./packages/store-sqlite/src/migrations.ts"],
+      "@arona/platform-discord-alchemy": ["./packages/platform-discord-alchemy/src/index.ts"],
+      "@arona/platform-discord": ["./packages/platform-discord/src/index.ts"],
+      "@arona/platform-discord/testing": ["./packages/platform-discord/src/testing/index.ts"],
+      "@arona/platform-discord/worker": ["./packages/platform-discord/src/worker/index.ts"],
+      "@arona/platform-discord/gateway": ["./packages/platform-discord/src/gateway/index.ts"],
+      "@arona/platform-slack": ["./packages/platform-slack/src/index.ts"],
+      "@arona/platform-slack/testing": ["./packages/platform-slack/src/testing/index.ts"]
     },
     "plugins": [
       {

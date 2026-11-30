@@ -16,8 +16,11 @@ pnpm dev
 ## 📦 Packages
 
 - `@arona/core` — the `arona` CLI (Vite+ powered), shared renderer tree, and message lifecycle
-- `@arona/discord` — the Discord Effect UI host, vocabulary, components, and slash commands
-- `@arona/slack` — the Slack Block Kit host, vocabulary, and components
+- `@arona/platform-discord` — the Discord Effect UI host, vocabulary, components, and slash commands
+- `@arona/platform-slack` — the Slack Block Kit host, vocabulary, and components
+- `@arona/store-cloudflare` — D1 and KV session stores
+- `@arona/store-sqlite` — Node SQLite session store
+- `@arona/platform-discord-alchemy` — Alchemy Worker recipe for a Discord bot on Cloudflare
 - `create-arona-app` — the scaffolding CLI
 
 ## 💻 Usage
@@ -31,9 +34,9 @@ import {
   Container,
   SlashCommand,
   Text,
-} from "@arona/discord";
-import * as Discord from "@arona/discord";
-import { Intent } from "@arona/discord";
+} from "@arona/platform-discord";
+import * as Discord from "@arona/platform-discord";
+import { Intent } from "@arona/platform-discord";
 import { NodeRuntime } from "@effect/platform-node";
 import { Telemetry } from "@arona/core";
 import { Config, Effect, Option, Schema } from "effect";
@@ -111,7 +114,7 @@ import {
   renderMessage,
   Section,
   Text,
-} from "@arona/slack";
+} from "@arona/platform-slack";
 import { Config, Effect, Stream } from "effect";
 import { App } from "./app";
 
@@ -148,7 +151,7 @@ NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));
 ```
 
 Slack uses explicit `Blocks`, `Section`, `Actions`, and `Button` containers. See
-`packages/slack/README.md` for composition rules and lifecycle details.
+`packages/platform-slack/README.md` for composition rules and lifecycle details.
 
 ## 🧠 How it works
 
@@ -199,15 +202,15 @@ you want the same operation metrics around your own effects. See
 
 - Session, lease, message-target, message-root and gateway-login lifecycles are
   explicit [`@typeonce/effect-machine`](https://github.com/typeonce-dev/effect-machine)
-  state machines (`packages/core/src/state-machine.ts`,
-  `packages/discord/src/gateway/login.ts`).
+  state machines (`packages/core/src/state-machine/index.ts`,
+  `packages/platform-discord/src/gateway/login.ts`).
 - Property tests cover the session stores, interaction ids, lease protocol,
   target coalescing, the node tree, and gateway/Worker serializer parity.
 - Each machine model is checked with `MachineTest.check`, and a bounded TLA+
   model of the session protocol is model-checked with TLC.
 - The invariant catalogue and the bug-to-test traceability live in
-  [`docs/INVARIANTS.md`](docs/INVARIANTS.md) and
-  [`docs/BUG-REGRESSIONS.md`](docs/BUG-REGRESSIONS.md).
+  [`docs/notes/INVARIANTS.md`](docs/notes/INVARIANTS.md) and
+  [`docs/notes/BUG-REGRESSIONS.md`](docs/notes/BUG-REGRESSIONS.md).
 
 ```bash
 pnpm test          # includes the property tests
@@ -234,7 +237,7 @@ pnpm dev        # watch all packages
 ```
 
 Arona uses the strict `@effect/tsgo` Oxlint preset and the `tsrs` compiler.
-See [`docs/LINTING.md`](docs/LINTING.md) for the rules, the
+See [`docs/notes/LINTING.md`](docs/notes/LINTING.md) for the rules, the
 `unstable-api-usage` warning exception, and the per-command details.
 
 ## 📝 License

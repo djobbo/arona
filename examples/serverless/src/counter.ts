@@ -1,0 +1,39 @@
+import { UiSchema } from "@effect/ui";
+import { ActionRow, Button, Container, Text } from "@arona/platform-discord";
+import * as Discord from "@arona/platform-discord";
+import { SlashCommand } from "@arona/platform-discord";
+import { Schema } from "effect";
+
+const CounterMessage = UiSchema.TaggedEnum({ Clicked: {} });
+
+export const Counter = Discord.component({
+  name: "Counter",
+  props: Schema.Struct({}),
+  model: Schema.Struct({ count: Schema.Finite }),
+  message: CounterMessage,
+}).make({
+  init: () => ({ count: 0 }),
+  update: {
+    Clicked: ($) => $.evolve({ count: (count) => count + 1 }),
+  },
+  view: (h, model) =>
+    Container(h, {
+      children: [
+        Text(h, `# Count: ${model.count}`),
+        ActionRow(h, {
+          children: [
+            Button(h, {
+              style: "Primary",
+              onClick: CounterMessage.Clicked(),
+              children: ["Add one"],
+            }),
+          ],
+        }),
+      ],
+    }),
+});
+
+export const counter = SlashCommand.make("counter", {
+  description: "A resumable counter",
+  component: Counter,
+});

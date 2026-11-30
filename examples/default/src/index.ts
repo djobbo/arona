@@ -1,8 +1,8 @@
 import { Telemetry } from "@arona/core";
-import { DiscordGatewayClient, Intent } from "@arona/discord";
+import { DiscordGatewayClient, Intent } from "@arona/platform-discord";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Option } from "effect";
-import { counter } from "./commands/counter";
+import { counter } from "./counter";
 
 const program = Effect.gen(function* () {
   const config = yield* Config.all({
@@ -31,4 +31,9 @@ const program = Effect.gen(function* () {
   );
 });
 
-NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));
+const telemetry =
+  process.env.NODE_ENV === "production"
+    ? Telemetry.layerFromEnv
+    : Telemetry.layer({ console: true });
+
+NodeRuntime.runMain(program.pipe(Effect.provide(telemetry)));

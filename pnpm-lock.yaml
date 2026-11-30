@@ -291,15 +291,18 @@ importers:
       '@alchemy.run/cloudflare':
         specifier: 2.0.0-beta.87
         version: 2.0.0-beta.87(@effect/platform-node@4.1.6(effect@4.1.6)(redis@6.4.0))(@effect/sql-libsql@4.1.6(effect@4.1.6))(@types/node@26.6.10)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.10)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1))(alchemy@2.0.0-beta.87(@effect/platform-node@4.1.6(effect@4.1.6)(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.10)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1))(effect@4.1.6)(ws@8.23.0))(effect@4.1.6)(typescript@5.9.3)
-      '@arona/alchemy':
-        specifier: workspace:*
-        version: link:../../packages/alchemy
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@arona/discord':
+      '@arona/platform-discord':
         specifier: workspace:*
-        version: link:../../packages/discord
+        version: link:../../packages/platform-discord
+      '@arona/platform-discord-alchemy':
+        specifier: workspace:*
+        version: link:../../packages/platform-discord-alchemy
+      '@arona/store-cloudflare':
+        specifier: workspace:*
+        version: link:../../packages/store-cloudflare
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746(patch_hash=7f1c55936a0640c06471eca8f4d3736dffd90773dd79172c992749d28a3effe5)(effect@4.1.6)
@@ -328,9 +331,9 @@ importers:
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@arona/discord':
+      '@arona/platform-discord':
         specifier: workspace:*
-        version: link:../../packages/discord
+        version: link:../../packages/platform-discord
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746(patch_hash=7f1c55936a0640c06471eca8f4d3736dffd90773dd79172c992749d28a3effe5)(effect@4.1.6)
@@ -353,9 +356,12 @@ importers:
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@arona/discord':
+      '@arona/platform-discord':
         specifier: workspace:*
-        version: link:../../packages/discord
+        version: link:../../packages/platform-discord
+      '@arona/store-sqlite':
+        specifier: workspace:*
+        version: link:../../packages/store-sqlite
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746(patch_hash=7f1c55936a0640c06471eca8f4d3736dffd90773dd79172c992749d28a3effe5)(effect@4.1.6)
@@ -378,9 +384,9 @@ importers:
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@arona/discord':
+      '@arona/platform-discord':
         specifier: workspace:*
-        version: link:../../packages/discord
+        version: link:../../packages/platform-discord
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746(patch_hash=7f1c55936a0640c06471eca8f4d3736dffd90773dd79172c992749d28a3effe5)(effect@4.1.6)
@@ -403,9 +409,9 @@ importers:
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@arona/discord':
+      '@arona/platform-discord':
         specifier: workspace:*
-        version: link:../../packages/discord
+        version: link:../../packages/platform-discord
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746(patch_hash=7f1c55936a0640c06471eca8f4d3736dffd90773dd79172c992749d28a3effe5)(effect@4.1.6)
@@ -428,9 +434,9 @@ importers:
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@arona/slack':
+      '@arona/platform-slack':
         specifier: workspace:*
-        version: link:../../packages/slack
+        version: link:../../packages/platform-slack
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746(patch_hash=7f1c55936a0640c06471eca8f4d3736dffd90773dd79172c992749d28a3effe5)(effect@4.1.6)
@@ -441,56 +447,6 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.10
-      typescript:
-        specifier: 'catalog:'
-        version: 5.9.3
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.8.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.10)(@vitest/ui@5.1.1)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1)
-
-  packages/alchemy:
-    dependencies:
-      '@arona/cloudflare':
-        specifier: workspace:*
-        version: link:../cloudflare
-      '@arona/discord':
-        specifier: workspace:*
-        version: link:../discord
-    devDependencies:
-      '@alchemy.run/cloudflare':
-        specifier: 2.0.0-beta.87
-        version: 2.0.0-beta.87(@effect/platform-node@4.1.6(effect@4.1.6)(redis@6.4.0))(@effect/sql-libsql@4.1.6(effect@4.1.6))(@types/node@26.6.10)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.10)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1))(alchemy@2.0.0-beta.87(@effect/platform-node@4.1.6(effect@4.1.6)(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.10)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1))(effect@4.1.6)(ws@8.23.0))(effect@4.1.6)(typescript@5.9.3)
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.10
-      alchemy:
-        specifier: 2.0.0-beta.87
-        version: 2.0.0-beta.87(@effect/platform-node@4.1.6(effect@4.1.6)(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.10)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1))(effect@4.1.6)(ws@8.23.0)
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.6
-      typescript:
-        specifier: 'catalog:'
-        version: 5.9.3
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.8.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.10)(@vitest/ui@5.1.1)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1)
-
-  packages/cloudflare:
-    dependencies:
-      '@arona/core':
-        specifier: workspace:*
-        version: link:../core
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.10
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.6
-      fast-check:
-        specifier: 'catalog:'
-        version: 4.11.0
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
@@ -557,7 +513,7 @@ importers:
         specifier: 'catalog:'
         version: 1.8.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.10)(@vitest/ui@5.1.1)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1)
 
-  packages/discord:
+  packages/platform-discord:
     dependencies:
       '@arona/core':
         specifier: workspace:*
@@ -594,7 +550,35 @@ importers:
         specifier: 'catalog:'
         version: 1.8.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.10)(@vitest/ui@5.1.1)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1)
 
-  packages/slack:
+  packages/platform-discord-alchemy:
+    dependencies:
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../platform-discord
+      '@arona/store-cloudflare':
+        specifier: workspace:*
+        version: link:../store-cloudflare
+    devDependencies:
+      '@alchemy.run/cloudflare':
+        specifier: 2.0.0-beta.87
+        version: 2.0.0-beta.87(@effect/platform-node@4.1.6(effect@4.1.6)(redis@6.4.0))(@effect/sql-libsql@4.1.6(effect@4.1.6))(@types/node@26.6.10)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.10)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1))(alchemy@2.0.0-beta.87(@effect/platform-node@4.1.6(effect@4.1.6)(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.10)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1))(effect@4.1.6)(ws@8.23.0))(effect@4.1.6)(typescript@5.9.3)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.10
+      alchemy:
+        specifier: 2.0.0-beta.87
+        version: 2.0.0-beta.87(@effect/platform-node@4.1.6(effect@4.1.6)(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.10)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1))(effect@4.1.6)(ws@8.23.0)
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.10)(@vitest/ui@5.1.1)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1)
+
+  packages/platform-slack:
     dependencies:
       '@arona/core':
         specifier: workspace:*
@@ -615,6 +599,50 @@ importers:
       '@types/express':
         specifier: ^5.0.0
         version: 5.0.6
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.10
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.10)(@vitest/ui@5.1.1)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1)
+
+  packages/store-cloudflare:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.10
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.10)(@vitest/ui@5.1.1)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1)
+
+  packages/store-sqlite:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.10

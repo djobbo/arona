@@ -1,5 +1,5 @@
 import { Telemetry } from "@arona/core";
-import { AronaSlackClient, renderMessage } from "@arona/slack";
+import { AronaSlackClient, renderMessage } from "@arona/platform-slack";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Stream } from "effect";
 import { App } from "./app";
@@ -35,4 +35,9 @@ const program = Effect.gen(function* () {
   );
 });
 
-NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));
+const telemetry =
+  process.env.NODE_ENV === "production"
+    ? Telemetry.layerFromEnv
+    : Telemetry.layer({ console: true });
+
+NodeRuntime.runMain(program.pipe(Effect.provide(telemetry)));

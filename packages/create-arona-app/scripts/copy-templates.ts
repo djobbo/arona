@@ -18,6 +18,7 @@ const IGNORED_FILES = [
   ".turbo",
   "node_modules",
   "dist",
+  ".alchemy",
   "vite.config.ts",
   "*.test.ts",
   ".git",

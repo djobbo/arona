@@ -1,0 +1,65 @@
+{
+  "name": "@arona/platform-discord",
+  "version": "0.0.0-dev",
+  "description": "Discord platform host for Arona",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/djobbo/arona.git"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "require": "./dist/index.cjs",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "require": "./dist/testing.cjs",
+      "import": "./dist/testing.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "require": "./dist/worker.cjs",
+      "import": "./dist/worker.js"
+    },
+    "./gateway": {
+      "types": "./dist/gateway.d.ts",
+      "require": "./dist/gateway.cjs",
+      "import": "./dist/gateway.js"
+    }
+  },
+  "scripts": {
+    "build": "vp pack",
+    "dev": "vp pack --watch",
+    "test": "vp test",
+    "check:types": "effect-tsgo tsrs --noEmit",
+    "check:lint": "effect-tsgo vp lint"
+  },
+  "dependencies": {
+    "@arona/core": "workspace:*",
+    "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@resvg/resvg-js": "^2.6.2",
+    "@typeonce/effect-machine": "catalog:",
+    "dfx": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "fast-check": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "^4.1.6",
+    "typescript": "^5.8.3"
+  }
+}

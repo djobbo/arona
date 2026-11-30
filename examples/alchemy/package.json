@@ -13,9 +13,10 @@
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.87",
-    "@arona/alchemy": "workspace:*",
     "@arona/core": "workspace:*",
-    "@arona/discord": "workspace:*",
+    "@arona/platform-discord": "workspace:*",
+    "@arona/platform-discord-alchemy": "workspace:*",
+    "@arona/store-cloudflare": "workspace:*",
     "@effect/ui": "catalog:",
     "alchemy": "2.0.0-beta.87",
     "effect": "catalog:"

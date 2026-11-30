@@ -39,7 +39,7 @@
     "build": "vp pack",
     "dev": "vp pack --watch",
     "test": "vp test",
-    "bench": "ARONA_BENCH=1 vp test --reporter=verbose src/perf.test.ts",
+    "bench": "ARONA_BENCH=1 vp test --reporter=verbose src/session/perf.test.ts",
     "check:types": "effect-tsgo tsrs --noEmit",
     "check:lint": "effect-tsgo vp lint"
   },

@@ -13,7 +13,19 @@ describe("createAronaViteConfig", () => {
     expect(config.build?.sourcemap).toBe(false);
     expect(config.build?.watch).toBeNull();
     expect(config.ssr?.target).toBe("node");
-    expect(config.ssr).toEqual({ target: "node", external: ["@arona/core", "@arona/discord"] });
+    expect(config.ssr).toEqual({
+      target: "node",
+      external: [
+        "@arona/core",
+        "@arona/platform-discord",
+        "@arona/platform-slack",
+        "@arona/store-cloudflare",
+        "@arona/store-cloudflare/migrations",
+        "@arona/store-sqlite",
+        "@arona/store-sqlite/migrations",
+        "@arona/platform-discord-alchemy",
+      ],
+    });
     expect(config.build?.rollupOptions?.output).toMatchObject({
       entryFileNames: "index.js",
       format: "esm",

@@ -1,7 +1,7 @@
-import { DiscordRest, commandSummaries, reloadCommands } from "@arona/discord";
+import { DiscordRest, commandSummaries, reloadCommands } from "@arona/platform-discord";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect } from "effect";
-import { counter } from "./commands/counter.ts";
+import { counter } from "./counter.ts";
 
 const program = Effect.gen(function* () {
   const config = yield* Config.all({

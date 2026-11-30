@@ -14,4 +14,4 @@ purpose: Makes legal transitions visible and exhaustive, prevents the model and
   in hot paths.
 ---
 
-Arona declares session, writer-lease, message-target, message-root, and gateway-login machines this way. `deriveMachineTable` converts a declaration into a pure table for synchronous consumers; lease guards and next values are shared by the effect-machine model and `leaseTransition`. See `packages/core/src/state-machine.ts` and `packages/discord/src/gateway/login.ts`.
+Arona declares session, writer-lease, message-target, message-root, and gateway-login machines this way. `deriveMachineTable` converts a declaration into a pure table for synchronous consumers; lease guards and next values are shared by the effect-machine model and `leaseTransition`. See `packages/core/src/state-machine/index.ts` and `packages/platform-discord/src/gateway/login.ts`.

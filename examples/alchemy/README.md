@@ -25,11 +25,11 @@ pnpm --filter @arona-ex/alchemy deploy
 
 The stack creates:
 
-- a D1 database (`src/resources.ts`) with the migrations from `packages/cloudflare/migrations`
+- a D1 database (`src/resources.ts`) with the migrations from `packages/store-cloudflare/migrations`
 - a KV namespace (`src/resources.ts`) for optional caching
-- a Worker declared by `Discord.Cloudflare.Worker` in `src/api.ts`
+- a Worker declared by `Worker` from `@arona/platform-discord-alchemy` in `src/worker.ts`
 
-`Discord.Cloudflare.Worker` binds D1/KV, constructs a `DiscordWorkerClient`
+`Worker` binds D1/KV, constructs a `DiscordWorkerClient`
 at Worker start, and exposes the HTTP interaction fetch handler. There is no
 hand-written Worker module to keep in sync.
 
@@ -54,7 +54,7 @@ endpoint. Use `DISCORD_DEV_GUILD_ID` for guild-scoped registration.
 
 ## Slow work
 
-`Discord.Cloudflare.Worker` uses inline mode: it supports modals but must
+`Worker` uses inline mode: it supports modals but must
 finish within Discord's three-second deadline. For deferred processing, build
 a raw Worker with `createInteractionsHandler({ defer: true, background:
 (work) => ctx.waitUntil(work) })` and the same D1/KV resources.

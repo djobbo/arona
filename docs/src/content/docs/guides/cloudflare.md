@@ -3,7 +3,7 @@ title: Cloudflare D1 and KV
 description: Durable Arona session stores for Cloudflare, including Alchemy wiring.
 ---
 
-`@arona/cloudflare` provides two `MessageSessionStore` implementations for
+`@arona/store-cloudflare` provides two `MessageSessionStore` implementations for
 Workers:
 
 - `layerD1(env.DB)` — the authoritative store. D1's single primary and SQL CAS
@@ -19,7 +19,7 @@ with Alchemy's async Workers. They do not depend on Node or Alchemy.
 ## Schema
 
 The D1 schema lives in
-`packages/cloudflare/migrations/0001_message_sessions.sql`. Apply it with
+`packages/store-cloudflare/migrations/0001_message_sessions.sql`. Apply it with
 Wrangler's migration flow, or let Alchemy apply it on deploy.
 
 If you prefer runtime setup, `migrateD1(db)` applies the same statements.
@@ -27,23 +27,24 @@ Prefer deploy-time migrations in production.
 
 ## Alchemy v2
 
-Alchemy v2 is Effect-based and currently in beta. `@arona/alchemy` exposes
-`Discord.Cloudflare.Worker`, which binds D1/KV from the stack config and
-constructs a `DiscordWorkerClient` at Worker start:
+Alchemy v2 is Effect-based and currently in beta. `@arona/platform-discord-alchemy`
+exposes `Worker`, which binds D1/KV from the stack config and constructs a
+`DiscordWorkerClient` at Worker start:
 
 ```ts
 // src/resources.ts
 import * as Cloudflare from "@alchemy.run/cloudflare";
+import { migrationsDir } from "@arona/store-cloudflare/migrations";
 
 export const Database = Cloudflare.D1.Database("Sessions", {
-  migrations: "../../packages/cloudflare/migrations",
+  migrations: migrationsDir,
 });
 export const Cache = Cloudflare.KV.Namespace("SessionCache");
 ```
 
 ```ts
-// src/api.ts
-import { Discord } from "@arona/alchemy";
+// src/worker.ts
+import { Worker } from "@arona/platform-discord-alchemy";
 import { Config, Effect } from "effect";
 import { counter } from "./counter";
 import { Cache, Database } from "./resources";
@@ -56,7 +57,7 @@ const config = Effect.runSync(
   }),
 );
 
-export default Discord.Cloudflare.Worker("Api", {
+export default Worker("Api", {
   main: import.meta.url,
   database: Database,
   cache: Cache,
@@ -75,7 +76,7 @@ export default Discord.Cloudflare.Worker("Api", {
 import * as Alchemy from "alchemy";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Effect from "effect/Effect";
-import Api from "./src/api.ts";
+import Api from "./src/worker.ts";
 
 export default Alchemy.Stack(
   "AronaDiscord",
@@ -93,7 +94,7 @@ DiscordWorkerClient(...)` instead of `commands`.
 
 ## Worker profile
 
-`@arona/discord/worker` is the Worker-safe renderer and runtime:
+`@arona/platform-discord/worker` is the Worker-safe renderer and runtime:
 
 - `DiscordWorkerClient` — the shared command/component/session core with an
   HTTP interaction transport.
@@ -102,7 +103,7 @@ DiscordWorkerClient(...)` instead of `commands`.
 - `mountJsonMessage` / `mountJsonSessionMessage` — render through `jsonWire`.
 - `jsonWire` — plain Components V2 JSON, no Node-only rendering.
 
-The Node/gateway entry (`@arona/discord`) uses the same JSON wire plus Resvg
+The Node/gateway entry (`@arona/platform-discord`) uses the same JSON wire plus Resvg
 for local file and Canvas uploads. Choose the entry per runtime; do not import
 the Node barrel from a Worker.
 
@@ -129,14 +130,14 @@ Worker limitations:
   matches Discord's API.
 
 ```ts
-// src/worker.ts
+// src/fetch.ts
 import {
   createInteractionsHandler,
   DiscordRest,
   DiscordWorkerClient,
   SlashCommand,
-} from "@arona/discord/worker";
-import { d1SessionStore } from "@arona/cloudflare";
+} from "@arona/platform-discord/worker";
+import { d1SessionStore } from "@arona/store-cloudflare";
 import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import type { ApiEnv } from "../alchemy.run.ts";
 import { Counter } from "./counter";

@@ -1,5 +1,10 @@
 import { Telemetry } from "@arona/core";
-import { DiscordGatewayClient, DiscordGatewayEvent, Intent, renderMessage } from "@arona/discord";
+import {
+  DiscordGatewayClient,
+  DiscordGatewayEvent,
+  Intent,
+  renderMessage,
+} from "@arona/platform-discord";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Option, Stream } from "effect";
 import { App } from "./app";
@@ -45,4 +50,9 @@ const program = Effect.gen(function* () {
   );
 });
 
-NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));
+const telemetry =
+  process.env.NODE_ENV === "production"
+    ? Telemetry.layerFromEnv
+    : Telemetry.layer({ console: true });
+
+NodeRuntime.runMain(program.pipe(Effect.provide(telemetry)));

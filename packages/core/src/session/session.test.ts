@@ -1,0 +1,210 @@
+import { Cause, Effect, Exit, Option } from "effect";
+import { withSessionLease } from "./lease";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vite-plus/test";
+import { layerFileNode } from "./node";
+import {
+  MessageSessionStore,
+  SessionConflict,
+  SessionLeaseLost,
+  type MessageSession,
+  type MessageSessionStoreShape,
+  encodeInteractionId,
+  layerMemory,
+  makeMemoryStore,
+  makeSessionId,
+  parseInteractionId,
+} from "./index";
+
+const session = (id: string): MessageSession => ({
+  id,
+  version: 0,
+  status: "active",
+  component: "Counter",
+  build: "test",
+  props: { message: "hello" },
+  state: undefined,
+  ephemeral: false,
+  createdAt: 1,
+  updatedAt: 1,
+});
+
+const exercise = (store: MessageSessionStoreShape) =>
+  Effect.gen(function* () {
+    const id = makeSessionId();
+    yield* store.create(session(id));
+
+    const found = yield* store.get(id);
+    expect(Option.isSome(found)).toBe(true);
+
+    const updated = yield* store.update(id, 0, (current) => ({
+      ...current,
+      status: "active",
+      props: { message: "updated" },
+    }));
+    expect(updated.version).toBe(1);
+    expect(updated.props).toEqual({ message: "updated" });
+
+    const conflict = yield* Effect.exit(
+      store.update(id, 0, (current) => ({ ...current, props: { message: "stale" } })),
+    );
+    expect(Exit.isFailure(conflict)).toBe(true);
+    if (Exit.isFailure(conflict)) {
+      expect(Option.getOrUndefined(Cause.findErrorOption(conflict.cause))).toBeInstanceOf(
+        SessionConflict,
+      );
+    }
+
+    const withState = yield* store.setState(id, 1, { "/Counter": { count: 1 } });
+    expect(withState.version).toBe(1);
+    expect(withState.state).toEqual({ "/Counter": { count: 1 } });
+
+    const attached = yield* store.attachMessage(id, {
+      id: "message-1",
+      channelId: "channel-1",
+    });
+    expect(attached.version).toBe(1);
+    expect(attached.message?.id).toBe("message-1");
+
+    const byMessage = yield* store.findByMessage("message-1");
+    expect(Option.getOrUndefined(byMessage)).toBe(id);
+
+    const active = yield* store.listActive;
+    expect(active.map((entry) => entry.id)).toEqual([id]);
+
+    expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);
+    expect(yield* store.renew(id, "owner-a", 1_000)).toBe(true);
+    expect(yield* store.renew(id, "owner-b", 1_000)).toBe(false);
+    expect(yield* store.acquire(id, "owner-b", 1_000)).toBe(false);
+    yield* store.release(id, "owner-a");
+    expect(yield* store.acquire(id, "owner-b", 1_000)).toBe(true);
+    yield* store.release(id, "owner-b");
+
+    yield* store.close(id);
+    const closed = yield* store.get(id);
+    expect(Option.getOrUndefined(closed)?.status).toBe("closed");
+
+    const removed = yield* store.sweep(Date.now());
+    expect(removed).toBe(1);
+    const gone = yield* store.get(id);
+    expect(Option.isNone(gone)).toBe(true);
+  });
+
+const inMemory = <A, E>(program: Effect.Effect<A, E, MessageSessionStore>) =>
+  Effect.runPromise(program.pipe(Effect.provide(layerMemory)));
+
+const inFile = <A, E>(directory: string, program: Effect.Effect<A, E, MessageSessionStore>) =>
+  Effect.runPromise(program.pipe(Effect.provide(layerFileNode(directory))));
+
+describe("MessageSessionStore", () => {
+  it("rejects a write when the caller does not hold the lease", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* makeMemoryStore(() => 5_000);
+        const id = makeSessionId();
+        yield* store.create(session(id));
+        expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);
+
+        const lost = yield* Effect.exit(store.update(id, 0, (current) => current, "owner-b"));
+        expect(Exit.isFailure(lost)).toBe(true);
+        if (Exit.isFailure(lost)) {
+          expect(Option.getOrUndefined(Cause.findErrorOption(lost.cause))).toBeInstanceOf(
+            SessionLeaseLost,
+          );
+        }
+
+        const kept = yield* store.update(id, 0, (current) => current, "owner-a");
+        expect(kept.version).toBe(1);
+        const found = yield* store.get(id);
+        expect(Option.getOrUndefined(found)?.version).toBe(1);
+      }),
+    ));
+
+  it("observes a lost renewal before the leased body finishes", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* makeMemoryStore(() => 5_000);
+        const id = makeSessionId();
+        yield* store.create(session(id));
+        const claimed = yield* withSessionLease({
+          store: {
+            ...store,
+            renew: () => Effect.succeed(false),
+          },
+          sessionId: id,
+          leaseTtlMs: 1_000,
+          use: (lease) =>
+            Effect.gen(function* () {
+              yield* Effect.yieldNow;
+              return yield* lease.lost;
+            }),
+        });
+        expect(Option.isSome(claimed) && claimed.value).toBe(true);
+      }),
+    ));
+
+  it("supports the lifecycle in memory", async () => {
+    await inMemory(
+      Effect.gen(function* () {
+        yield* exercise(yield* MessageSessionStore);
+      }),
+    );
+  });
+
+  it("supports the lifecycle in a file", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "arona-sessions-"));
+    try {
+      await inFile(
+        directory,
+        Effect.gen(function* () {
+          yield* exercise(yield* MessageSessionStore);
+        }),
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a stale update", async () => {
+    await inMemory(
+      Effect.gen(function* () {
+        const store = yield* MessageSessionStore;
+        const id = makeSessionId();
+        yield* store.create(session(id));
+        yield* store.update(id, 0, (current) => current);
+        const result = yield* Effect.exit(store.update(id, 0, (current) => current));
+        expect(Exit.isFailure(result)).toBe(true);
+        if (Exit.isFailure(result)) {
+          const error = Option.getOrUndefined(Cause.findErrorOption(result.cause));
+          expect(error).toBeInstanceOf(SessionConflict);
+          if (error instanceof SessionConflict) {
+            expect(error.expected).toBe(0);
+            expect(error.actual).toBe(1);
+          }
+        }
+      }),
+    );
+  });
+});
+
+describe("interaction ids", () => {
+  it("round-trips the session, version and node key", () => {
+    const id = makeSessionId();
+    const encoded = encodeInteractionId(id, 12, "a3");
+    expect(encoded.length).toBeLessThanOrEqual(100);
+    expect(parseInteractionId(encoded)).toEqual({ sessionId: id, version: 12, key: "a3" });
+  });
+
+  it("keeps explicit custom ids as the key", () => {
+    const parsed = parseInteractionId(encodeInteractionId("abc123", 0, "my.button"));
+    expect(parsed).toEqual({ sessionId: "abc123", version: 0, key: "my.button" });
+  });
+
+  it("ignores foreign ids", () => {
+    expect(parseInteractionId("my.button")).toBeUndefined();
+    expect(parseInteractionId("ar1.short.not-base36.key")).toBeUndefined();
+    expect(parseInteractionId(undefined)).toBeUndefined();
+  });
+});

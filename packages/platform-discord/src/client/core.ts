@@ -1,0 +1,425 @@
+import {
+  parseInteractionId,
+  type AnyComponent,
+  type InteractionIdParts,
+  type MessageSession,
+  type MessageSessionStoreShape,
+  type SessionStoreError,
+} from "@arona/core";
+import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
+import { Clock, Effect, Option, type Layer } from "effect";
+import { DiscordInteractionKind, discordInteractionKind, type DiscordInteraction } from "../model";
+import { mountSessionMessageWith } from "../render/session";
+import type { DiscordMessageRoot } from "../host/root";
+import type { DiscordWire } from "../wire";
+import { jsonWire } from "../wire/json";
+
+export type { AnyComponent } from "@arona/core";
+
+/** The root capabilities the client stores and resumes. */
+export interface InteractionIndexHost {
+  interactionIds(): ReadonlyArray<string>;
+  setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void;
+}
+
+export interface MessageRootLike {
+  readonly uuid: string;
+  readonly sessionId?: string | undefined;
+  readonly closed?: boolean | undefined;
+  readonly sessionVersion?: number | undefined;
+  readonly host?: InteractionIndexHost | undefined;
+  interactionListener(interaction: DiscordInteraction): Effect.Effect<void, unknown>;
+  readonly close: Effect.Effect<void>;
+}
+
+/** Per-component hooks the client uses when it resumes a session. */
+export interface ResumableComponentOptions {
+  /** Rebuilds live props from the stored props and the current interaction. */
+  readonly decodeProps?: (props: unknown, interaction: DiscordInteraction) => unknown;
+  /** Provided again when a restarted process resumes the component. */
+  readonly layer?: Layer.Layer<any, any, any> | undefined;
+}
+
+/** What the HTTP handler needs from a gateway or Worker client. */
+export interface InteractionsClient {
+  readonly sessions?: MessageSessionStoreShape | undefined;
+  readonly build?: string | undefined;
+  handleInteraction(
+    interaction: DiscordInteraction,
+    options?: { readonly fresh?: boolean },
+  ): Effect.Effect<void, unknown>;
+  readonly releaseSessionRoots: Effect.Effect<void>;
+  addRoot(root: DiscordMessageRoot): void;
+  removeInteractionListener(uuid: string): void;
+  registerComponent?(
+    key: string,
+    component: AnyComponent,
+    options?: ResumableComponentOptions,
+  ): void;
+}
+
+/** The client capabilities a command handler can rely on. */
+export interface CommandClient {
+  readonly sessions?: MessageSessionStoreShape | undefined;
+  readonly build: string;
+  readonly wire: DiscordWire;
+  registerComponent(
+    key: string,
+    component: AnyComponent,
+    options?: ResumableComponentOptions,
+  ): void;
+}
+
+/** A command registered with a transport-neutral client core. */
+export interface RegisteredCommand<Json = unknown> {
+  readonly name: string;
+  /** Registration JSON for Discord. */
+  readonly json?: Json;
+  handler(interaction: DiscordInteraction, client: CommandClient): Effect.Effect<void, unknown>;
+  /** The component a resumed message from this command should mount. */
+  readonly session?:
+    | {
+        readonly key: string;
+        readonly component: AnyComponent;
+        readonly decodeProps?: (props: unknown, interaction: DiscordInteraction) => unknown;
+        /** Provided again when a restarted process resumes the component. */
+        readonly layer?: Layer.Layer<any, any, any> | undefined;
+      }
+    | undefined;
+}
+
+export interface DiscordClientOptions {
+  readonly sessions?: MessageSessionStoreShape | undefined;
+  /** Pass `Config.option(...)` directly; `None` disables build checks. */
+  readonly build: Option.Option<string>;
+  readonly wire?: DiscordWire | undefined;
+  /** Commands installed when the client is created. */
+  readonly commands?: ReadonlyArray<RegisteredCommand> | undefined;
+}
+
+export interface DiscordClientShape extends CommandClient {
+  readonly commands: ReadonlyArray<RegisteredCommand>;
+  registerComponent(
+    key: string,
+    component: AnyComponent,
+    options?: ResumableComponentOptions,
+  ): void;
+  addRoot(root: MessageRootLike): void;
+  removeInteractionListener(uuid: string): void;
+  readonly releaseSessionRoots: Effect.Effect<void>;
+  readonly closeRoots: Effect.Effect<void>;
+  handleInteraction(
+    interaction: DiscordInteraction,
+    options?: { readonly fresh?: boolean },
+  ): Effect.Effect<void, unknown>;
+}
+
+export const isWorkerInteractionRef = (
+  value: unknown,
+): value is import("../types").WorkerInteractionRef =>
+  typeof value === "object" && value !== null && "reply" in value;
+
+const interactionType = (interaction: DiscordInteraction): string =>
+  DiscordInteractionKind.$match(discordInteractionKind(interaction), {
+    Command: () => "command",
+    Button: () => "button",
+    Select: () => "select",
+    Modal: () => "modal",
+    Autocomplete: () => "autocomplete",
+    Unknown: () => "unknown",
+  });
+
+/**
+ * Builds the transport-neutral Discord client core: command list, session
+ * registry, rendered-response roots and interaction routing.
+ */
+export const makeDiscordClient = (
+  options: DiscordClientOptions = { build: Option.none() },
+): DiscordClientShape => {
+  const commands = options.commands ?? [];
+  const commandsByName = new Map(commands.map((command) => [command.name, command]));
+  const interactionRoots = new Map<string, MessageRootLike>();
+  const sessionRoots = new Map<string, MessageRootLike>();
+  const byCustomId = new Map<string, MessageRootLike>();
+  const idsByRoot = new Map<string, ReadonlyArray<string>>();
+  const components = new Map<
+    string,
+    { readonly component: AnyComponent; readonly options: ResumableComponentOptions }
+  >();
+  const sessions = options.sessions;
+  const build = Option.getOrUndefined(options.build) ?? "";
+  const wire = options.wire ?? jsonWire;
+
+  const registerComponent = (
+    key: string,
+    component: AnyComponent,
+    componentOptions: ResumableComponentOptions = {},
+  ): void => {
+    const existing = components.get(key);
+    components.set(key, {
+      component,
+      options: { ...existing?.options, ...componentOptions },
+    });
+  };
+
+  const reindex = (root: MessageRootLike, ids: ReadonlyArray<string>): void => {
+    for (const id of idsByRoot.get(root.uuid) ?? []) {
+      if (byCustomId.get(id)?.uuid === root.uuid) byCustomId.delete(id);
+    }
+    idsByRoot.set(root.uuid, ids);
+    for (const id of ids) byCustomId.set(id, root);
+  };
+
+  const unindex = (root: MessageRootLike): void => {
+    reindex(root, []);
+    idsByRoot.delete(root.uuid);
+  };
+
+  const addRoot = (root: MessageRootLike): void => {
+    interactionRoots.set(root.uuid, root);
+    if (root.sessionId !== undefined) sessionRoots.set(root.sessionId, root);
+    root.host?.setInteractionIndex((ids) => reindex(root, ids));
+  };
+
+  const removeInteractionListener = (uuid: string): void => {
+    const root = interactionRoots.get(uuid);
+    interactionRoots.delete(uuid);
+    if (root !== undefined) unindex(root);
+    if (root?.sessionId !== undefined && sessionRoots.get(root.sessionId)?.uuid === root.uuid) {
+      sessionRoots.delete(root.sessionId);
+    }
+  };
+
+  const releaseSessionRoots: Effect.Effect<void> = Effect.suspend(() => {
+    const roots = [...sessionRoots.values()];
+    for (const root of roots) unindex(root);
+    sessionRoots.clear();
+    return Effect.forEach(roots, (root) => root.close, {
+      discard: true,
+      concurrency: "unbounded",
+    });
+  });
+
+  const closeRoots: Effect.Effect<void> = Effect.suspend(() => {
+    const roots = [...interactionRoots.values()];
+    for (const root of roots) unindex(root);
+    interactionRoots.clear();
+    sessionRoots.clear();
+    return Effect.forEach(roots, (root) => root.close, {
+      discard: true,
+      concurrency: "unbounded",
+    });
+  });
+
+  for (const command of commands) {
+    if (command.session === undefined) continue;
+    registerComponent(command.session.key, command.session.component, {
+      ...(command.session.decodeProps === undefined
+        ? {}
+        : { decodeProps: command.session.decodeProps }),
+      ...(command.session.layer === undefined ? {} : { layer: command.session.layer }),
+    });
+  }
+
+  const resumeSession = (
+    interaction: DiscordInteraction,
+    session: MessageSession,
+    heal: boolean,
+  ): Effect.Effect<DiscordMessageRoot | undefined, unknown> =>
+    Effect.gen(function* () {
+      if (sessions === undefined) return undefined;
+
+      const registered = components.get(session.component);
+      if (registered === undefined) return undefined;
+
+      const message = interaction.message;
+      if (message === undefined) return undefined;
+
+      const props = registered.options.decodeProps?.(session.props, interaction) ?? session.props;
+      if (!isWorkerInteractionRef(interaction)) return undefined;
+
+      const { root } = yield* mountSessionMessageWith(
+        wire,
+        interaction,
+        registered.component,
+        props,
+        {
+          store: sessions,
+          session,
+          componentKey: session.component,
+          resume: message,
+          skipInitial: !heal,
+          ...(session.ephemeral ? { ephemeral: true } : {}),
+          ...(registered.options.layer === undefined ? {} : { layer: registered.options.layer }),
+        },
+      );
+      return root;
+    });
+
+  const sessionIsActive = (session: MessageSession, now: number): boolean =>
+    session.status !== "closed" && (session.expiresAt === undefined || session.expiresAt > now);
+
+  const sessionMatchesBuild = (session: MessageSession): boolean =>
+    session.build === "" || build === "" || session.build === build;
+
+  const rootNeedsReplace = (
+    root: MessageRootLike,
+    session: MessageSession,
+    fresh: boolean,
+  ): boolean => fresh || root.closed || root.sessionVersion !== session.version;
+
+  const acknowledgeStale = (interaction: DiscordInteraction): Effect.Effect<void> => {
+    if (!interaction.isRepliable() || interaction.replied || interaction.deferred) {
+      return Effect.void;
+    }
+    return interaction.deferUpdate.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logError("Discord stale interaction acknowledgment failed", cause),
+      ),
+    );
+  };
+
+  const activeSession = (
+    store: MessageSessionStoreShape,
+    parts: InteractionIdParts,
+  ): Effect.Effect<MessageSession | undefined, SessionStoreError> =>
+    Effect.gen(function* () {
+      const found = yield* store.get(parts.sessionId);
+      if (Option.isNone(found)) return undefined;
+      const now = yield* Clock.currentTimeMillis;
+      const session = found.value;
+      return sessionIsActive(session, now) && sessionMatchesBuild(session) ? session : undefined;
+    });
+
+  const rootForSession = (
+    interaction: DiscordInteraction,
+    session: MessageSession,
+    stale: boolean,
+    fresh: boolean,
+  ): Effect.Effect<MessageRootLike | undefined, unknown> =>
+    Effect.gen(function* () {
+      let root = sessionRoots.get(session.id);
+      if (root !== undefined && rootNeedsReplace(root, session, fresh)) {
+        yield* root.close;
+        root = undefined;
+      }
+      return root ?? (yield* resumeSession(interaction, session, stale));
+    });
+
+  const dispatchToRoot = (
+    root: MessageRootLike,
+    interaction: DiscordInteraction,
+    stale: boolean,
+  ): Effect.Effect<void, unknown> =>
+    stale ? acknowledgeStale(interaction) : root.interactionListener(interaction);
+
+  const handleSessionInteraction = (
+    interaction: DiscordInteraction,
+    parts: InteractionIdParts,
+    fresh: boolean,
+  ): Effect.Effect<boolean, unknown> =>
+    Effect.gen(function* () {
+      if (sessions === undefined) return false;
+      const session = yield* activeSession(sessions, parts);
+      if (session === undefined) return false;
+
+      const stale = parts.version !== session.version;
+      const root = yield* rootForSession(interaction, session, stale, fresh);
+      if (root === undefined) return false;
+
+      yield* dispatchToRoot(root, interaction, stale);
+      return true;
+    });
+
+  const handleInteraction = (
+    interaction: DiscordInteraction,
+    interactionOptions: { readonly fresh?: boolean } = {},
+  ): Effect.Effect<void, unknown> => {
+    const type = interactionType(interaction);
+    return withSpan(
+      Effect.gen(function* () {
+        let handled = false;
+
+        if (DiscordInteractionKind.$is("Command")(discordInteractionKind(interaction))) {
+          const command =
+            interaction.commandName === undefined
+              ? undefined
+              : commandsByName.get(interaction.commandName);
+          if (command) {
+            handled = true;
+            yield* withSpan(
+              command.handler(interaction, client).pipe(
+                Effect.tap(() =>
+                  count(TelemetryMetrics.commandsExecuted, 1, {
+                    "messaging.system": "discord",
+                    "arona.command": command.name,
+                  }),
+                ),
+                Effect.tapError(() =>
+                  count(TelemetryMetrics.commandErrors, 1, {
+                    "messaging.system": "discord",
+                    "arona.command": command.name,
+                  }),
+                ),
+              ),
+              TelemetrySpans.command,
+              {
+                attributes: {
+                  "messaging.system": "discord",
+                  "arona.command": command.name,
+                },
+              },
+            );
+          }
+        }
+
+        const parts =
+          interaction.customId === undefined ? undefined : parseInteractionId(interaction.customId);
+        if (!handled && parts !== undefined && sessions !== undefined) {
+          handled = yield* handleSessionInteraction(
+            interaction,
+            parts,
+            interactionOptions.fresh === true,
+          );
+        }
+
+        if (!handled && interaction.customId !== undefined) {
+          const indexed = byCustomId.get(interaction.customId);
+          if (indexed !== undefined) {
+            yield* indexed.interactionListener(interaction);
+            handled = true;
+          }
+        }
+
+        yield* count(TelemetryMetrics.interactions, 1, {
+          "messaging.system": "discord",
+          "arona.interaction.type": type,
+          "arona.handled": handled,
+        });
+      }),
+      TelemetrySpans.interaction,
+      {
+        kind: "consumer",
+        attributes: {
+          "messaging.system": "discord",
+          "arona.interaction.type": type,
+        },
+      },
+    );
+  };
+
+  const client: DiscordClientShape = {
+    sessions,
+    build,
+    wire,
+    commands,
+    registerComponent,
+    addRoot,
+    removeInteractionListener,
+    releaseSessionRoots,
+    closeRoots,
+    handleInteraction,
+  };
+
+  return client;
+};

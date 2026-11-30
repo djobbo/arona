@@ -55,10 +55,10 @@ safety invariants hold, and the temporal properties hold on every behaviour.
 require a refinement mapping and a proof for each store. Instead, the
 implementation is tied to the model by:
 
-1. the explicit transition tables in `packages/core/src/state-machine.ts`,
+1. the explicit transition tables in `packages/core/src/state-machine/index.ts`,
 2. the reference-model property test in
    `packages/core/src/invariants.property.test.ts`,
 3. the differential conformance test across memory, D1 and KV in
-   `packages/cloudflare/src/store.property.test.ts`.
+   `packages/store-cloudflare/src/store.property.test.ts`.
 
-Those tests found several real divergences; see `docs/BUG-REGRESSIONS.md`.
+Those tests found several real divergences; see `docs/notes/BUG-REGRESSIONS.md`.

@@ -1,5 +1,5 @@
-import { mountMessage } from "@arona/slack";
-import { FakeSlackClient, fakeAction, messageRef } from "@arona/slack/testing";
+import { mountMessage } from "@arona/platform-slack";
+import { FakeSlackClient, fakeAction, messageRef } from "@arona/platform-slack/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { App } from "./app";

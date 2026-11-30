@@ -51,7 +51,17 @@ export const createAronaViteConfig = ({
     },
     ssr: {
       target: "node",
-      external: ["@arona/core", "@arona/discord"],
+      // Vite bundles linked workspace packages unless they are listed here.
+      external: [
+        "@arona/core",
+        "@arona/platform-discord",
+        "@arona/platform-slack",
+        "@arona/store-cloudflare",
+        "@arona/store-cloudflare/migrations",
+        "@arona/store-sqlite",
+        "@arona/store-sqlite/migrations",
+        "@arona/platform-discord-alchemy",
+      ],
     },
   };
 };

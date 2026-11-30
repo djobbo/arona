@@ -14,7 +14,7 @@ Discord bots need to re-render a message whenever a button or select changes. Ar
 - **Elm-style components**: a component defines its props, Model, messages, and a pure `update`, then renders markup with a typed `h`.
 - **Typed end to end**: Arona's Discord API types flow through the vocabulary, command options, and interaction payloads.
 - **Effect services**: queries, API calls, and side effects are Effects you can provide and test with Layers.
-- **Host agnostic core**: `@arona/discord` implements a custom `@effect/ui` host, so the same component patterns can target another chat platform.
+- **Host agnostic core**: `@arona/platform-discord` implements a custom `@effect/ui` host, so the same component patterns can target another chat platform.
 
 ## Show me the code!
 
@@ -29,9 +29,9 @@ import {
   Container,
   SlashCommand,
   Text,
-} from "@arona/discord";
-import * as Discord from "@arona/discord";
-import { Intent } from "@arona/discord";
+} from "@arona/platform-discord";
+import * as Discord from "@arona/platform-discord";
+import { Intent } from "@arona/platform-discord";
 import { Config, Effect, Option, Schema } from "effect";
 
 const CounterMessage = UiSchema.TaggedEnum({ ClickedIncrement: {} });
@@ -102,7 +102,7 @@ NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));
 
 Each platform package registers a custom `@effect/ui` host. The host stores the rendered tree as plain data, serializes it into the platform's payloads (Discord Components V2 or Slack Block Kit), and routes each interaction back to the element that generated its id. When a view handler sends a message, Effect UI updates the Model and re-renders only the affected component.
 
-The renderer, message lifecycle, and node tree live in `@arona/core`; `@arona/discord` and `@arona/slack` provide only their platform host, target, vocabulary, and components. See [`packages/slack/README.md`](https://github.com/djobbo/arona/blob/master/packages/slack/README.md) for Slack's explicit `Blocks`/`Section`/`Actions` composition rules.
+The renderer, message lifecycle, and node tree live in `@arona/core`; `@arona/platform-discord` and `@arona/platform-slack` provide only their platform host, target, vocabulary, and components. See [`packages/platform-slack/README.md`](https://github.com/djobbo/arona/blob/master/packages/platform-slack/README.md) for Slack's explicit `Blocks`/`Section`/`Actions` composition rules.
 
 ## Slash commands
 
@@ -347,7 +347,7 @@ Scope.
 
 ## Testing
 
-`@arona/discord/testing` exports a `FakeChannel`, payload finders, and interaction fakes. Tests can mount a component, assert the serialized payload, and dispatch a fake interaction without a Discord connection.
+`@arona/platform-discord/testing` exports a `FakeChannel`, payload finders, and interaction fakes. Tests can mount a component, assert the serialized payload, and dispatch a fake interaction without a Discord connection.
 
 ## Development
 

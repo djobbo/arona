@@ -47,10 +47,10 @@ jobs:
         include:
           - name: "@arona/core"
             folder: packages/core
-          - name: "@arona/discord"
-            folder: packages/discord
-          - name: "@arona/slack"
-            folder: packages/slack
+          - name: "@arona/platform-discord"
+            folder: packages/platform-discord
+          - name: "@arona/platform-slack"
+            folder: packages/platform-slack
           - name: create-arona-app
             folder: packages/create-arona-app
     steps:

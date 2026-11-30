@@ -8,7 +8,7 @@ describe("templatePackageJson", () => {
       scripts: { dev: "arona dev ./src/index.ts", test: "vp test" },
       dependencies: {
         "@arona/core": "workspace:*",
-        "@arona/discord": "workspace:*",
+        "@arona/platform-discord": "workspace:*",
         effect: "catalog:",
         "@effect/ui": "catalog:",
       },
@@ -20,7 +20,7 @@ describe("templatePackageJson", () => {
 
     expect(result.dependencies).toEqual({
       "@arona/core": LOCAL_PACKAGE_VERSION,
-      "@arona/discord": LOCAL_PACKAGE_VERSION,
+      "@arona/platform-discord": LOCAL_PACKAGE_VERSION,
       effect: "4.1.6",
       "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@fb618d45fb6d",
     });

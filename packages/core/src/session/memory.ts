@@ -95,7 +95,9 @@ const outcomeError = (
     leaseLost: () => new SessionLeaseLost({ id, owner: leaseOwner ?? "" }),
   });
 
-export const memoryStore = (clock: () => number = nowMillis): Effect.Effect<MessageSessionStoreShape> =>
+export const memoryStore = (
+  clock: () => number = nowMillis,
+): Effect.Effect<MessageSessionStoreShape> =>
   Effect.gen(function* () {
     const ref = yield* Ref.make<MemoryState>(emptyMemory());
 

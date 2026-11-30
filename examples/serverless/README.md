@@ -31,7 +31,7 @@ the gateway client for this app.
 
 ## State
 
-`src/app.ts` uses the JSON-file `MessageSessionStore` for a runnable local demo.
+`src/handler.ts` uses the JSON-file `MessageSessionStore` for a runnable local demo.
 A real serverless deployment needs a shared durable store; file and memory
 stores are lost across cold starts. Implement the same store contract over
 Postgres, Redis, D1, or DynamoDB.

@@ -6,12 +6,25 @@ const root = path.resolve(__dirname, "../..");
 export default defineConfig({
   resolve: {
     alias: {
-      "@arona/discord/worker": path.resolve(root, "packages/discord/src/worker.ts"),
-      "@arona/discord/testing": path.resolve(root, "packages/discord/src/testing.ts"),
-      "@arona/discord": path.resolve(root, "packages/discord/src/index.ts"),
-      "@arona/cloudflare": path.resolve(root, "packages/cloudflare/src/index.ts"),
-      "@arona/alchemy": path.resolve(root, "packages/alchemy/src/index.ts"),
-      "@arona/core/node": path.resolve(root, "packages/core/src/session-node.ts"),
+      "@arona/platform-discord/worker": path.resolve(
+        root,
+        "packages/platform-discord/src/worker/index.ts",
+      ),
+      "@arona/platform-discord/testing": path.resolve(
+        root,
+        "packages/platform-discord/src/testing/index.ts",
+      ),
+      "@arona/platform-discord": path.resolve(root, "packages/platform-discord/src/index.ts"),
+      "@arona/store-cloudflare/migrations": path.resolve(
+        root,
+        "packages/store-cloudflare/src/migrations.ts",
+      ),
+      "@arona/store-cloudflare": path.resolve(root, "packages/store-cloudflare/src/index.ts"),
+      "@arona/platform-discord-alchemy": path.resolve(
+        root,
+        "packages/platform-discord-alchemy/src/index.ts",
+      ),
+      "@arona/core/node": path.resolve(root, "packages/core/src/session/node.ts"),
       "@arona/core": path.resolve(root, "packages/core/src/index.ts"),
     },
   },

@@ -2,13 +2,7 @@ import { Effect, FileSystem, Option, Path, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import type { FileSystem as FileSystemService } from "effect/FileSystem";
 import type { Path as PathService } from "effect/Path";
-import {
-  LeaseEvent,
-  isExpired,
-  leaseOwnerAt,
-  leaseTransition,
-  type Lease,
-} from "../state-machine";
+import { LeaseEvent, isExpired, leaseOwnerAt, leaseTransition, type Lease } from "../state-machine";
 import {
   SessionAdvance,
   SessionMutation,
@@ -206,12 +200,7 @@ export const fileStore = (
       create: (session) => writeNew(session),
       get: (id) => read(id).pipe(Effect.map(Option.fromNullishOr)),
       update: (id, expectedVersion, update, leaseOwner) =>
-        mutate(
-          id,
-          expectedVersion,
-          SessionMutation.update({ now: clock(), update }),
-          leaseOwner,
-        ),
+        mutate(id, expectedVersion, SessionMutation.update({ now: clock(), update }), leaseOwner),
       setState: (id, expectedVersion, state) =>
         mutate(id, expectedVersion, SessionMutation.setState({ now: clock(), state })),
       attachMessage: (id, message) =>

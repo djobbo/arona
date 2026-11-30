@@ -39,6 +39,7 @@ The store is a Layer. `layerFile` is portable and requires Effect's
 ```ts
 import { MessageSessionStore, layerMemory } from "@arona/core";
 import { layerFileNode } from "@arona/core/node";
+import { layerSqlite, openSqlite } from "@arona/store-sqlite";
 import { Effect } from "effect";
 
 // Tests and a single gateway process.
@@ -46,6 +47,9 @@ const memory = layerMemory;
 
 // Local development, one writer process.
 const files = layerFileNode("./.arona/sessions");
+
+// One Node process, SQL compare-and-swap. Same schema as the D1 store.
+const sqlite = layerSqlite(openSqlite("./.arona/sessions.sqlite"), { migrate: true });
 ```
 
 Every implementation provides `create`, `get`, `update` (version CAS),
@@ -56,7 +60,7 @@ needs those operations; `update` is the concurrency primitive.
 ## Mounting a session
 
 ```ts
-import { mountSessionMessage } from "@arona/discord";
+import { mountSessionMessage } from "@arona/platform-discord";
 import { Effect } from "effect";
 
 const sessions =
@@ -173,8 +177,8 @@ Endpoint URL. It verifies the Ed25519 signature, answers `PING`, and feeds the
 shared core and session store through `DiscordWorkerClient`:
 
 ```ts
-import { createInteractionsHandler } from "@arona/discord";
-import { DiscordWorkerClient } from "@arona/discord/worker";
+import { createInteractionsHandler } from "@arona/platform-discord";
+import { DiscordWorkerClient } from "@arona/platform-discord/worker";
 
 const clientLayer = DiscordWorkerClient.layer({
   sessions,

@@ -5,14 +5,14 @@
   "type": "module",
   "module": "index.ts",
   "scripts": {
-    "dev": "node --experimental-strip-types src/server.ts",
+    "dev": "node --experimental-strip-types src/index.ts",
     "register": "node --experimental-strip-types src/register.ts",
     "test": "vp test",
     "check:types": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
     "@arona/core": "workspace:*",
-    "@arona/discord": "workspace:*",
+    "@arona/platform-discord": "workspace:*",
     "@effect/ui": "catalog:",
     "effect": "catalog:"
   },

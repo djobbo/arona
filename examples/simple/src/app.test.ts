@@ -1,10 +1,10 @@
-import { mountMessage } from "@arona/discord";
+import { mountMessage } from "@arona/platform-discord";
 import {
   asDiscordInteraction,
   FakeChannel,
   fakeButtonInteraction,
   findButtonCustomId,
-} from "@arona/discord/testing";
+} from "@arona/platform-discord/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { App } from "./app";

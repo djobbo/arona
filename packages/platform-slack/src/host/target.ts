@@ -1,0 +1,116 @@
+import { type BotMessageTarget, MessageTargetError, makeBotMessageTarget } from "@arona/core";
+import { Effect } from "effect";
+import * as Context from "effect/Context";
+import * as Layer from "effect/Layer";
+import type {
+  MessageRenderOptions,
+  SlackBlock,
+  SlackMessage,
+  SlackMessageRef,
+  SlackWebClient,
+} from "../types";
+
+/** The Slack message target for one rendered message. */
+export type SlackMessageTarget = BotMessageTarget<SlackMessage, ReadonlyArray<SlackBlock>>;
+
+/**
+ * Creates the Slack message target.
+ *
+ * The shared target keeps only the newest snapshot, so edits that arrive while
+ * Slack is still handling one are coalesced.
+ */
+export const makeSlackMessageTarget = (
+  client: SlackWebClient,
+  ref: SlackMessageRef,
+  options: MessageRenderOptions = {},
+): SlackMessageTarget => {
+  let target: SlackMessageTarget;
+  target = makeBotMessageTarget<SlackMessage, ReadonlyArray<SlackBlock>>({
+    platform: "slack",
+    fingerprint: (snapshot) => JSON.stringify(snapshot),
+    send: (snapshot) =>
+      Effect.suspend(() => {
+        const current = target.message;
+        const blocks = [...snapshot];
+        const fallback = blocks.length === 0 ? " " : undefined;
+
+        if (!current) {
+          const threadTs = options.replyInThread === false ? undefined : (ref.thread_ts ?? ref.ts);
+
+          return client.chat
+            .postMessage({
+              channel: ref.channel,
+              ...(threadTs === undefined ? {} : { thread_ts: threadTs }),
+              blocks,
+              ...(fallback === undefined ? {} : { text: fallback }),
+            })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new MessageTargetError({
+                    message: "Slack chat.postMessage failed",
+                    cause,
+                  }),
+              ),
+              Effect.flatMap((response) =>
+                response.ok === false || !response.ts
+                  ? Effect.fail(
+                      new MessageTargetError({
+                        message: `Slack chat.postMessage failed: ${response.error ?? "missing ts"}`,
+                        cause: new Error("Slack postMessage failed"),
+                      }),
+                    )
+                  : Effect.succeed({
+                      channel: response.channel ?? ref.channel,
+                      ts: response.ts,
+                      raw: response,
+                    }),
+              ),
+            );
+        }
+
+        return client.chat
+          .update({
+            channel: current.channel,
+            ts: current.ts,
+            blocks,
+            ...(fallback === undefined ? {} : { text: fallback }),
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new MessageTargetError({
+                  message: "Slack chat.update failed",
+                  cause,
+                }),
+            ),
+            Effect.flatMap((response) =>
+              response.ok === false
+                ? Effect.fail(
+                    new MessageTargetError({
+                      message: `Slack chat.update failed: ${response.error ?? "unknown"}`,
+                      cause: new Error("Slack update failed"),
+                    }),
+                  )
+                : Effect.succeed(current),
+            ),
+          );
+      }),
+  });
+  return target;
+};
+
+/** The message target service for one rendered Slack message. */
+export class MessageTarget extends Context.Service<MessageTarget, SlackMessageTarget>()(
+  "@arona/platform-slack/MessageTarget",
+) {
+  static readonly layer = (
+    client: SlackWebClient,
+    ref: SlackMessageRef,
+    options: MessageRenderOptions = {},
+  ): Layer.Layer<MessageTarget> =>
+    MessageTarget.fromTarget(makeSlackMessageTarget(client, ref, options));
+
+  static readonly fromTarget = (target: SlackMessageTarget): Layer.Layer<MessageTarget> =>
+    Layer.succeed(MessageTarget, target);
+}
