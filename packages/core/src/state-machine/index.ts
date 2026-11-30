@@ -1,26 +1,29 @@
-import { Machine } from "@typeonce/effect-machine";
-import { Data, Schema } from "effect";
+import { Data } from "effect";
+import { createMachine, type AnyStateMachine } from "xstate";
 
 /**
  * Explicit state machines for the parts of Arona whose correctness depends on
  * ordering: a stored message session, its writer lease, and a message target.
  *
- * The machines are declared with `@typeonce/effect-machine`, so the topology,
- * event protocol and guards are schema-first and type-checked. The pure tables
- * consumed by stores are derived from those declarations instead of being
- * maintained by hand. The same models are checked by `machines.test.ts`.
+ * The machines are declared with XState 6 (`createMachine`) and hosted by
+ * `@xstate/effect` where they need to run. The pure tables consumed by stores
+ * are derived from those declarations with `deriveMachineTable` instead of
+ * being maintained by hand. `machines.test.ts` checks each table against its
+ * declaration, and `actor.test.ts` runs the session machine through
+ * `@xstate/effect`.
  *
  * The session/lease tables are also mirrored by the bounded TLA+ model in
  * `specs/SessionStore.tla`.
  */
 
 /* -------------------------------------------------------------------------- */
-/* Generic table derived from an effect-machine declaration                   */
+/* Generic table derived from an XState declaration                           */
 /* -------------------------------------------------------------------------- */
 
 export interface StateMachineTable<State extends string, Event extends string> {
   readonly initial: State;
   readonly states: ReadonlyArray<State>;
+  readonly events: ReadonlyArray<Event>;
   readonly terminal: ReadonlyArray<State>;
   readonly edges: ReadonlyArray<{
     readonly from: State;
@@ -76,35 +79,8 @@ const includes = <Value extends string>(
   candidate: string,
 ): candidate is Value => values.some((value) => value === candidate);
 
-const eventNameOf = (trigger: unknown): string | undefined => {
-  if (typeof trigger !== "object" || trigger === null) return undefined;
-  if (!("type" in trigger) || trigger.type !== "event") return undefined;
-  if (!("event" in trigger) || typeof trigger.event !== "string") return undefined;
-  return trigger.event;
-};
-
-const targetNameOf = (branch: unknown): string | undefined => {
-  if (typeof branch !== "object" || branch === null) return undefined;
-  if (!("target" in branch) || typeof branch.target !== "string") return undefined;
-  return branch.target;
-};
-
-type TransitionDefinition = Machine.Machine.TransitionDefinition;
-
-interface TableDefinition {
-  readonly source: string;
-  readonly trigger: TransitionDefinition["trigger"];
-  readonly branches: TransitionDefinition["branches"];
-}
-
-const tableDefinition = (definition: TransitionDefinition): TableDefinition => ({
-  source: definition.source,
-  trigger: definition.trigger,
-  branches: definition.branches,
-});
-
 /**
- * Builds the runtime transition table from the machine's declared transitions.
+ * Builds the runtime transition table from an XState declaration.
  *
  * A declaration that names a state or event the caller does not know is a
  * programming error, not a silently ignored edge, so it throws during module
@@ -121,48 +97,52 @@ const known = <Value extends string>(
   return candidate;
 };
 
-const edgesForDefinition = <State extends string, Event extends string>(
-  definition: TableDefinition,
-  states: ReadonlyArray<State>,
-  events: ReadonlyArray<Event>,
-): ReadonlyArray<{ readonly from: State; readonly event: Event; readonly to: State }> => {
-  const event = eventNameOf(definition.trigger);
-  if (event === undefined) return [];
-  const from = known(states, definition.source, "source state");
-  const knownEvent = known(events, event, "event");
-
-  return definition.branches.flatMap((branch) => {
-    const target = targetNameOf(branch);
-    if (target === undefined) return [];
-    return [{ from, event: knownEvent, to: known(states, target, "target state") }];
-  });
-};
-
-const buildTable = <State extends string, Event extends string>(options: {
+/**
+ * Derives a runtime transition table from an XState 6 machine declaration.
+ * The table is a pure value, so consumers that cannot run an Effect (stores,
+ * synchronous lifecycle objects) still share the machine's single topology.
+ *
+ * Only the legal `from -> event -> to` edges are exposed. Guards and context
+ * assignment stay in Effect-side pure functions (see `leaseTransition`), which
+ * keeps the table cheap for synchronous callers.
+ */
+export const deriveMachineTable = <State extends string, Event extends string>(options: {
   readonly initial: State;
   readonly states: ReadonlyArray<State>;
   readonly events: ReadonlyArray<Event>;
   readonly terminal: ReadonlyArray<State>;
-  readonly definitions: ReadonlyArray<TransitionDefinition>;
+  readonly machine: AnyStateMachine;
 }): StateMachineTable<State, Event> => {
-  const edges = options.definitions.flatMap((declaration) =>
-    edgesForDefinition(tableDefinition(declaration), options.states, options.events),
-  );
+  const seen = new Set<string>();
+  const edges: Array<{ readonly from: State; readonly event: Event; readonly to: State }> = [];
+
+  for (const node of Object.values(options.machine.states)) {
+    const from = known(options.states, node.key, "source state");
+    for (const [eventType, definitions] of node.transitions) {
+      // XState emits internal completion events for invoked actors; they are
+      // not part of the public event protocol the table exposes.
+      if (eventType.startsWith("xstate.")) continue;
+      const event = known(options.events, eventType, "event");
+      for (const definition of definitions) {
+        for (const target of definition.target ?? []) {
+          const to = known(options.states, target.key, "target state");
+          const key = `${from}\u0000${event}\u0000${to}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          edges.push({ from, event, to });
+        }
+      }
+    }
+  }
 
   return {
     initial: options.initial,
     states: options.states,
+    events: options.events,
     terminal: options.terminal,
     edges,
   };
 };
-
-/**
- * Derives a runtime transition table from a schema-first `@typeonce/effect-machine`
- * declaration. The table is a pure value, so consumers that cannot run an
- * Effect (stores, synchronous lifecycle objects) still share the single model.
- */
-export const deriveMachineTable = buildTable;
 
 /* -------------------------------------------------------------------------- */
 /* Message session lifecycle                                                  */
@@ -180,14 +160,6 @@ export type SessionEvent =
   | "messageAttached"
   | "close"
   | "sweep";
-
-const SessionMachineEvents = Machine.events({
-  stateStored: {},
-  interactionStored: {},
-  messageAttached: {},
-  close: {},
-  sweep: {},
-});
 
 /**
  * Stored session lifecycle.
@@ -208,14 +180,9 @@ const SessionMachineEvents = Machine.events({
  * session rejects every mutation except `close` and `sweep`; that is what
  * makes "closed" terminal instead of a hint.
  */
-export const sessionModel = Machine.make({
+export const sessionModel = createMachine({
   id: "arona/session",
-  root: Machine.state({
-    states: { pending: {}, active: {}, closed: {}, gone: {} },
-  }),
-  events: SessionMachineEvents,
-}).handle({
-  initial: { target: "pending" },
+  initial: "pending",
   states: {
     pending: {
       on: {
@@ -245,13 +212,14 @@ export const sessionModel = Machine.make({
   },
 });
 
-export const sessionMachine: StateMachineTable<SessionStatus | Gone, SessionEvent> = buildTable({
-  initial: "pending",
-  states: ["pending", "active", "closed", GONE],
-  events: ["stateStored", "interactionStored", "messageAttached", "close", "sweep"],
-  terminal: [GONE],
-  definitions: Machine.transitionDefinitions(sessionModel),
-});
+export const sessionMachine: StateMachineTable<SessionStatus | Gone, SessionEvent> =
+  deriveMachineTable({
+    initial: "pending",
+    states: ["pending", "active", "closed", GONE],
+    events: ["stateStored", "interactionStored", "messageAttached", "close", "sweep"],
+    terminal: [GONE],
+    machine: sessionModel,
+  });
 
 /** Derived expiry: an expired session is logically `gone` even before sweep. */
 export const isExpired = (
@@ -341,53 +309,26 @@ const mayRelease = (state: Held, event: ReleasePayload): boolean => state.owner 
 
 const mayExpire = (state: Held, event: ExpirePayload): boolean => state.until <= event.now;
 
-const LeaseMachineEvents = Machine.events({
-  acquire: { owner: Schema.String, ttlMs: Schema.Finite, now: Schema.Finite },
-  renew: { owner: Schema.String, ttlMs: Schema.Finite, now: Schema.Finite },
-  release: { owner: Schema.String },
-  expire: { now: Schema.Finite },
-});
-
-export const leaseModel = Machine.make({
+/**
+ * The lease topology. Guards and next values live in the pure functions above
+ * and are applied by `leaseTransition`, so the table stays synchronous while
+ * XState owns the legal state graph.
+ */
+export const leaseModel = createMachine({
   id: "arona/lease",
-  root: Machine.state({
-    states: {
-      free: {},
-      held: { fields: { owner: Schema.String, until: Schema.Finite } },
-    },
-  }),
-  events: LeaseMachineEvents,
-}).handle({
-  initial: { target: "free" },
+  initial: "free",
   states: {
     free: {
       on: {
-        acquire: {
-          target: "held",
-          data: ({ event }) => heldAfterAcquire(event),
-        },
+        acquire: { target: "held" },
       },
     },
     held: {
       on: {
-        acquire: {
-          target: "held",
-          data: ({ event }) => heldAfterAcquire(event),
-          guard: ({ state, event }) => mayAcquire(state, event),
-        },
-        renew: {
-          target: "held",
-          data: ({ state, event }) => heldAfterRenew(state, event),
-          guard: ({ state, event }) => mayRenew(state, event),
-        },
-        release: {
-          target: "free",
-          guard: ({ state, event }) => mayRelease(state, event),
-        },
-        expire: {
-          target: "free",
-          guard: ({ state, event }) => mayExpire(state, event),
-        },
+        acquire: { target: "held" },
+        renew: { target: "held" },
+        release: { target: "free" },
+        expire: { target: "free" },
       },
     },
   },
@@ -401,7 +342,7 @@ export const leaseMachine: StateMachineTable<LeaseStatus, LeaseEventName> = deri
   states: ["free", "held"],
   events: ["acquire", "renew", "release", "expire"],
   terminal: [],
-  definitions: Machine.transitionDefinitions(leaseModel),
+  machine: leaseModel,
 });
 
 const leaseStatusOf = LeaseState.$match({
@@ -434,7 +375,8 @@ const denied = (state: LeaseState): LeaseTransition => ({ state, ok: false, chan
  * 5. TTL is measured from the caller's `now`; an expired lease is free.
  *
  * The legal source states come from `leaseMachine`; the guards and next values
- * are the same pure functions the effect-machine model declares.
+ * are the pure `may*` and `heldAfter*` functions above, shared with the model
+ * tests and the reference property model.
  */
 export const leaseTransition = (state: LeaseState, event: LeaseEvent): LeaseTransition => {
   if (!canTransition(leaseMachine, leaseStatusOf(state), leaseEventName(event))) {
@@ -472,13 +414,6 @@ export const leaseOwnerAt = (state: LeaseState, now: number): string | undefined
 export type TargetState = "idle" | "sending" | "closed";
 export type TargetEvent = "drain" | "sent" | "failed" | "close";
 
-const TargetMachineEvents = Machine.events({
-  drain: {},
-  sent: {},
-  failed: {},
-  close: {},
-});
-
 /**
  * The target keeps at most one in-flight platform request.
  *
@@ -491,12 +426,9 @@ const TargetMachineEvents = Machine.events({
  * `closed` is terminal. `sent`/`failed` always return to `idle` so a failed
  * send can be retried; only a successful send may advance `lastSent`.
  */
-export const targetModel = Machine.make({
+export const targetModel = createMachine({
   id: "arona/message-target",
-  root: Machine.state({ states: { idle: {}, sending: {}, closed: {} } }),
-  events: TargetMachineEvents,
-}).handle({
-  initial: { target: "idle" },
+  initial: "idle",
   states: {
     idle: {
       on: {
@@ -519,12 +451,12 @@ export const targetModel = Machine.make({
   },
 });
 
-export const targetMachine: StateMachineTable<TargetState, TargetEvent> = buildTable({
+export const targetMachine: StateMachineTable<TargetState, TargetEvent> = deriveMachineTable({
   initial: "idle",
   states: ["idle", "sending", "closed"],
   events: ["drain", "sent", "failed", "close"],
   terminal: ["closed"],
-  definitions: Machine.transitionDefinitions(targetModel),
+  machine: targetModel,
 });
 
 /* -------------------------------------------------------------------------- */
@@ -533,11 +465,6 @@ export const targetMachine: StateMachineTable<TargetState, TargetEvent> = buildT
 
 export type RootState = "open" | "closing" | "closed";
 export type RootEvent = "close" | "closed";
-
-const RootMachineEvents = Machine.events({
-  close: {},
-  closed: {},
-});
 
 /**
  * Closing a root is idempotent and single-flight.
@@ -548,12 +475,9 @@ const RootMachineEvents = Machine.events({
  *     └──────────────close───────────────┘
  * ```
  */
-export const rootModel = Machine.make({
+export const rootModel = createMachine({
   id: "arona/message-root",
-  root: Machine.state({ states: { open: {}, closing: {}, closed: {} } }),
-  events: RootMachineEvents,
-}).handle({
-  initial: { target: "open" },
+  initial: "open",
   states: {
     open: {
       on: {
@@ -573,10 +497,10 @@ export const rootModel = Machine.make({
   },
 });
 
-export const rootMachine: StateMachineTable<RootState, RootEvent> = buildTable({
+export const rootMachine: StateMachineTable<RootState, RootEvent> = deriveMachineTable({
   initial: "open",
   states: ["open", "closing", "closed"],
   events: ["close", "closed"],
   terminal: ["closed"],
-  definitions: Machine.transitionDefinitions(rootModel),
+  machine: rootModel,
 });

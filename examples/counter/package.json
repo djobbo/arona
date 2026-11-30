@@ -1,0 +1,21 @@
+{
+  "name": "@arona-ex/counter",
+  "private": true,
+  "description": "The smallest Arona Discord bot: one slash command with a counter button",
+  "type": "module",
+  "scripts": {
+    "dev": "arona dev ./src/index.ts",
+    "build": "arona build ./src/index.ts",
+    "check:types": "effect-tsgo tsrs --noEmit"
+  },
+  "dependencies": {
+    "@arona/core": "workspace:*",
+    "@arona/platform-discord": "workspace:*",
+    "@effect/ui": "catalog:",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}

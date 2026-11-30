@@ -13,8 +13,12 @@ export default defineConfig({
       // so keep the diagnostic visible without failing every check.
       // `@effect/ui` is allowed as an experimental API in tsconfig.base.json.
       "effecttsgo/unstable-api-usage": "warn",
+      // Ratstack fence: an `any`/`unknown` error or requirements channel hides
+      // the interface. Targeted overrides live at erased external boundaries
+      // with a written reason.
+      "effecttsgo/any-unknown-in-error-context": "error",
     },
     options: { typeAware: true, typeCheck: true },
-    ignorePatterns: ["**/dist/**", "**/templates/**", "docs/**", "**/.astro/**"],
+    ignorePatterns: ["**/dist/**", "**/templates/**", "docs/**", "**/.astro/**", "**/.agents/**"],
   },
 });

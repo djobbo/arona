@@ -27,11 +27,11 @@ export interface MountBotMessageOptions<Host, Message, Snapshot, Interaction, Pr
   readonly target: MessageTarget<Message, Snapshot>;
   readonly container: unknown;
   /** Renderer, host and application layers for this message. */
-  readonly layer: LayerType.Layer<R, any, any>;
+  readonly layer: LayerType.Layer<R, never, never>;
   readonly onInteraction: (
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
-  ) => Effect.Effect<void, unknown>;
+  ) => Effect.Effect<void>;
   readonly client: MessageRootClient | undefined;
   readonly renderOptions: MessageRenderOptions;
   /** Models from `Root.snapshot` to resume instead of calling `init`. */
@@ -84,6 +84,7 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
 
       const program = Effect.gen(function* () {
         const root = yield* withSpan(
+          // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- @effect/ui erases the component's service type through AnyComponent; the supplied layer provides it here.
           Renderer.mount(options.component, options.props, container, { state: options.state }),
           TelemetrySpans.messageMount,
           { attributes },

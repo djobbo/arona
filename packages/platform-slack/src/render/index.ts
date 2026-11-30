@@ -25,7 +25,7 @@ export class SlackRenderError extends Schema.TaggedError<
 export interface MountMessageOptions extends MessageRenderOptions {
   /** Defaults to the client attached to an Arona Slack message. */
   readonly client?: SlackWebClient;
-  readonly layer?: LayerType.Layer<any, any, any> | undefined;
+  readonly layer?: LayerType.Layer<any, never, never> | undefined;
 }
 
 const webClientOf = (
@@ -88,7 +88,11 @@ export const mountMessage = <
       target,
       container: host.container,
       layer,
-      onInteraction: (payload) => host.dispatchInteraction(payload).pipe(Effect.asVoid),
+      onInteraction: (payload) =>
+        host.dispatchInteraction(payload).pipe(
+          Effect.asVoid,
+          Effect.catchCause((cause) => Effect.logError("Slack interaction dispatch failed", cause)),
+        ),
       client: ref.arona?.client,
       renderOptions: options,
     });

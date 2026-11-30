@@ -32,7 +32,7 @@ export interface BotMessageRootOptions<Host, Message, Snapshot, Interaction> {
   readonly interaction: (
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
-  ) => Effect.Effect<void, unknown>;
+  ) => Effect.Effect<void>;
   /** Encodes the mounted tree's current models for a later resume. */
   readonly snapshot: Effect.Effect<Renderer.State>;
   readonly session?: RootSession | undefined;
@@ -55,7 +55,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   readonly #interaction: (
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
-  ) => Effect.Effect<void, unknown>;
+  ) => Effect.Effect<void>;
   readonly #client: MessageRootClient | undefined;
   readonly #snapshot: Effect.Effect<Renderer.State>;
   readonly #interactionLock = Semaphore.makeUnsafe(1);
@@ -105,7 +105,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   }
 
   /** Routes one platform interaction through the root's serialized handler. */
-  get interactionListener(): (interaction: Interaction) => Effect.Effect<void, unknown> {
+  get interactionListener(): (interaction: Interaction) => Effect.Effect<void> {
     return (interaction) =>
       this.#interactionLock.withPermits(1)(
         Effect.suspend(() => {

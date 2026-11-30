@@ -1,9 +1,21 @@
 import { DiscordConfig, DiscordREST, DiscordRESTMemoryLive } from "dfx";
 import type { DiscordRESTError } from "dfx/DiscordREST";
 import * as Discord from "dfx/types";
-import { Context, Effect, Layer, Redacted, Schema } from "effect";
+import { Context, Duration, Effect, Layer, Redacted, Schema } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type { DiscordComponent, MessageAttachment } from "../model";
+
+/**
+ * How long one Discord REST call may wait before it fails.
+ *
+ * One value covers every call path to Discord. Override it at composition with
+ * `DiscordRest.layer({ timeout })` or by providing this reference; the default
+ * is a conservative guess until a production latency baseline exists.
+ */
+export const DiscordRestTimeout = Context.Reference<Duration.Duration>(
+  "@arona/platform-discord/DiscordRestTimeout",
+  { defaultValue: () => Duration.seconds(30) },
+);
 
 /** The subset of the Discord REST API Arona needs. */
 export interface DiscordRestOptions {
@@ -11,6 +23,8 @@ export interface DiscordRestOptions {
   readonly token: Redacted.Redacted<string>;
   /** Defaults to `https://discord.com/api/v10`. */
   readonly apiBase?: string | undefined;
+  /** Overrides the provider timeout for every call made by this client. */
+  readonly timeout?: Duration.Input | undefined;
 }
 
 /** A message or interaction response payload from the renderer. */
@@ -128,6 +142,7 @@ export interface DiscordRestShape {
 const makeRest = (): Effect.Effect<DiscordRestShape, never, DiscordREST> =>
   Effect.gen(function* () {
     const rest = yield* DiscordREST;
+    const timeout = yield* DiscordRestTimeout;
 
     const run = <A>(
       operation: string,
@@ -142,6 +157,17 @@ const makeRest = (): Effect.Effect<DiscordRestShape, never, DiscordREST> =>
               cause,
             }),
         ),
+        Effect.timeoutOrElse({
+          duration: timeout,
+          orElse: () =>
+            Effect.fail(
+              new DiscordRestError({
+                operation,
+                message: `Discord REST operation ${operation} timed out after ${Duration.toMillis(timeout)}ms`,
+                cause: new Error("Discord REST timeout"),
+              }),
+            ),
+        }),
       );
 
     const withFiles = <A>(
@@ -267,6 +293,13 @@ export class DiscordRest extends Context.Service<DiscordRest, DiscordRestShape>(
   "@arona/platform-discord/DiscordRest",
 ) {
   /** Provides a REST client for the lifetime of the layer's Scope. */
-  static readonly layer = (options: DiscordRestOptions): Layer.Layer<DiscordRest> =>
-    Layer.effect(DiscordRest, makeRest()).pipe(Layer.provide(restLayer(options)));
+  static readonly layer = (options: DiscordRestOptions): Layer.Layer<DiscordRest> => {
+    const build =
+      options.timeout === undefined
+        ? makeRest()
+        : makeRest().pipe(
+            Effect.provideService(DiscordRestTimeout, Duration.fromInputUnsafe(options.timeout)),
+          );
+    return Layer.effect(DiscordRest, build).pipe(Layer.provide(restLayer(options)));
+  };
 }

@@ -37,9 +37,9 @@ const interaction = () => {
   return { ref, calls, message };
 };
 
-const run = <A>(effect: Effect.Effect<A, unknown>): Promise<A> => Effect.runPromise(effect);
+const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect);
 
-const withTarget = <A>(target: DiscordMessageTarget, effect: Effect.Effect<A, unknown>) =>
+const withTarget = <A, E>(target: DiscordMessageTarget, effect: Effect.Effect<A, E>) =>
   Effect.scoped(
     Effect.gen(function* () {
       yield* Effect.forkScoped(target.run);

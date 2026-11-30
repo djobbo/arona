@@ -20,7 +20,7 @@ is the store shape the Discord client accepts.
 import { migrateSqlite, openSqlite, sqliteSessionStore } from "@arona/store-sqlite";
 
 const db = openSqlite(".arona/sessions.sqlite");
-yield* migrateSqlite(db);
+yield * migrateSqlite(db);
 const sessions = sqliteSessionStore(db);
 ```
 

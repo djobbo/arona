@@ -195,12 +195,12 @@ catalogs:
     '@effect/ui':
       specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746
       version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746
-    '@typeonce/effect-machine':
-      specifier: 0.48.0
-      version: 0.48.0
     '@types/node':
       specifier: ^26.6.10
       version: 26.6.10
+    '@xstate/effect':
+      specifier: 1.0.0-beta.3
+      version: 1.0.0-beta.3
     dfx:
       specifier: 1.1.2
       version: 1.1.2
@@ -222,6 +222,9 @@ catalogs:
     vite-plus:
       specifier: 1.8.0
       version: 1.8.0
+    xstate:
+      specifier: 6.0.0-beta.6
+      version: 6.0.0-beta.6
 
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@8.3.8001
@@ -325,6 +328,28 @@ importers:
       vite-plus:
         specifier: 'catalog:'
         version: 1.8.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.10)(@vitest/ui@5.1.1)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1)
+
+  examples/counter:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../../packages/platform-discord
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746(patch_hash=7f1c55936a0640c06471eca8f4d3736dffd90773dd79172c992749d28a3effe5)(effect@4.1.6)
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.10
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
 
   examples/default:
     dependencies:
@@ -462,15 +487,18 @@ importers:
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746(patch_hash=7f1c55936a0640c06471eca8f4d3736dffd90773dd79172c992749d28a3effe5)(effect@4.1.6)
-      '@typeonce/effect-machine':
+      '@xstate/effect':
         specifier: 'catalog:'
-        version: 0.48.0(effect@4.1.6)
+        version: 1.0.0-beta.3(@oxlint/plugins@1.94.0)(effect@4.1.6)(xstate@6.0.0-beta.6)
       dotenv:
         specifier: ^16.5.0
         version: 16.6.1
       vite:
         specifier: 'catalog:'
         version: '@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.10)(esbuild@0.27.7)(jiti@2.7.0)(terser@5.51.4)(typescript@5.9.3)(yaml@2.9.1)'
+      xstate:
+        specifier: 'catalog:'
+        version: 6.0.0-beta.6
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -527,12 +555,15 @@ importers:
       '@resvg/resvg-js':
         specifier: ^2.6.2
         version: 2.6.2
-      '@typeonce/effect-machine':
+      '@xstate/effect':
         specifier: 'catalog:'
-        version: 0.48.0(effect@4.1.6)
+        version: 1.0.0-beta.3(@oxlint/plugins@1.94.0)(effect@4.1.6)(xstate@6.0.0-beta.6)
       dfx:
         specifier: 'catalog:'
         version: 1.1.2(effect@4.1.6)
+      xstate:
+        specifier: 'catalog:'
+        version: 6.0.0-beta.6
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -2787,12 +2818,6 @@ packages:
   '@tybys/wasm-util@0.10.5':
     resolution: {integrity: sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA==}
 
-  '@typeonce/effect-machine@0.48.0':
-    resolution: {integrity: sha512-5rHA4ORqwQtfmuwcpz2PVlpbCJcw3AXlOTRN+ZO3XEEN3tlj0WRO5RhTHkIGhZl3318twlAWrkKR9Yja6XEjzQ==}
-    engines: {node: '>=20'}
-    peerDependencies:
-      effect: ^4.0.0
-
   '@types/aria-query@5.0.4':
     resolution: {integrity: sha512-rfT93uj5s0PRL7EzccGMs3brplhcrghnDoV26NqKhCAS1hVo+WdNsPvE/yb6ilfr5hi2MEk6d5EWJTKdxg8jVw==}
 
@@ -3056,6 +3081,16 @@ packages:
     engines: {node: '>=20.0.0'}
     cpu: [x64]
     os: [win32]
+
+  '@xstate/effect@1.0.0-beta.3':
+    resolution: {integrity: sha512-7ajF2zFjNPZHKL8x9CrwIfzhLt8D0aIKNea9LwTieXZrtbcbydixXxSrEJkYXrHNQ3W6t5dQCTFn5tcm1x2wzg==}
+    peerDependencies:
+      '@oxlint/plugins': ^1.76.0
+      effect: ^4.0.0
+      xstate: ^6.0.0-beta.4
+    peerDependenciesMeta:
+      '@oxlint/plugins':
+        optional: true
 
   '@yuku-core/binding-android-arm64@0.19.0':
     resolution: {integrity: sha512-wdL2XmTiZixAOaHk9Z0JJZ8u9Qm8d333Zjpc6gaxXFX+UR5BlsfxZ7a2+2Rm71pamppsPYGUGFq2oVLbh6DISw==}
@@ -4883,6 +4918,10 @@ packages:
       utf-8-validate:
         optional: true
 
+  xstate@6.0.0-beta.6:
+    resolution: {integrity: sha512-6LYHwgo57mF6hMB7sTmmJFiSpOaaKElN6BdM1IiqQ3C2abaZvxWQZTQd2PbaoAKMRLtVMdi4GwlMu2a4Gr2xuQ==}
+    hasBin: true
+
   xxhash-wasm@1.1.0:
     resolution: {integrity: sha512-147y/6YNh+tlp6nd/2pWq38i9h6mz/EuQ6njIrmW8D1BS5nCqs0P6DG+m6zTGnNz5I+uhZ0SHxBs9BsPrwcKDA==}
 
@@ -6451,10 +6490,6 @@ snapshots:
       tslib: 2.9.1
     optional: true
 
-  '@typeonce/effect-machine@0.48.0(effect@4.1.6)':
-    dependencies:
-      effect: 4.1.6
-
   '@types/aria-query@5.0.4': {}
 
   '@types/body-parser@2.2.0':
@@ -6708,6 +6743,13 @@ snapshots:
 
   '@voidzero-dev/vite-plus-win32-x64-msvc@1.8.0':
     optional: true
+
+  '@xstate/effect@1.0.0-beta.3(@oxlint/plugins@1.94.0)(effect@4.1.6)(xstate@6.0.0-beta.6)':
+    dependencies:
+      effect: 4.1.6
+      xstate: 6.0.0-beta.6
+    optionalDependencies:
+      '@oxlint/plugins': 1.94.0
 
   '@yuku-core/binding-android-arm64@0.19.0':
     optional: true
@@ -8793,6 +8835,8 @@ snapshots:
   wrappy@1.0.2: {}
 
   ws@8.23.0: {}
+
+  xstate@6.0.0-beta.6: {}
 
   xxhash-wasm@1.1.0: {}
 

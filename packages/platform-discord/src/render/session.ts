@@ -46,7 +46,7 @@ const clientOf = (ref: InteractionRef): RootClient | undefined => {
 
 /** Rendering options shared by the gateway and Worker profiles. */
 export interface MountWireOptions extends MessageRenderOptions {
-  readonly layer?: LayerType.Layer<any, any, any> | undefined;
+  readonly layer?: LayerType.Layer<any, never, never> | undefined;
   /** Models from `Root.snapshot` to resume from. */
   readonly state?: Renderer.State | undefined;
   /** Serializer/modal adapter. */
@@ -56,8 +56,8 @@ export interface MountWireOptions extends MessageRenderOptions {
 const layerOf = <R>(
   target: DiscordMessageTarget,
   host: DiscordHost,
-  extra: LayerType.Layer<R, any, any> | undefined,
-): LayerType.Layer<any, any, any> => {
+  extra: LayerType.Layer<R, never, never> | undefined,
+): LayerType.Layer<any, never, never> => {
   const base = hostLayerFor(host).pipe(Layer.provideMerge(MessageTarget.fromTarget(target)));
   return extra === undefined ? base : Layer.merge(base, extra);
 };
@@ -99,7 +99,11 @@ export const mountMessageWith = <
     target,
     container: host.container,
     layer,
-    onInteraction: (interaction) => host.dispatchInteraction(interaction).pipe(Effect.asVoid),
+    onInteraction: (interaction) =>
+      host.dispatchInteraction(interaction).pipe(
+        Effect.asVoid,
+        Effect.catchCause((cause) => Effect.logError("Discord interaction dispatch failed", cause)),
+      ),
     client: clientOf(ref),
     renderOptions: options,
     ...(options.state === undefined ? {} : { state: options.state }),
@@ -303,7 +307,13 @@ export const mountSessionMessageWith = <
     const leaseTtlMs = options.leaseTtlMs ?? 10_000;
 
     const interaction = (incoming: DiscordInteraction, mounted: DiscordMessageRoot) =>
-      lock.withPermits(1)(runInteraction({ store, cursor, host, mounted, incoming, leaseTtlMs }));
+      lock
+        .withPermits(1)(runInteraction({ store, cursor, host, mounted, incoming, leaseTtlMs }))
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logError("Discord session interaction failed", cause),
+          ),
+        );
 
     const { message, root } = yield* mountBotMessage<
       DiscordHost,

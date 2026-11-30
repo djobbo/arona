@@ -39,6 +39,10 @@ describe("reload command helpers", () => {
     expect(bodies.map(nameOf)).toEqual(["ping", "pong"]);
   });
 
+  it("does not send an invalid entry for a command without registration JSON", () => {
+    expect(commandBodies([command, { name: "broken" }])).toEqual([command.json]);
+  });
+
   it("summarizes command names and their arguments", () => {
     const search = {
       name: "search",

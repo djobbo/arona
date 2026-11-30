@@ -171,6 +171,28 @@ describe("HTTP interactions", () => {
     await Effect.runPromise(client.closeRoots);
   });
 
+  it("rejects a body above the configured limit before verification", async () => {
+    const store = await memoryStore();
+    const client = makeClient(store);
+    const handler = createInteractionsHandler({
+      client,
+      publicKey: publicHex,
+      maxBodyBytes: 64,
+    });
+
+    const body = JSON.stringify({
+      id: "1",
+      application_id: "app",
+      type: 1,
+      token: "t",
+      padding: "x".repeat(128),
+    });
+    const response = await runHandler(handler, signedRequest(body), api.apiBase);
+    expect(response.status).toBe(413);
+    expect(api.calls).toHaveLength(0);
+    await Effect.runPromise(client.closeRoots);
+  });
+
   it("resumes a component inline and returns the update as the response", async () => {
     const store = await memoryStore();
     const channel = new FakeChannel();

@@ -1,6 +1,6 @@
 import { deriveMachineTable, type StateMachineTable } from "@arona/core";
-import { Machine as EffectMachine } from "@typeonce/effect-machine";
-import { Data, type Deferred } from "effect";
+import { setupEffect, type EffectActorLogic } from "@xstate/effect";
+import { createMachine, types } from "xstate";
 import type { DiscordUser } from "../model";
 import type { GatewayError } from "./connection";
 
@@ -10,12 +10,21 @@ export type LoginStatus = "idle" | "connecting" | "ready" | "failed" | "destroye
 /** Events that move the login lifecycle. */
 export type LoginEvent = "login" | "gatewayReady" | "gatewayFailed" | "destroy";
 
-const LoginEvents = EffectMachine.events({
-  login: {},
-  gatewayReady: {},
-  gatewayFailed: {},
-  destroy: {},
-});
+/** The terminal result one gateway connection attempt hands back. */
+export type LoginOutcome =
+  | { readonly _tag: "Succeeded"; readonly user: DiscordUser }
+  | { readonly _tag: "Failed"; readonly error: GatewayError };
+
+/** Values the machine carries beside its phase. */
+export interface LoginContext {
+  readonly user: DiscordUser | undefined;
+  readonly error: GatewayError | undefined;
+}
+
+const initialContext = (): LoginContext => ({ user: undefined, error: undefined });
+
+/** The Effect actor a login machine invokes while connecting. */
+export type LoginConnectLogic = EffectActorLogic<LoginOutcome, never, undefined, never>;
 
 /**
  * The login protocol is explicit so a retry after a failed connection, a login
@@ -30,20 +39,9 @@ const LoginEvents = EffectMachine.events({
  *   any ───────────────────────destroy─────────────▶ destroyed
  * ```
  */
-export const loginModel = EffectMachine.make({
+export const loginModel = createMachine({
   id: "arona/discord-gateway-login",
-  root: EffectMachine.state({
-    states: {
-      idle: {},
-      connecting: {},
-      ready: {},
-      failed: {},
-      destroyed: {},
-    },
-  }),
-  events: LoginEvents,
-}).handle({
-  initial: { target: "idle" },
+  initial: "idle",
   states: {
     idle: {
       on: {
@@ -78,28 +76,58 @@ export const loginMachine: StateMachineTable<LoginStatus, LoginEvent> = deriveMa
   states: ["idle", "connecting", "ready", "failed", "destroyed"],
   events: ["login", "gatewayReady", "gatewayFailed", "destroy"],
   terminal: ["destroyed"],
-  definitions: EffectMachine.transitionDefinitions(loginModel),
+  machine: loginModel,
 });
 
 /**
- * The runtime value of the machine. Deferred and user values stay beside the
- * phase so the statechart itself remains serialisable and pure.
+ * The runtime machine hosted by `@xstate/effect`. Its `connecting` state
+ * invokes a supplied Effect actor; the actor's outcome moves the machine to
+ * `ready` or `failed`. The topology matches `loginMachine`.
  */
-export type LoginState = Data.TaggedEnum<{
-  idle: {};
-  connecting: { readonly deferred: Deferred.Deferred<DiscordUser, GatewayError> };
-  ready: { readonly user: DiscordUser };
-  failed: { readonly error: GatewayError };
-  destroyed: {};
-}>;
-
-export const LoginState = Data.taggedEnum<LoginState>();
-
-/** The machine phase of a runtime login value. */
-export const loginStatus = LoginState.$match({
-  idle: () => "idle" as const,
-  connecting: () => "connecting" as const,
-  ready: () => "ready" as const,
-  failed: () => "failed" as const,
-  destroyed: () => "destroyed" as const,
-});
+export const makeLoginMachine = (connect: LoginConnectLogic) =>
+  setupEffect({
+    actors: { connect },
+    schemas: { context: types<LoginContext>() },
+  }).createMachine({
+    id: "arona/discord-gateway-login",
+    context: initialContext,
+    initial: "idle",
+    states: {
+      idle: {
+        on: {
+          login: { target: "connecting" },
+          destroy: { target: "destroyed" },
+        },
+      },
+      connecting: {
+        invoke: {
+          src: "connect",
+          onDone: ({ context, event }) =>
+            event.output._tag === "Succeeded"
+              ? {
+                  target: "ready",
+                  context: { ...context, user: event.output.user, error: undefined },
+                }
+              : {
+                  target: "failed",
+                  context: { ...context, user: undefined, error: event.output.error },
+                },
+        },
+        on: {
+          destroy: { target: "destroyed" },
+        },
+      },
+      ready: {
+        on: {
+          destroy: { target: "destroyed" },
+        },
+      },
+      failed: {
+        on: {
+          login: { target: "connecting" },
+          destroy: { target: "destroyed" },
+        },
+      },
+      destroyed: {},
+    },
+  });

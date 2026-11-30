@@ -17,13 +17,13 @@ rules and type information are available without modifying `node_modules`.
 ## Commands
 
 ```bash
-pnpm check        # effect-tsgo vp check (format + lint + type check)
-pnpm check:lint   # effect-tsgo vp lint
-pnpm lint         # effect-tsgo vp lint --fix
-pnpm check:types  # effect-tsgo tsrs --noEmit in every package
+vpr check        # effect-tsgo vp check (format + lint + type check)
+vpr check:lint   # effect-tsgo vp lint
+vpr lint         # effect-tsgo vp lint --fix
+vpr check:types  # effect-tsgo tsrs --noEmit in every package
 ```
 
-`pnpm check` uses Vite+'s `lint.options.typeAware` and `typeCheck` settings, so
+`vpr check` uses Vite+'s `lint.options.typeAware` and `typeCheck` settings, so
 the same run performs the type-aware Effect rules and the TypeScript checks.
 
 ## Strictness and exceptions

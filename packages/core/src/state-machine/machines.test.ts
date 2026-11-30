@@ -1,35 +1,57 @@
-import { MachineTest } from "@typeonce/effect-machine/testing";
-import { Effect } from "effect";
+import type { AnyStateMachine } from "xstate";
 import { describe, expect, it } from "vite-plus/test";
 import {
   LeaseEvent,
   LeaseState,
+  leaseMachine,
   leaseModel,
   leaseTransition,
+  reachableStates,
+  rootMachine,
   rootModel,
+  sessionMachine,
   sessionModel,
+  targetMachine,
   targetModel,
+  type StateMachineTable,
 } from "./index";
 
-describe("effect-machine models", () => {
+const verifyTable = (table: StateMachineTable<string, string>, model: AnyStateMachine): void => {
+  expect(Object.keys(model.states).sort()).toEqual([...table.states].sort());
+  expect([...reachableStates(table)].sort()).toEqual([...table.states].sort());
+
+  for (const event of table.events) {
+    expect(
+      table.edges.some((edge) => edge.event === event),
+      `event declaration has no edge: ${event}`,
+    ).toBe(true);
+  }
+
+  for (const state of table.terminal) {
+    expect(table.states).toContain(state);
+  }
+
+  for (const edge of table.edges) {
+    expect(table.states).toContain(edge.from);
+    expect(table.states).toContain(edge.to);
+  }
+};
+
+describe("XState machine models", () => {
   it("verifies the session lifecycle", () => {
-    const report = Effect.runSync(MachineTest.check(sessionModel));
-    expect(report.ok, MachineTest.formatCheckReport(report)).toBe(true);
+    verifyTable(sessionMachine, sessionModel);
   });
 
   it("verifies the writer lease", () => {
-    const report = Effect.runSync(MachineTest.check(leaseModel));
-    expect(report.ok, MachineTest.formatCheckReport(report)).toBe(true);
+    verifyTable(leaseMachine, leaseModel);
   });
 
   it("verifies the message target", () => {
-    const report = Effect.runSync(MachineTest.check(targetModel));
-    expect(report.ok, MachineTest.formatCheckReport(report)).toBe(true);
+    verifyTable(targetMachine, targetModel);
   });
 
   it("verifies the message root", () => {
-    const report = Effect.runSync(MachineTest.check(rootModel));
-    expect(report.ok, MachineTest.formatCheckReport(report)).toBe(true);
+    verifyTable(rootMachine, rootModel);
   });
 });
 

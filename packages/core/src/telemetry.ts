@@ -11,6 +11,7 @@ import {
   Tracer,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
+import type { HttpClient } from "effect/http";
 import {
   OtlpExporter,
   OtlpLogger,
@@ -63,7 +64,11 @@ const asTelemetryLayer = (layer: unknown): TelemetryLayer => {
   return layer as TelemetryLayer;
 };
 
-type ExportLayer = Layer.Layer<any, never, any>;
+type ExportLayer = Layer.Layer<
+  any,
+  never,
+  HttpClient.HttpClient | OtlpSerialization.OtlpSerialization
+>;
 
 const asExportLayer = (layer: unknown): ExportLayer => {
   if (typeof layer !== "object" || layer === null) {

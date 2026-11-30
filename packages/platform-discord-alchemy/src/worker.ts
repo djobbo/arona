@@ -155,7 +155,7 @@ const fetchHandler = (
 
 const workerModule = (
   runtime: DiscordCloudflareRuntimeEnv,
-  workerLayer: Layer.Layer<any, any, any>,
+  workerLayer: Layer.Layer<any, never, never>,
 ) =>
   Effect.gen(function* () {
     const rest = yield* DiscordRest;

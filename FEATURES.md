@@ -117,8 +117,8 @@ Arona does not add structural components implicitly.
 - `mountMessageScoped` closes the root automatically when its Scope ends
 - all lifecycle, send, command, and session APIs return Effects; there is no Promise facade
 - renderer, target, and host are provided through semantic Layers
-- session, lease, target, root, and gateway-login lifecycles are explicit schema-first `@typeonce/effect-machine` models; pure tables are derived from the same declarations
-- every machine model is checked with `MachineTest.check`
+- session, lease, target, root, and gateway-login lifecycles are explicit XState 6 machines hosted with `@xstate/effect`; pure tables are derived from the same declarations
+- every machine table is checked against its XState declaration
 
 ## Observability
 

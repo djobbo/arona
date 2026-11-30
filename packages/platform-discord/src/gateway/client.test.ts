@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { Effect, Option, Redacted } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import type { MessageRootLike } from "../client/core";
@@ -42,6 +43,45 @@ describe("DiscordGatewayClient", () => {
         ),
       ),
     ));
+
+  it("uses the configured REST base for commands and lookups", async () => {
+    const server = createServer((request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          id: "guild-1",
+          name: request.url?.includes("/guilds/guild-1") ? "Configured Guild" : "other",
+        }),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("No test port");
+
+    try {
+      const guildName = await Effect.runPromise(
+        Effect.gen(function* () {
+          const client = yield* DiscordGatewayClient;
+          const guild = yield* client.rest.getGuild("guild-1");
+          yield* client.destroy;
+          return guild.name;
+        }).pipe(
+          Effect.provide(
+            DiscordGatewayClient.layer({
+              ...options,
+              apiBase: `http://127.0.0.1:${address.port}`,
+            }),
+          ),
+        ),
+      );
+
+      expect(guildName).toBe("Configured Guild");
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error === undefined ? resolve() : reject(error)));
+      });
+    }
+  });
 
   it("tracks and removes message roots", () =>
     Effect.runPromise(

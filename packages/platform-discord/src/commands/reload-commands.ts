@@ -51,9 +51,18 @@ export const commandRoute = ({
     : `/applications/${clientId}/commands`;
 };
 
-/** The JSON bodies sent to Discord for the registered commands. */
+/**
+ * The JSON bodies sent to Discord for the registered commands.
+ *
+ * A command without registration JSON is skipped rather than sent as `null`;
+ * `reloadCommands` reports the count so a broken command is visible instead of
+ * silently replacing the list with an invalid entry.
+ */
 export const commandBodies = (commands: ReadonlyArray<CommandDefinition>): unknown[] =>
-  commands.map(jsonOf);
+  commands.flatMap((command) => {
+    const json = jsonOf(command);
+    return json === undefined || json === null ? [] : [json];
+  });
 
 class CommandSummaryError extends Schema.TaggedError<
   CommandSummaryError,
@@ -175,13 +184,26 @@ export const reloadCommands = (
 
     yield* Effect.logInfo(`⏳ Started refreshing ${countText}${target}${details}.`);
 
+    const bodies = commandBodies(options.commands);
+    const missing = options.commands.length - bodies.length;
+    if (missing > 0) {
+      yield* Effect.logWarning(
+        `Skipping ${missing} command${plural(missing)} without registration JSON; Discord would reject the whole list`,
+      );
+    }
+
     yield* withSpan(
       Effect.gen(function* () {
-        const body = commandBodies(options.commands);
+        if (bodies.length === 0 && options.commands.length > 0) {
+          yield* Effect.logError(
+            "No application command has registration JSON; leaving the existing Discord command list unchanged",
+          );
+          return;
+        }
         if (devGuildId === undefined) {
-          yield* rest.bulkSetApplicationCommands(options.clientId, body);
+          yield* rest.bulkSetApplicationCommands(options.clientId, bodies);
         } else {
-          yield* rest.bulkSetGuildApplicationCommands(options.clientId, devGuildId, body);
+          yield* rest.bulkSetGuildApplicationCommands(options.clientId, devGuildId, bodies);
         }
         yield* count(TelemetryMetrics.commandsReloaded, 1, attributes);
         yield* Effect.logInfo(`✅ Successfully reloaded ${countText}${target}.`);

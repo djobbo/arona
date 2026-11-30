@@ -1,17 +1,20 @@
 # Explicit state machines
 
-The machines are declared with [`@typeonce/effect-machine`](https://github.com/typeonce-dev/effect-machine)
-and live in `packages/core/src/state-machine/index.ts` plus
-`packages/platform-discord/src/gateway/login.ts`. The declarations are schema-first and
-type-checked; the pure transition tables used by stores and synchronous
-lifecycle objects are derived from them with `deriveMachineTable`, so there is
-one source of truth. Each model is verified with
-`MachineTest.check` (`machines.test.ts` and `gateway/login.test.ts`), the
-property tests, and the bounded TLA+ model.
+The machines are declared with [XState 6](https://stately.ai/docs/xstate)
+`createMachine` and live in `packages/core/src/state-machine/index.ts` plus
+`packages/platform-discord/src/gateway/login.ts`. They are hosted by
+[`@xstate/effect`](https://github.com/statelyai/xstate/tree/main/packages/xstate-effect)
+when they need to run. The pure transition tables used by stores and synchronous
+lifecycle objects are derived from the same declarations with
+`deriveMachineTable`, so there is one source of truth. Each table is checked
+against its declaration (`machines.test.ts` and `gateway/login.test.ts`), the
+session machine runs through `@xstate/effect` (`actor.test.ts`), and the
+property tests and bounded TLA+ model cover the protocol.
 
 Machines that have side data beside their phase (the writer lease and the
-gateway login) keep that data in explicit tagged values and use the same
-effect-machine model for the legal transitions.
+gateway login) keep that data in explicit tagged values. The XState declaration
+owns the legal state graph; the pure `may*` and `heldAfter*` functions own the
+guards and next values for the synchronous lease path.
 
 ## Message session
 
@@ -100,9 +103,11 @@ start gateway work in a closed Scope, and a failed login to leave a rejected
    any ───────────────────────destroy─────────────▶ destroyed (terminal)
 ```
 
-`destroy` is idempotent and fails a connecting login instead of leaving it
+`destroy` is idempotent and interrupts a connecting login instead of leaving it
 waiting. A new `login` after `failed` retries; `login` after `destroyed` fails
-without starting any work. The runtime keeps the `Deferred` inside the
-`connecting` state, and `settleLogin` only accepts a result if that exact
-connection is still current, so a late gateway fiber cannot overwrite a
-destroyed or retried login.
+without starting any work. In production the machine is hosted by
+`createEffectActor`; `connecting` invokes one Effect actor that runs the gateway
+connection and returns a `Succeeded`/`Failed` outcome in the machine context.
+Leaving `connecting` interrupts that actor, so a late gateway result cannot
+overwrite a destroyed or retried login. `login` itself waits on a terminal
+snapshot (`ready`, `failed` or `destroyed`) rather than a separate `Deferred`.

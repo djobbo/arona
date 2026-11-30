@@ -1,11 +1,10 @@
-import { canTransition, TelemetrySpans, withSpan } from "@arona/core";
+import { TelemetrySpans, withSpan } from "@arona/core";
 import { NodeSocket } from "@effect/platform-node";
+import { createEffectActor, createEffectLogic, send, waitFor } from "@xstate/effect";
 import * as Discord from "dfx/types";
 import {
-  Cause,
   Context,
   Data,
-  Deferred,
   Duration,
   Effect,
   Exit,
@@ -28,7 +27,7 @@ import {
   makeDiscordClient,
 } from "../client/core";
 import { GatewayError, GatewayService, gatewayError, type GatewayDispatch } from "./connection";
-import { LoginState, loginMachine, loginStatus } from "./login";
+import { makeLoginMachine, type LoginOutcome } from "./login";
 import { GatewayMessage } from "./message";
 import type { DiscordInteraction, DiscordMessage, DiscordUser } from "../model";
 import { RestInteraction, isRawInteraction } from "../http";
@@ -59,6 +58,8 @@ export interface DiscordGatewayClientOptions extends DiscordClientOptions {
   readonly apiBase?: string | undefined;
   /** How long to wait for READY before failing the attempt. */
   readonly readyTimeout?: Duration.Input | undefined;
+  /** How long one Discord REST call may wait. Uses the REST client default when omitted. */
+  readonly restTimeout?: Duration.Input | undefined;
 }
 
 /** The gateway client surface consumed by applications and tests. */
@@ -103,7 +104,6 @@ export class DiscordGatewayClient extends Context.Service<
         const clientId = options.clientId;
         const devGuildId = Option.getOrUndefined(options.devGuildId);
         const intents = intentsOf(options.intents);
-        const loginState = yield* Ref.make<LoginState>(LoginState.idle());
         const gatewayScope = yield* Ref.make<Scope.Closeable | undefined>(undefined);
 
         const closeGateway: Effect.Effect<void> = Effect.gen(function* () {
@@ -189,65 +189,6 @@ export class DiscordGatewayClient extends Context.Service<
           return loggedIn;
         });
 
-        const settleLogin = (
-          deferred: Deferred.Deferred<DiscordUser, GatewayError>,
-          outcome: LoginState,
-        ): Effect.Effect<void> =>
-          Effect.gen(function* () {
-            const accepted = yield* Ref.modify(loginState, (current) =>
-              LoginState.$is("connecting")(current) && current.deferred === deferred
-                ? ([true, outcome] as const)
-                : ([false, current] as const),
-            );
-            if (!accepted) return;
-            if (LoginState.$is("ready")(outcome)) {
-              yield* Deferred.succeed(deferred, outcome.user);
-            } else if (LoginState.$is("failed")(outcome)) {
-              yield* Deferred.fail(deferred, outcome.error);
-            }
-          });
-
-        const runGateway = (
-          deferred: Deferred.Deferred<DiscordUser, GatewayError>,
-        ): Effect.Effect<void> =>
-          Effect.gen(function* () {
-            const exit = yield* Effect.exit(startGateway);
-            if (Exit.isSuccess(exit)) {
-              yield* settleLogin(deferred, LoginState.ready({ user: exit.value }));
-              yield* reloadCommands;
-              return;
-            }
-            yield* closeGateway;
-            const error = Option.getOrElse(Cause.findErrorOption(exit.cause), () =>
-              gatewayError("Gateway login failed", Cause.squash(exit.cause)),
-            );
-            yield* settleLogin(deferred, LoginState.failed({ error }));
-          }).pipe(Effect.catchCause((cause) => Effect.logError("Gateway login failed", cause)));
-
-        const login: Effect.Effect<DiscordUser, GatewayError> = Effect.gen(function* () {
-          for (;;) {
-            const current = yield* Ref.get(loginState);
-            if (LoginState.$is("ready")(current)) return current.user;
-            if (LoginState.$is("destroyed")(current)) {
-              return yield* gatewayError("Gateway client has been destroyed");
-            }
-            if (LoginState.$is("connecting")(current)) {
-              return yield* Deferred.await(current.deferred);
-            }
-
-            const deferred = yield* Deferred.make<DiscordUser, GatewayError>();
-            const claimed = yield* Ref.modify(loginState, (state) =>
-              canTransition(loginMachine, loginStatus(state), "login")
-                ? ([true, LoginState.connecting({ deferred })] as const)
-                : ([false, state] as const),
-            );
-            if (!claimed) continue;
-
-            yield* Effect.forkIn(scope)(runGateway(deferred));
-            return yield* Deferred.await(deferred);
-          }
-        });
-
         const reloadCommands: Effect.Effect<void, never> = Effect.gen(function* () {
           const summaries = commandSummaries(core.commands);
           const guildName = yield* fetchGuildName({
@@ -269,15 +210,71 @@ export class DiscordGatewayClient extends Context.Service<
           }).pipe(Effect.provideService(DiscordRest, rest));
         });
 
-        const destroy: Effect.Effect<void> = Effect.gen(function* () {
-          const previous = yield* Ref.getAndSet(loginState, LoginState.destroyed());
-          if (LoginState.$is("destroyed")(previous)) return;
-          if (LoginState.$is("connecting")(previous)) {
-            yield* Deferred.fail(
-              previous.deferred,
-              gatewayError("Gateway client was destroyed while connecting"),
-            );
+        const connect = createEffectLogic({
+          effect: () =>
+            startGateway.pipe(
+              Effect.match({
+                onFailure: (error): LoginOutcome => ({ _tag: "Failed", error }),
+                onSuccess: (user): LoginOutcome => ({ _tag: "Succeeded", user }),
+              }),
+              Effect.tap((outcome) =>
+                outcome._tag === "Succeeded" ? reloadCommands : closeGateway,
+              ),
+            ),
+        });
+
+        const loginActor = yield* createEffectActor(makeLoginMachine(connect)).pipe(
+          Effect.provideService(Scope.Scope, scope),
+        );
+
+        const login: Effect.Effect<DiscordUser, GatewayError> = Effect.gen(function* () {
+          const current = loginActor.getSnapshot();
+          if (current.matches("destroyed")) {
+            return yield* gatewayError("Gateway client has been destroyed");
           }
+          if (current.matches("ready")) {
+            const user = current.context.user;
+            if (user === undefined) {
+              return yield* Effect.die(new Error("Login is ready without a user"));
+            }
+            return user;
+          }
+
+          yield* send(loginActor, { type: "login" });
+          const settled = yield* waitFor(
+            loginActor,
+            (snapshot) =>
+              snapshot.matches("ready") ||
+              snapshot.matches("failed") ||
+              snapshot.matches("destroyed"),
+          ).pipe(
+            Effect.catchTag("ActorStoppedError", () =>
+              gatewayError("Gateway client has been destroyed"),
+            ),
+          );
+
+          if (settled.matches("ready")) {
+            const user = settled.context.user;
+            if (user === undefined) {
+              return yield* Effect.die(new Error("Login is ready without a user"));
+            }
+            return user;
+          }
+          if (settled.matches("failed")) {
+            const error = settled.context.error;
+            if (error === undefined) {
+              return yield* Effect.die(new Error("Login failed without an error"));
+            }
+            return yield* error;
+          }
+          return yield* gatewayError("Gateway client was destroyed while connecting");
+        });
+
+        const destroy: Effect.Effect<void> = Effect.gen(function* () {
+          yield* send(loginActor, { type: "destroy" });
+          yield* waitFor(loginActor, (snapshot) => snapshot.matches("destroyed")).pipe(
+            Effect.catchTag("ActorStoppedError", () => Effect.void),
+          );
           yield* closeGateway;
           yield* core.closeRoots;
           yield* Scope.close(scope, Exit.void);
@@ -286,8 +283,10 @@ export class DiscordGatewayClient extends Context.Service<
         const client: DiscordGatewayClientShape = {
           ...core,
           get user() {
-            const state = Ref.getUnsafe(loginState);
-            return LoginState.$is("ready")(state) ? Option.some(state.user) : Option.none();
+            const snapshot = loginActor.getSnapshot();
+            if (!snapshot.matches("ready")) return Option.none();
+            const user = snapshot.context.user;
+            return user === undefined ? Option.none() : Option.some(user);
           },
           rest,
           events: Stream.fromPubSub(events),
@@ -299,7 +298,13 @@ export class DiscordGatewayClient extends Context.Service<
         return DiscordGatewayClient.of(client);
       }),
     ).pipe(
-      Layer.provide(DiscordRest.layer({ token: options.token })),
+      Layer.provide(
+        DiscordRest.layer({
+          token: options.token,
+          ...(options.apiBase === undefined ? {} : { apiBase: options.apiBase }),
+          ...(options.restTimeout === undefined ? {} : { timeout: options.restTimeout }),
+        }),
+      ),
       Layer.provide(NodeSocket.layerWebSocketConstructor),
     );
 }

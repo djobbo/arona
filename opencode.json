@@ -12,6 +12,10 @@
         "environment": {
           "OPENCODE_API_KEY": "{env:OPENCODE_API_KEY}"
         }
+      },
+      "ratstack": {
+        "type": "remote",
+        "url": "https://ratstack.sh/mcp"
       }
     }
   }

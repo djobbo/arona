@@ -1,4 +1,4 @@
-import { Duration, Effect, Option, Ref, Schedule } from "effect";
+import { Clock, Duration, Effect, Exit, Option, Ref } from "effect";
 import { SecureRandom } from "effect/crypto";
 import {
   SessionAlreadyExists,
@@ -24,8 +24,12 @@ type LeaseFailure =
  * Holds a session's writer lease for the duration of `use`.
  *
  * The lease renews on a schedule. Each renewal is recorded before the next
- * wait, so a lost lease is visible to `use` while it is still running. `update`
- * also checks the owner inside the store, in the same transaction as the version.
+ * wait, so a lost lease is visible to `use` while it is still running. A store
+ * error does not stop the renewal loop: the lease is only reported lost once a
+ * renewal has failed for longer than its TTL, so one transient failure does not
+ * abort healthy work and a persistent failure cannot hide behind a stale
+ * `lost` flag. `update` also checks the owner inside the store, in the same
+ * transaction as the version.
  */
 export const withSessionLease = <A, E, R>(options: {
   readonly store: MessageSessionStoreShape;
@@ -47,12 +51,33 @@ export const withSessionLease = <A, E, R>(options: {
     const value = yield* Effect.scoped(
       Effect.gen(function* () {
         const interval = Math.max(100, options.leaseTtlMs / 2);
-        yield* options.store.renew(options.sessionId, owner, options.leaseTtlMs).pipe(
-          Effect.tap((renewed) => Ref.set(leaseLost, !renewed)),
-          Effect.repeat(Schedule.spaced(Duration.millis(interval))),
-          Effect.ignore,
-          Effect.forkScoped,
-        );
+        const renewals = Effect.gen(function* () {
+          let renewedAt = yield* Clock.currentTimeMillis;
+          while (true) {
+            const renewal = yield* Effect.exit(
+              options.store.renew(options.sessionId, owner, options.leaseTtlMs),
+            );
+            const now = yield* Clock.currentTimeMillis;
+
+            if (Exit.isFailure(renewal)) {
+              yield* Effect.logWarning("Session lease renewal failed", renewal.cause);
+              if (now - renewedAt >= options.leaseTtlMs) {
+                yield* Ref.set(leaseLost, true);
+                return;
+              }
+            } else if (!renewal.value) {
+              yield* Ref.set(leaseLost, true);
+              return;
+            } else {
+              renewedAt = now;
+              yield* Ref.set(leaseLost, false);
+            }
+
+            yield* Effect.sleep(Duration.millis(interval));
+          }
+        });
+
+        yield* renewals.pipe(Effect.forkScoped);
         return yield* options.use({
           owner,
           lost: Ref.get(leaseLost),

@@ -99,7 +99,7 @@ export class SlackHost extends BaseBotHost {
    * Slack requires an acknowledgement within three seconds, so the action is
    * acked before the handler runs and the message is updated.
    */
-  dispatchInteraction(payload: SlackActionPayload): Effect.Effect<boolean, unknown> {
+  dispatchInteraction(payload: SlackActionPayload): Effect.Effect<boolean> {
     return withSpan(this.#dispatchInteraction(payload), TelemetrySpans.messageInteraction, {
       kind: "consumer",
       attributes: {
@@ -109,7 +109,7 @@ export class SlackHost extends BaseBotHost {
     });
   }
 
-  #dispatchInteraction(payload: SlackActionPayload): Effect.Effect<boolean, unknown> {
+  #dispatchInteraction(payload: SlackActionPayload): Effect.Effect<boolean> {
     return Effect.gen({ self: this }, function* () {
       const actionId = (payload.action as { action_id?: string } | undefined)?.action_id;
       if (typeof actionId !== "string") return false;
@@ -135,7 +135,11 @@ export class SlackHost extends BaseBotHost {
 
       yield* this.waitForCommit(before);
       return true;
-    });
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logError("Slack interaction dispatch failed", cause).pipe(Effect.as(false)),
+      ),
+    );
   }
 
   /** Provides this host and the Effect UI renderer for a `MessageTarget`. */

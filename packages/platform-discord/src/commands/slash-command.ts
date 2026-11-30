@@ -485,7 +485,7 @@ export type SlashCommandComponent = Component.Any;
 /** The parts of an implementation that are checked separately from the contract. */
 export interface BindSlashCommandOptions {
   readonly component: Component.Any;
-  readonly layer?: Layer.Layer<any, any, any> | undefined;
+  readonly layer?: Layer.Layer<any, never, never> | undefined;
 }
 
 /** A slash command implementation with its contract and registration JSON. */
@@ -570,7 +570,7 @@ export const bind = <Name extends string, Params>(
         props,
         options.layer === undefined ? {} : { layer: options.layer },
       ).pipe(Effect.asVoid);
-    });
+    }).pipe(Effect.catchCause((cause) => Effect.logError("Slash command failed", cause)));
 
   return {
     name: contract.name,

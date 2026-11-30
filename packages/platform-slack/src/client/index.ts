@@ -1,7 +1,17 @@
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
 import { App, type AppOptions } from "@slack/bolt";
-import { Cause, Context, Effect, Layer, PubSub, Redacted, Schema, Stream } from "effect";
-import { runBolt } from "./bolt";
+import {
+  Cause,
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  ManagedRuntime,
+  PubSub,
+  Redacted,
+  Schema,
+  Stream,
+} from "effect";
 import type {
   SlackActionPayload,
   SlackMessageEvent,
@@ -20,6 +30,21 @@ export class SlackClientError extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
+/**
+ * How long one Slack Web API call may wait before it fails.
+ *
+ * The default is a conservative guess until a production latency baseline
+ * exists. Override it through `AronaSlackClient.layer({ timeout })` or by
+ * providing this reference.
+ */
+export const SlackClientTimeout = Context.Reference<Duration.Duration>(
+  "@arona/platform-slack/SlackClientTimeout",
+  { defaultValue: () => Duration.seconds(30) },
+);
+
+/** Bound root teardown so shutdown does not open one request per message. */
+const CLOSE_CONCURRENCY = 8;
+
 /** The root capabilities the client needs to route interactions. */
 export interface SlackMessageRootLike {
   readonly uuid: string;
@@ -28,7 +53,7 @@ export interface SlackMessageRootLike {
     interactionIds(): ReadonlyArray<string>;
     setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void;
   };
-  interactionListener(payload: SlackActionPayload): Effect.Effect<void, unknown>;
+  interactionListener(payload: SlackActionPayload): Effect.Effect<void>;
   readonly close: Effect.Effect<void>;
 }
 
@@ -38,10 +63,14 @@ interface SlackTokens {
 }
 
 /** Bolt options whose tokens must be `Config.Redacted` values. */
-export type AronaSlackClientOptions = Omit<AppOptions, keyof SlackTokens> & SlackTokens;
+export type AronaSlackClientOptions = Omit<AppOptions, keyof SlackTokens> &
+  SlackTokens & {
+    /** How long one Slack Web API call may wait. */
+    readonly timeout?: Duration.Input | undefined;
+  };
 
 const resolveAppOptions = (options: AronaSlackClientOptions): AppOptions => {
-  const { token, appToken, ...rest } = options;
+  const { token, appToken, timeout: _timeout, ...rest } = options;
   return {
     ...rest,
     token: Redacted.value(token),
@@ -76,30 +105,36 @@ export interface AronaSlackClientShape {
   removeInteractionListener(uuid: string): void;
 }
 
-const makeWebClient = (app: App): SlackWebClient => {
+const makeWebClient = (app: App, timeout: Duration.Duration): SlackWebClient => {
   const client = app.client;
+  const call = <A>(
+    operation: string,
+    label: string,
+    run: () => Promise<A>,
+  ): Effect.Effect<A, SlackClientError> =>
+    Effect.tryPromise({
+      try: run,
+      catch: (cause) => new SlackClientError({ operation, message: `${label} failed`, cause }),
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: timeout,
+        orElse: () =>
+          Effect.fail(
+            new SlackClientError({
+              operation,
+              message: `${label} timed out after ${Duration.toMillis(timeout)}ms`,
+              cause: new Error("Slack provider timeout"),
+            }),
+          ),
+      }),
+    );
+
   return {
     chat: {
       postMessage: (request: SlackPostMessageRequest) =>
-        Effect.tryPromise({
-          try: () => client.chat.postMessage(request),
-          catch: (cause) =>
-            new SlackClientError({
-              operation: "chat.postMessage",
-              message: "Slack chat.postMessage failed",
-              cause,
-            }),
-        }),
+        call("chat.postMessage", "Slack chat.postMessage", () => client.chat.postMessage(request)),
       update: (request: SlackUpdateRequest) =>
-        Effect.tryPromise({
-          try: () => client.chat.update(request),
-          catch: (cause) =>
-            new SlackClientError({
-              operation: "chat.update",
-              message: "Slack chat.update failed",
-              cause,
-            }),
-        }),
+        call("chat.update", "Slack chat.update", () => client.chat.update(request)),
     },
   };
 };
@@ -119,6 +154,15 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
     Layer.effect(
       AronaSlackClient,
       Effect.gen(function* () {
+        const timeout =
+          options.timeout === undefined
+            ? yield* SlackClientTimeout
+            : Duration.fromInputUnsafe(options.timeout);
+        const runtime = ManagedRuntime.make(Layer.empty);
+        yield* Effect.addFinalizer(() => runtime.disposeEffect);
+        const runBolt = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+          runtime.runPromise(effect);
+
         const app = new App(resolveAppOptions(options));
         const interactionRoots = new Map<string, SlackMessageRootLike>();
         const byActionId = new Map<string, SlackMessageRootLike>();
@@ -133,7 +177,7 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
         };
         const messages = yield* PubSub.unbounded<SlackMessageEvent>();
         yield* Effect.addFinalizer(() => PubSub.shutdown(messages));
-        const webClient = makeWebClient(app);
+        const webClient = makeWebClient(app, timeout);
 
         const handleAction: AronaSlackClientShape["handleAction"] = (payload) =>
           withSpan(
@@ -271,7 +315,7 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
           destroy: Effect.gen(function* () {
             yield* Effect.forEach([...interactionRoots.values()], (root) => root.close, {
               discard: true,
-              concurrency: "unbounded",
+              concurrency: CLOSE_CONCURRENCY,
             });
             interactionRoots.clear();
             yield* Effect.tryPromise({
@@ -283,6 +327,7 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
                   cause,
                 }),
             }).pipe(Effect.asVoid);
+            yield* runtime.disposeEffect;
           }),
           addRoot(root) {
             interactionRoots.set(root.uuid, root);
@@ -302,7 +347,7 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
         yield* Effect.addFinalizer(() =>
           Effect.forEach([...interactionRoots.values()], (root) => root.close, {
             discard: true,
-            concurrency: "unbounded",
+            concurrency: CLOSE_CONCURRENCY,
           }),
         );
 

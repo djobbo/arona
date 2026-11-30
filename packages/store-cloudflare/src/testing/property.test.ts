@@ -104,11 +104,7 @@ const opArb: fc.Arbitrary<Op> = fc.oneof(
   fc.record({ messageId: fc.constantFrom("m-a", "m-b", "m-c") }).map(Op.findByMessage),
 );
 
-const eventOf = (
-  op: Op,
-  now: number,
-  store: MessageSessionStoreShape,
-): Effect.Effect<unknown, unknown, never> =>
+const eventOf = (op: Op, now: number, store: MessageSessionStoreShape) =>
   Op.$match(op, {
     create: (op) =>
       store.create(fixture(op.id, now, op.ttl === undefined ? undefined : now + op.ttl)),

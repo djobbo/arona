@@ -201,40 +201,47 @@ you want the same operation metrics around your own effects. See
 ## 🛡️ Correctness
 
 - Session, lease, message-target, message-root and gateway-login lifecycles are
-  explicit [`@typeonce/effect-machine`](https://github.com/typeonce-dev/effect-machine)
-  state machines (`packages/core/src/state-machine/index.ts`,
+  explicit [XState 6](https://stately.ai/docs/xstate) state machines hosted with
+  [`@xstate/effect`](https://github.com/statelyai/xstate/tree/main/packages/xstate-effect)
+  (`packages/core/src/state-machine/index.ts`,
   `packages/platform-discord/src/gateway/login.ts`).
 - Property tests cover the session stores, interaction ids, lease protocol,
   target coalescing, the node tree, and gateway/Worker serializer parity.
-- Each machine model is checked with `MachineTest.check`, and a bounded TLA+
-  model of the session protocol is model-checked with TLC.
+- Each derived table is checked against its XState declaration, the session
+  machine is exercised through `@xstate/effect`, and a bounded TLA+ model of the
+  session protocol is model-checked with TLC.
 - The invariant catalogue and the bug-to-test traceability live in
   [`docs/notes/INVARIANTS.md`](docs/notes/INVARIANTS.md) and
   [`docs/notes/BUG-REGRESSIONS.md`](docs/notes/BUG-REGRESSIONS.md).
 
 ```bash
-pnpm test          # includes the property tests
+vpr test           # builds workspace packages, then runs the property tests
 ./specs/check.sh   # bounded TLA+ model check (needs a JRE)
 ```
 
 ## 📚 Examples
 
 - `examples/default` — slash command with a counter and a rendered PNG
+- `examples/counter` — the smallest working bot: one slash command with a counter button
 - `examples/simple` — message-component counter, select, and modal
 - `examples/rick-and-morty` — API-backed command with a character picker
 - `examples/slack` — interactive Block Kit message with buttons
 
 ## 🔧 Development
 
-Arona uses [Vite+](https://viteplus.dev) (`vp`) and pnpm:
+Arona uses [Vite+](https://viteplus.dev) (`vp`) for installs and workspace
+tasks:
 
 ```bash
-pnpm install
-pnpm build      # vp run -r build
-pnpm test       # vp run -r test
-pnpm check      # effect-tsgo vp check: format, Effect lint, and tsrs type check
-pnpm dev        # watch all packages
+vp install   # install workspace dependencies
+vpr build    # build every package
+vpr test     # build workspace packages, then run their tests
+vpr check    # effect-tsgo vp check: format, Effect lint, and tsrs type check
+vpr dev      # watch all packages
 ```
+
+The test task builds the workspace packages first because examples and store
+tests import their published entry points, not their source files.
 
 Arona uses the strict `@effect/tsgo` Oxlint preset and the `tsrs` compiler.
 See [`docs/notes/LINTING.md`](docs/notes/LINTING.md) for the rules, the

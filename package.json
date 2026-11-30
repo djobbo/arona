@@ -12,7 +12,7 @@
     "ci:install": "pnpm install --frozen-lockfile",
     "build": "vp run -r build",
     "dev": "vp run -r --parallel dev",
-    "test": "vp run -r test",
+    "test": "vp run --filter '@arona/*' build && vp run -r test",
     "bench:store": "pnpm --filter @arona/core bench",
     "check": "effect-tsgo vp check",
     "check:types": "vp run -r check:types",

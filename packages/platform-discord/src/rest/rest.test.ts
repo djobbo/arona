@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
-import { Effect, Redacted } from "effect";
+import { Cause, Effect, Exit, Redacted } from "effect";
 import { describe, expect, it } from "vite-plus/test";
-import { DiscordRest } from "./index";
+import { DiscordRest, DiscordRestError } from "./index";
 
 interface Captured {
   readonly method: string;
@@ -76,6 +76,49 @@ describe("DiscordRest", () => {
       expect(calls[1]?.url).toContain("/webhooks/app/token/messages/@original");
       expect(calls[1]?.url).toContain("with_components=true");
     });
+  });
+
+  it("fails a call that exceeds the configured provider timeout", async () => {
+    const server = createServer((_request, response) => {
+      setTimeout(() => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ id: "user" }));
+      }, 250);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("No test port");
+    try {
+      const exit = await Effect.runPromiseExit(
+        Effect.gen(function* () {
+          const rest = yield* DiscordRest;
+          return yield* rest.getUser("user");
+        }).pipe(
+          Effect.provide(
+            DiscordRest.layer({
+              token: Redacted.make("token"),
+              apiBase: `http://127.0.0.1:${address.port}`,
+              timeout: "25 millis",
+            }),
+          ),
+        ),
+      );
+
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        const error = Cause.squash(exit.cause);
+        expect(error).toBeInstanceOf(DiscordRestError);
+        if (error instanceof DiscordRestError) {
+          expect(error.operation).toBe("getUser");
+          expect(error.message).toContain("timed out");
+        }
+      }
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error === undefined ? resolve() : reject(error)));
+      });
+    }
   });
 
   it("uploads interaction response files as multipart", async () => {

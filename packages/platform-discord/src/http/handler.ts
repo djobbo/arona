@@ -14,6 +14,14 @@ import { verifyDiscordSignature } from "./signature";
 
 const EPHEMERAL_FLAG = MessageFlags.Ephemeral;
 
+/**
+ * Discord interaction payloads are small. Reject larger bodies before
+ * signature verification so an unauthenticated caller cannot make the Worker
+ * allocate an unbounded string. The value is a safety bound, not a measured
+ * Discord limit.
+ */
+const DEFAULT_MAX_INTERACTION_BODY_BYTES = 1_048_576;
+
 /** The public HTTP handler options. */
 export interface DiscordInteractionsHandlerOptions {
   readonly client: InteractionsClient;
@@ -43,6 +51,8 @@ export interface DiscordInteractionsHandlerOptions {
    */
   readonly background?: ((work: Effect.Effect<void>) => Effect.Effect<void>) | undefined;
   readonly onError?: ((error: unknown) => void) | undefined;
+  /** Maximum body bytes accepted before signature verification. Defaults to 1 MiB. */
+  readonly maxBodyBytes?: number | undefined;
   /** Handles autocomplete interactions; return the suggested choices. */
   readonly autocomplete?: (
     interaction: RestInteraction,
@@ -183,6 +193,39 @@ const inlineResponse = (
     return json((yield* Ref.get(response)) ?? defaultResponse(raw));
   });
 
+const readBody = (request: Request, limit: number): Effect.Effect<string | undefined> =>
+  Effect.tryPromise({
+    try: async () => {
+      if (request.body === null) return "";
+      const reader = request.body.getReader();
+      const chunks: Array<Uint8Array> = [];
+      let total = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > limit) {
+            await reader.cancel();
+            return undefined;
+          }
+          chunks.push(value);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+
+      const body = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        body.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return new TextDecoder().decode(body);
+    },
+    catch: () => undefined,
+  }).pipe(Effect.orElseSucceed(() => undefined));
+
 const readInteraction = (
   options: DiscordInteractionsHandlerOptions,
   request: Request,
@@ -190,7 +233,14 @@ const readInteraction = (
   Effect.gen(function* () {
     if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
 
-    const body = yield* Effect.promise(() => request.text());
+    const limit = options.maxBodyBytes ?? DEFAULT_MAX_INTERACTION_BODY_BYTES;
+    const declared = Number(request.headers.get("content-length") ?? "0");
+    if (Number.isFinite(declared) && declared > limit) {
+      return new Response("Payload Too Large", { status: 413 });
+    }
+
+    const body = yield* readBody(request, limit);
+    if (body === undefined) return new Response("Payload Too Large", { status: 413 });
     const signature = request.headers.get("x-signature-ed25519") ?? "";
     const timestamp = request.headers.get("x-signature-timestamp") ?? "";
     const verifyRequest = options.verify ?? verifyDiscordSignature;

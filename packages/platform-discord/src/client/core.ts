@@ -16,6 +16,12 @@ import { jsonWire } from "../wire/json";
 
 export type { AnyComponent } from "@arona/core";
 
+/**
+ * Closing roots can trigger platform edits or deletes. Bound the fan-out so a
+ * shutdown cannot open one request per root at once.
+ */
+const CLOSE_CONCURRENCY = 8;
+
 /** The root capabilities the client stores and resumes. */
 export interface InteractionIndexHost {
   interactionIds(): ReadonlyArray<string>;
@@ -28,7 +34,7 @@ export interface MessageRootLike {
   readonly closed?: boolean | undefined;
   readonly sessionVersion?: number | undefined;
   readonly host?: InteractionIndexHost | undefined;
-  interactionListener(interaction: DiscordInteraction): Effect.Effect<void, unknown>;
+  interactionListener(interaction: DiscordInteraction): Effect.Effect<void>;
   readonly close: Effect.Effect<void>;
 }
 
@@ -37,7 +43,7 @@ export interface ResumableComponentOptions {
   /** Rebuilds live props from the stored props and the current interaction. */
   readonly decodeProps?: (props: unknown, interaction: DiscordInteraction) => unknown;
   /** Provided again when a restarted process resumes the component. */
-  readonly layer?: Layer.Layer<any, any, any> | undefined;
+  readonly layer?: Layer.Layer<any, never, never> | undefined;
 }
 
 /** What the HTTP handler needs from a gateway or Worker client. */
@@ -47,7 +53,7 @@ export interface InteractionsClient {
   handleInteraction(
     interaction: DiscordInteraction,
     options?: { readonly fresh?: boolean },
-  ): Effect.Effect<void, unknown>;
+  ): Effect.Effect<void>;
   readonly releaseSessionRoots: Effect.Effect<void>;
   addRoot(root: DiscordMessageRoot): void;
   removeInteractionListener(uuid: string): void;
@@ -75,7 +81,7 @@ export interface RegisteredCommand<Json = unknown> {
   readonly name: string;
   /** Registration JSON for Discord. */
   readonly json?: Json;
-  handler(interaction: DiscordInteraction, client: CommandClient): Effect.Effect<void, unknown>;
+  handler(interaction: DiscordInteraction, client: CommandClient): Effect.Effect<void>;
   /** The component a resumed message from this command should mount. */
   readonly session?:
     | {
@@ -83,7 +89,7 @@ export interface RegisteredCommand<Json = unknown> {
         readonly component: AnyComponent;
         readonly decodeProps?: (props: unknown, interaction: DiscordInteraction) => unknown;
         /** Provided again when a restarted process resumes the component. */
-        readonly layer?: Layer.Layer<any, any, any> | undefined;
+        readonly layer?: Layer.Layer<any, never, never> | undefined;
       }
     | undefined;
 }
@@ -111,7 +117,7 @@ export interface DiscordClientShape extends CommandClient {
   handleInteraction(
     interaction: DiscordInteraction,
     options?: { readonly fresh?: boolean },
-  ): Effect.Effect<void, unknown>;
+  ): Effect.Effect<void>;
 }
 
 export const isWorkerInteractionRef = (
@@ -196,7 +202,7 @@ export const makeDiscordClient = (
     sessionRoots.clear();
     return Effect.forEach(roots, (root) => root.close, {
       discard: true,
-      concurrency: "unbounded",
+      concurrency: CLOSE_CONCURRENCY,
     });
   });
 
@@ -207,7 +213,7 @@ export const makeDiscordClient = (
     sessionRoots.clear();
     return Effect.forEach(roots, (root) => root.close, {
       discard: true,
-      concurrency: "unbounded",
+      concurrency: CLOSE_CONCURRENCY,
     });
   });
 
@@ -221,11 +227,7 @@ export const makeDiscordClient = (
     });
   }
 
-  const resumeSession = (
-    interaction: DiscordInteraction,
-    session: MessageSession,
-    heal: boolean,
-  ): Effect.Effect<DiscordMessageRoot | undefined, unknown> =>
+  const resumeSession = (interaction: DiscordInteraction, session: MessageSession, heal: boolean) =>
     Effect.gen(function* () {
       if (sessions === undefined) return undefined;
 
@@ -296,7 +298,7 @@ export const makeDiscordClient = (
     session: MessageSession,
     stale: boolean,
     fresh: boolean,
-  ): Effect.Effect<MessageRootLike | undefined, unknown> =>
+  ) =>
     Effect.gen(function* () {
       let root = sessionRoots.get(session.id);
       if (root !== undefined && rootNeedsReplace(root, session, fresh)) {
@@ -306,18 +308,14 @@ export const makeDiscordClient = (
       return root ?? (yield* resumeSession(interaction, session, stale));
     });
 
-  const dispatchToRoot = (
-    root: MessageRootLike,
-    interaction: DiscordInteraction,
-    stale: boolean,
-  ): Effect.Effect<void, unknown> =>
+  const dispatchToRoot = (root: MessageRootLike, interaction: DiscordInteraction, stale: boolean) =>
     stale ? acknowledgeStale(interaction) : root.interactionListener(interaction);
 
   const handleSessionInteraction = (
     interaction: DiscordInteraction,
     parts: InteractionIdParts,
     fresh: boolean,
-  ): Effect.Effect<boolean, unknown> =>
+  ) =>
     Effect.gen(function* () {
       if (sessions === undefined) return false;
       const session = yield* activeSession(sessions, parts);
@@ -334,7 +332,7 @@ export const makeDiscordClient = (
   const handleInteraction = (
     interaction: DiscordInteraction,
     interactionOptions: { readonly fresh?: boolean } = {},
-  ): Effect.Effect<void, unknown> => {
+  ): Effect.Effect<void> => {
     const type = interactionType(interaction);
     return withSpan(
       Effect.gen(function* () {
@@ -349,6 +347,9 @@ export const makeDiscordClient = (
             handled = true;
             yield* withSpan(
               command.handler(interaction, client).pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logError("Discord command handler failed", cause),
+                ),
                 Effect.tap(() =>
                   count(TelemetryMetrics.commandsExecuted, 1, {
                     "messaging.system": "discord",
@@ -405,6 +406,8 @@ export const makeDiscordClient = (
           "arona.interaction.type": type,
         },
       },
+    ).pipe(
+      Effect.catchCause((cause) => Effect.logError("Discord interaction handling failed", cause)),
     );
   };
 

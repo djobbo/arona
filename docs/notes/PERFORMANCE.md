@@ -11,8 +11,8 @@ Benchmark: `packages/core/src/session/perf.test.ts`, which keeps the old copy-on
 `Map` implementation as a baseline in the test file (not in production).
 
 ```bash
-ARONA_BENCH=1 pnpm --filter @arona/core test -- --reporter=verbose
-ARONA_BENCH=1 ARONA_BENCH_N=10000 pnpm --filter @arona/core test -- --reporter=verbose
+ARONA_BENCH=1 vp run --filter @arona/core test -- --reporter=verbose
+ARONA_BENCH=1 ARONA_BENCH_N=10000 vp run --filter @arona/core test -- --reporter=verbose
 ```
 
 Environment: Node 26.13.1, macOS 26.6.1, Apple silicon. Medians of 3 runs.
@@ -63,11 +63,11 @@ not micro-optimising pure functions.
 
 ## State-machine overhead
 
-The `@typeonce/effect-machine` models are declarations. `deriveMachineTable`
+The XState `createMachine` declarations are topology only. `deriveMachineTable`
 turns them into pure static tables at module initialisation, so a session or
 target transition does not run an Effect. The lease guards and next-value
-helpers are shared by both the model and `leaseTransition`, so the model check
-covers the runtime logic.
+helpers stay in pure functions shared by `leaseTransition` and the model tests,
+so the table check and the runtime logic cover the same rules.
 
 A local micro-benchmark of `leaseTransition` (one million `renew` calls) measured
 about 158 ns/op after that change. An earlier adapter that called

@@ -54,7 +54,7 @@ export type {
 export type { DiscordClientOptions, DiscordClientShape, RegisteredCommand } from "./client/core";
 export type { DiscordWire } from "./wire";
 
-export { DiscordRest, DiscordRestError } from "./rest";
+export { DiscordRest, DiscordRestError, DiscordRestTimeout } from "./rest";
 export type { DiscordRestOptions, DiscordRestShape } from "./rest";
 
 export { createInteractionsHandler, verifyDiscordSignature } from "./http";

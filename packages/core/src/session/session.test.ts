@@ -9,6 +9,7 @@ import {
   MessageSessionStore,
   SessionConflict,
   SessionLeaseLost,
+  SessionStoreError,
   type MessageSession,
   type MessageSessionStoreShape,
   encodeInteractionId,
@@ -141,6 +142,63 @@ describe("MessageSessionStore", () => {
               return yield* lease.lost;
             }),
         });
+        expect(Option.isSome(claimed) && claimed.value).toBe(true);
+      }),
+    ));
+
+  it("keeps renewing after one transient store failure", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* makeMemoryStore(() => 5_000);
+        const id = makeSessionId();
+        yield* store.create(session(id));
+        let renewals = 0;
+
+        const claimed = yield* withSessionLease({
+          store: {
+            ...store,
+            renew: (sessionId, owner, ttlMs) => {
+              renewals += 1;
+              return renewals === 1
+                ? Effect.fail(new SessionStoreError({ message: "transient store failure" }))
+                : store.renew(sessionId, owner, ttlMs);
+            },
+          },
+          sessionId: id,
+          leaseTtlMs: 200,
+          use: (lease) =>
+            Effect.gen(function* () {
+              yield* Effect.sleep("250 millis");
+              return yield* lease.lost;
+            }),
+        });
+
+        expect(Option.isSome(claimed) && claimed.value).toBe(false);
+        expect(renewals).toBeGreaterThanOrEqual(2);
+      }),
+    ));
+
+  it("reports a lease lost when renewals keep failing past its TTL", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* makeMemoryStore(() => 5_000);
+        const id = makeSessionId();
+        yield* store.create(session(id));
+
+        const claimed = yield* withSessionLease({
+          store: {
+            ...store,
+            renew: () => Effect.fail(new SessionStoreError({ message: "store is down" })),
+          },
+          sessionId: id,
+          leaseTtlMs: 100,
+          use: (lease) =>
+            Effect.gen(function* () {
+              yield* Effect.sleep("250 millis");
+              return yield* lease.lost;
+            }),
+        });
+
         expect(Option.isSome(claimed) && claimed.value).toBe(true);
       }),
     ));
