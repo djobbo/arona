@@ -16,10 +16,11 @@ import {
   type MessageRenderOptions,
   type RootSession,
 } from "./index";
-import type { MessageTarget } from "./target";
+import type { BotMessageTarget, MessageTarget } from "./target";
 import { MessageTargetError } from "./target";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry";
 import type { AnyComponent } from "../component";
+import type { HostSession } from "../host";
 
 /** The renderer could not be mounted or its first target message failed. */
 export class MessageMountError extends Schema.TaggedError<
@@ -29,6 +30,53 @@ export class MessageMountError extends Schema.TaggedError<
   message: Schema.String,
   cause: Schema.Defect(),
 }) {}
+
+/**
+ * A platform host that can render one frozen tree into a snapshot without
+ * sending it. Discord and Slack both expose this shape.
+ */
+export interface SnapshotCapture<Snapshot> {
+  readonly container: unknown;
+  setSession(session: HostSession | null): void;
+  snapshot(inert?: boolean): Snapshot;
+}
+
+export interface PaintMessageOptions<Message, Snapshot, Capture extends SnapshotCapture<Snapshot>> {
+  readonly component: AnyComponent;
+  readonly props: unknown;
+  readonly state: (path: string) => Renderer.Recorded | undefined;
+  readonly capture: Capture;
+  /** Builds the layer around the capture host, not the live host. */
+  readonly layerFor: (capture: Capture) => LayerType.Layer<any, never, never>;
+  readonly target: BotMessageTarget<Message, Snapshot>;
+  /** The session the capture host stamps on generated interaction ids. */
+  readonly session?: HostSession | null | undefined;
+}
+
+/**
+ * Paints a historical state into a platform message.
+ *
+ * The copy is inert: `Renderer.paint` runs no Command, Subscription, query
+ * fetch or Layer build, and `snapshot(true)` disables its controls so none can
+ * route to the live root. The result replaces the live message through
+ * `target.paint`.
+ */
+export const paintMessageSnapshot = <Message, Snapshot, Capture extends SnapshotCapture<Snapshot>>(
+  options: PaintMessageOptions<Message, Snapshot, Capture>,
+): Effect.Effect<unknown, MessageTargetError> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      if (options.session !== undefined) options.capture.setSession(options.session);
+      yield* Renderer.paint(
+        options.component as never,
+        options.props as never,
+        options.capture.container,
+        options.state,
+      ).pipe(Effect.provide(options.layerFor(options.capture)));
+      const snapshot = options.capture.snapshot(true);
+      return options.target.paint === undefined ? undefined : yield* options.target.paint(snapshot);
+    }),
+  );
 
 export interface MountBotMessageOptions<
   Host,

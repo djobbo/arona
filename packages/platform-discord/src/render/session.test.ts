@@ -1,4 +1,6 @@
 import {
+  type Controllable,
+  Controllables,
   layerMemory,
   MessageSessionStore,
   type MessageSession,
@@ -132,6 +134,39 @@ describe("resumable messages", () => {
     const updated = await recordOf(store, session.id);
     expect(updated.version).toBe(1);
     expect(updated.state).toBeDefined();
+
+    await Effect.runPromise(root.close);
+  });
+
+  it("paints a historical state on a resumable message", async () => {
+    const store = await memoryStore();
+    const channel = new FakeChannel();
+    let control: Controllable | undefined;
+    const { root } = await Effect.runPromise(
+      withStore(
+        mountSessionMessage(
+          channel.asRef(),
+          Counter,
+          {},
+          { componentKey: "SessionCounter", sessionProps: {} },
+        ).pipe(
+          Effect.provideService(Controllables, {
+            register: (registered) => {
+              control = registered;
+              return () => {};
+            },
+          }),
+        ),
+        store,
+      ),
+    );
+
+    expect(control?.paint).toBeDefined();
+    await Effect.runPromise(control!.paint!(() => ({ model: { count: 5 } })));
+
+    const edited = channel.edits.at(-1);
+    expect(textOf(edited)).toBe("# Step: 5");
+    expect(findComponent(edited, (component) => component.type === 2)?.disabled).toBe(true);
 
     await Effect.runPromise(root.close);
   });

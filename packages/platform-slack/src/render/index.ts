@@ -1,4 +1,4 @@
-import { mountBotMessage, type AnyComponent } from "@arona/core";
+import { mountBotMessage, paintMessageSnapshot, type AnyComponent } from "@arona/core";
 import { Renderer, type View } from "effect/ui";
 import { Effect, Layer, Option, Schema, type Layer as LayerType } from "effect";
 import { createCapture, create as createHost, SlackHost } from "../host";
@@ -71,21 +71,18 @@ export const mountMessage = <
     );
     const layer = options.layer === undefined ? base : Layer.merge(base, options.layer);
     const paint = (state: (path: string) => Renderer.Recorded | undefined) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const capture = createCapture();
-          capture.setSession(host.session);
-          yield* Renderer.paint(component, props, capture.container, state).pipe(
-            Effect.provide(
-              options.layer === undefined
-                ? SlackHost.layerFor(capture)
-                : Layer.merge(SlackHost.layerFor(capture), options.layer),
-            ),
-          );
-          const snapshot = capture.snapshot(true);
-          if (target.paint !== undefined) yield* target.paint(snapshot);
-        }),
-      );
+      paintMessageSnapshot({
+        component,
+        props,
+        state,
+        capture: createCapture(),
+        layerFor: (capture) =>
+          options.layer === undefined
+            ? SlackHost.layerFor(capture)
+            : Layer.merge(SlackHost.layerFor(capture), options.layer),
+        target,
+        session: host.session,
+      });
 
     return yield* mountBotMessage<
       SlackHost,

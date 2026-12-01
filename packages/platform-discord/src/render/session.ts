@@ -3,6 +3,7 @@ import {
   MessageRootClient,
   MessageSessionStore,
   mountBotMessage,
+  paintMessageSnapshot,
   SessionConflict,
   SessionStoreError,
   withLeaseOn,
@@ -71,17 +72,15 @@ export const mountMessageWith = <
   const host = createHost(target, wire);
   const layer = layerOf(target, host, options.layer);
   const paint = (state: (path: string) => Renderer.Recorded | undefined) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const capture = createCapture(wire);
-        capture.setSession(host.session);
-        yield* Renderer.paint(component, props, capture.container, state).pipe(
-          Effect.provide(layerOf(target, capture, options.layer)),
-        );
-        const snapshot = capture.snapshot(true);
-        if (target.paint !== undefined) yield* target.paint(snapshot);
-      }),
-    );
+    paintMessageSnapshot({
+      component,
+      props,
+      state,
+      capture: createCapture(wire),
+      layerFor: (capture) => layerOf(target, capture, options.layer),
+      target,
+      session: host.session,
+    });
 
   return mountBotMessage<
     DiscordHost,
@@ -297,17 +296,15 @@ export const mountSessionMessageWith = <
 
     const layer = layerOf(target, host, options.layer);
     const paint = (state: (path: string) => Renderer.Recorded | undefined) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const capture = createCapture(wire);
-          capture.setSession(host.session);
-          yield* Renderer.paint(component, props, capture.container, state).pipe(
-            Effect.provide(layerOf(target, capture, options.layer)),
-          );
-          const snapshot = capture.snapshot(true);
-          if (target.paint !== undefined) yield* target.paint(snapshot);
-        }),
-      );
+      paintMessageSnapshot({
+        component,
+        props,
+        state,
+        capture: createCapture(wire),
+        layerFor: (capture) => layerOf(target, capture, options.layer),
+        target,
+        session: host.session,
+      });
     const contextualClient = yield* Effect.serviceOption(MessageRootClient);
     const client = Option.getOrUndefined(contextualClient);
     client?.registerComponent?.(options.componentKey, component);
