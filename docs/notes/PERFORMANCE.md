@@ -11,8 +11,8 @@ Benchmark: `packages/core/src/session/perf.test.ts`, which keeps the old copy-on
 `Map` implementation as a baseline in the test file (not in production).
 
 ```bash
-ARONA_BENCH=1 vp run --filter @arona/core test -- --reporter=verbose
-ARONA_BENCH=1 ARONA_BENCH_N=10000 vp run --filter @arona/core test -- --reporter=verbose
+ARONA_BENCH=1 vpr --filter @arona/core test -- --reporter=verbose
+ARONA_BENCH=1 ARONA_BENCH_N=10000 vpr --filter @arona/core test -- --reporter=verbose
 ```
 
 Environment: Node 26.13.1, macOS 26.6.1, Apple silicon. Medians of 3 runs.
