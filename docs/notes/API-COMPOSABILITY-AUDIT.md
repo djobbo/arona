@@ -68,7 +68,7 @@ semantic commits.
 - [x] `Telemetry.layer` erases its provided services, `flush` cannot be used
       with it at the type level, and the documented `enabled` default is not the
       implemented default.
-- [ ] `layerSqliteFile` should accept `clock` and busy-timeout options and
+- [x] `layerSqliteFile` should accept `clock` and busy-timeout options and
       should not turn close failures into defects.
 - [x] `layerD1` defaults `migrate` to false while SQLite defaults true. Align or
       require the option explicitly.

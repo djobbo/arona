@@ -225,10 +225,14 @@ const conflictOrMissing = (
  * File paths get their parent directories created. `:memory:` stays in process.
  * File databases use WAL so another process can read the file while the bot is running.
  */
-export const openSqlite = (filename: string): DatabaseSync => {
+export const openSqlite = (
+  filename: string,
+  options: { readonly busyTimeoutMs?: number | undefined } = {},
+): DatabaseSync => {
   if (!isMemory(filename)) mkdirSync(path.dirname(path.resolve(filename)), { recursive: true });
   const db = new DatabaseSync(filename);
-  db.exec("PRAGMA busy_timeout = 5000");
+  const busyTimeoutMs = Math.max(0, Math.trunc(options.busyTimeoutMs ?? 5_000));
+  db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
   if (!isMemory(filename)) db.exec("PRAGMA journal_mode = WAL");
   return db;
 };
@@ -487,13 +491,17 @@ export const layerSqlite = (
  */
 export const layerSqliteFile = (
   filename: string,
-  options: { readonly migrate?: boolean; readonly clock?: (() => number) | undefined } = {},
+  options: {
+    readonly migrate?: boolean;
+    readonly clock?: (() => number) | undefined;
+    readonly busyTimeoutMs?: number | undefined;
+  } = {},
 ): Layer.Layer<MessageSessionStore, SessionStoreError> =>
   Layer.effect(
     MessageSessionStore,
     Effect.acquireRelease(
       Effect.try({
-        try: () => openSqlite(filename),
+        try: () => openSqlite(filename, options),
         catch: (cause) => fail(`SQLite open failed: ${filename}`, cause),
       }),
       (db) =>
@@ -518,6 +526,7 @@ export const layer = (options: {
   readonly filename: string;
   readonly migrate?: boolean;
   readonly clock?: (() => number) | undefined;
+  readonly busyTimeoutMs?: number | undefined;
 }): Layer.Layer<MessageSessionStore, SessionStoreError> =>
   layerSqliteFile(options.filename, options);
 
