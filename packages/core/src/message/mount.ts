@@ -3,7 +3,7 @@ import { Cause, Deferred, Effect, Exit, type Layer as LayerType, Schema, Scope }
 import {
   BotMessageRoot,
   type MessageRenderOptions,
-  type MessageRootClient,
+  type MessageRootClientShape,
   type RootSession,
 } from "./index";
 import type { MessageTarget } from "./target";
@@ -32,7 +32,7 @@ export interface MountBotMessageOptions<Host, Message, Snapshot, Interaction, Pr
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
   ) => Effect.Effect<void>;
-  readonly client: MessageRootClient | undefined;
+  readonly client: MessageRootClientShape | undefined;
   readonly renderOptions: MessageRenderOptions;
   /** Models from `Root.snapshot` to resume instead of calling `init`. */
   readonly state?: Renderer.State | undefined;

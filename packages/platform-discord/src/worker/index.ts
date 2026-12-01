@@ -10,7 +10,7 @@ export { jsonWire } from "../wire/json";
 export { mountJsonMessage, mountJsonSessionMessage } from "../render/worker";
 export type { MountJsonMessageOptions, WorkerSessionMountOptions } from "../render/worker";
 
-import { MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
+import { MessageRootClient, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
 import { Context, Effect, Layer, Option } from "effect";
 import {
   type DiscordClientOptions,
@@ -19,7 +19,6 @@ import {
   makeDiscordClient,
 } from "../client/core";
 import type { SlashCommandJson } from "../commands/slash-command";
-import { MessageRootClient } from "../render/session";
 import type { DiscordWire } from "../wire";
 import { jsonWire } from "../wire/json";
 

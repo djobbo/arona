@@ -1,18 +1,19 @@
 import {
   makeSessionId,
+  MessageRootClient,
   MessageSessionStore,
   mountBotMessage,
   SessionConflict,
   SessionStoreError,
   withLeaseOn,
   type AnyComponent,
+  type MessageRootClientShape as RootClient,
   type MessageSession,
   type MessageSessionStoreShape,
 } from "@arona/core";
 import type { Renderer, View } from "@effect/ui";
 import {
   Clock,
-  Context,
   Effect,
   Exit,
   Layer,
@@ -28,24 +29,13 @@ import { type DiscordMessageTarget, makeDiscordMessageTarget, MessageTarget } fr
 import type { InteractionRef, MessageRenderOptions } from "../types";
 import type { DiscordWire } from "../wire";
 
-interface MessageRootClientShape {
-  addRoot(root: DiscordMessageRoot): unknown;
-  removeInteractionListener(uuid: string): unknown;
-  registerComponent?(key: string, component: AnyComponent): unknown;
-}
-
-/** The client capabilities a mounted message needs to register itself. */
-export class MessageRootClient extends Context.Service<MessageRootClient, MessageRootClientShape>()(
-  "@arona/platform-discord/MessageRootClient",
-) {}
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-const isRootClient = (value: unknown): value is MessageRootClientShape =>
+const isRootClient = (value: unknown): value is RootClient =>
   isRecord(value) && "addRoot" in value && "removeInteractionListener" in value;
 
-const clientOf = (ref: InteractionRef): MessageRootClientShape | undefined => {
+const clientOf = (ref: InteractionRef): RootClient | undefined => {
   if (!isRecord(ref)) return undefined;
   const client = ref["client"];
   return isRootClient(client) ? client : undefined;

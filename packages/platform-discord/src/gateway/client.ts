@@ -1,4 +1,5 @@
 import {
+  MessageRootClient,
   MessageSessionStore,
   TelemetrySpans,
   withSpan,
@@ -36,7 +37,6 @@ import { makeLoginMachine, type LoginOutcome } from "./login";
 import { GatewayMessage } from "./message";
 import type { DiscordInteraction, DiscordMessage, DiscordUser } from "../model";
 import { RestInteraction, isRawInteraction } from "../http";
-import { MessageRootClient } from "../render/session";
 import { DiscordRest, type DiscordRestShape } from "../rest";
 import { nodeWire } from "../wire/node";
 

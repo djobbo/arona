@@ -52,7 +52,8 @@ export type {
   ModalSubmitValues,
 } from "./types";
 export type { DiscordClientOptions, DiscordClientShape, RegisteredCommand } from "./client/core";
-export { MessageRootClient } from "./render/session";
+export { MessageRootClient } from "@arona/core";
+export type { MessageRootClientShape } from "@arona/core";
 export type { DiscordWire } from "./wire";
 
 export { DiscordRest, DiscordRestError, DiscordRestTimeout } from "./rest";

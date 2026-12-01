@@ -1,6 +1,6 @@
 // fallow-ignore-file unused-class-member -- public lifecycle accessors for consumers
 import type { Renderer } from "@effect/ui";
-import { Deferred, Duration, Effect, Exit, Scope, Semaphore } from "effect";
+import { Context, Deferred, Duration, Effect, Exit, Scope, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { rootMachine, transition, type RootState } from "../state-machine";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry";
@@ -18,17 +18,23 @@ export interface MessageRenderOptions {
 }
 
 /** What a platform client must expose to route and release message roots. */
-export interface MessageRootClient {
+export interface MessageRootClientShape {
   addRoot?(root: BotMessageRoot<any, any, any, any>): void;
   removeInteractionListener(uuid: string): void;
+  registerComponent?(key: string, component: unknown): void;
 }
+
+/** The client service a mounted message registers itself with. */
+export class MessageRootClient extends Context.Service<MessageRootClient, MessageRootClientShape>()(
+  "@arona/core/MessageRootClient",
+) {}
 
 export interface BotMessageRootOptions<Host, Message, Snapshot, Interaction> {
   /** The Scope that owns the renderer, target and timer fibers. */
   readonly scope: Scope.Closeable;
   readonly host: Host;
   readonly target: MessageTarget<Message, Snapshot>;
-  readonly client: MessageRootClient | undefined;
+  readonly client: MessageRootClientShape | undefined;
   readonly interaction: (
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
@@ -56,7 +62,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
   ) => Effect.Effect<void>;
-  readonly #client: MessageRootClient | undefined;
+  readonly #client: MessageRootClientShape | undefined;
   readonly #snapshot: Effect.Effect<Renderer.State>;
   readonly #interactionLock = Semaphore.makeUnsafe(1);
   readonly #closed = Deferred.makeUnsafe<void>();
