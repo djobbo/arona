@@ -16,16 +16,16 @@ Known leaks to remove:
       Require `SlackWebClient` from the layer.
 - [x] `SessionMountOptions.store`. Require `MessageSessionStore` from the layer
       and provide it internally when a client already holds a store value.
-- [ ] `DiscordGatewayClientOptions.token`, `clientId`, `devGuildId`, `intents`,
+- [x] `DiscordGatewayClientOptions.token`, `clientId`, `devGuildId`, `intents`,
       `apiBase`, `readyTimeout`, and `restTimeout` are config, not services. Move
       them to config layers/references where they are not pure resource inputs.
-- [ ] `DiscordRestOptions.token`, `apiBase`, and `timeout`. Token/api base should
+- [x] `DiscordRestOptions.token`, `apiBase`, and `timeout`. Token/api base should
       come from configuration; timeout already has `DiscordRestTimeout`.
-- [ ] `AronaSlackClientOptions.token`, `appToken`, and `timeout`. Token inputs
+- [x] `AronaSlackClientOptions.token`, `appToken`, and `timeout`. Token inputs
       should come from configuration; timeout already has `SlackClientTimeout`.
-- [ ] `DiscordHostOptions.wire` and `SlashCommand.layer`. Prefer profile-specific
+- [x] `DiscordHostOptions.wire` and `SlashCommand.layer`. Prefer profile-specific
       layers and `SlashCommand.provide(command, layer)` composition.
-- [ ] `DiscordCloudflareWorkerOptions.env`, `commands`, and the deprecated
+- [x] `DiscordCloudflareWorkerOptions.env`, `commands`, and the deprecated
       `client` callback. Use `clientLayer` and `CloudflareBindings`.
 - [ ] Any remaining `Layer` value passed through an options object.
 
@@ -82,13 +82,13 @@ Known leaks to remove:
       `mountBotMessage`; `mountBotMessage` no longer takes a client option.
 - [x] `wire` and `build` leak into public options. Use profile-specific layers
       and a `BuildId` reference.
-- [ ] `clientId` and `devGuildId` are repeated across client and command
+- [x] `clientId` and `devGuildId` are repeated across client and command
       configuration. Introduce an application service or config layer.
 - [x] The Alchemy `Worker` recipe accepts a raw `client` factory. Replace it with
       a client layer and a `CloudflareBindings` service.
 - [ ] Examples resolve `Config` at module scope with `Effect.runSync`. Move
       configuration into layers.
-- [ ] `reloadCommands` / `registerWorkerCommands` duplicate application config
+- [x] `reloadCommands` / `registerWorkerCommands` duplicate application config
       and `reloadCommands` swallows every error. Return typed errors and accept an
       application service.
 - [x] `Telemetry.layer` erases its provided services, `flush` cannot be used
@@ -108,11 +108,11 @@ Known leaks to remove:
 - [x] Fix `mountBotMessage`'s phantom `R` and `never` layer error contract.
       Lift the scoped mount form into core.
 - [ ] Keep `BotMessageRoot` construction internal; export the type/interface.
-- [ ] Add a scoped `MessageTarget.acquire` wrapper; keep the synchronous target
+- [x] Add a scoped `MessageTarget.acquire` wrapper; keep the synchronous target
       factory for host commits.
-- [ ] Add `SlashCommand.provide(command, layer)` instead of an opaque `layer`
+- [x] Add `SlashCommand.provide(command, layer)` instead of an opaque `layer`
       field on the command.
-- [ ] `fetchGuildName` receives `DiscordRest` per call. Pass the shape explicitly
+- [x] `fetchGuildName` receives `DiscordRest` per call. Pass the shape explicitly
       or require the service.
 - [x] Make `main = run()` a function or `Effect.suspend` so argv is not read at
       import.
@@ -133,3 +133,15 @@ Known leaks to remove:
 - Test fakes and pure testing helpers.
 - `Telemetry.withSpan`, `count`, `histogram`, `recordOperation`, and
   `describeError`.
+
+## Deliberate exceptions
+
+- `MountWireOptions.layer` and the internal `bind` command layer remain
+  composition seams, not service options. `@effect/ui` erases the component's
+  `R` through `AnyComponent`; the layer is required to provide component
+  services. The public `SlashCommand.make` option is removed in favour of
+  `SlashCommand.provide`.
+- Token, API base, intent, and timeout options are configuration/resource
+  inputs, not layer-provided services. `DiscordApplication`,
+  `DiscordRestTimeout`, `SlackClientTimeout`, and `BuildId` are the shared
+  references.

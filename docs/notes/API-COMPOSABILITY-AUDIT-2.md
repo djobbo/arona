@@ -33,7 +33,7 @@ resource inputs and pure configuration.
 
 ## Remaining high severity
 
-### 1. `mountBotMessage` still erases layer requirements and errors
+### 1. `mountBotMessage` still relies on a pre-composed layer
 
 `packages/core/src/message/mount.ts` types the layer as
 `Layer<any, never, never>`. A layer that requires a service or can fail does
@@ -44,24 +44,11 @@ Proposed: accept `Layer<unknown, EMount, RMount>` and return
 `Effect<..., MessageTargetError | MessageMountError | EMount, RMount>`, or
 document a deliberate pre-composed-layer contract.
 
-### 2. `createInteractionsHandler` is still a function-with-options API
+### 2. Commands no longer duplicate application configuration
 
-`packages/platform-discord/src/http/handler.ts` takes `client` and
-`publicKey` as options and requires `DiscordRest` separately. There is no
-`Interactions` service or layer, so every Worker app composes the handler by
-hand.
-
-Proposed: `Interactions.layer({ publicKey, defer, background, ... })` requiring
-`MessageRootClient | DiscordRest`, plus `Interactions.handle(request)`.
-
-### 3. Commands still duplicate application configuration
-
-`reloadCommands` and `registerWorkerCommands` repeat `clientId` and
-`devGuildId` from every entry point. `fetchGuildName` also receives a
-`DiscordRest` service per call.
-
-Proposed: a `DiscordApplication` service/reference for `clientId` and
-`devGuildId`, and a `Commands` layer or `fetchGuildName(rest, options)`.
+`DiscordApplication` supplies `clientId` and `devGuildId`; options remain as
+overrides. `reloadCommands` and `registerWorkerCommands` now return typed
+errors, and `fetchGuildName` receives the REST shape explicitly.
 
 ## Remaining medium severity
 
@@ -126,20 +113,17 @@ Proposed: a `DiscordApplication` service/reference for `clientId` and
 - The `@effect/ui` patch/snapshot distribution is still unresolved for published
   packages and templates.
 - HTTP cleanup is global: concurrent requests can close each other's roots.
-- `renderMessage` still discards the root handle.
-- `createInteractionsHandler` remains an options-based function instead of an
-  `Interactions` layer.
 - REST `HttpClient` injection is not usable through the gateway or Alchemy
   layers.
-- `DiscordHost.layer` still requires a wire option, though `nodeWire` is now
-  exported.
-- Finalizer ordering between Bolt/`PubSub` shutdown and producers should be
-  tightened.
-- `releaseSessionRoots` remains a public partial-cleanup footgun.
 - Publish/template `catalog:` resolution and the template UI snapshot still
   drift from the workspace.
 - `CloudflareBindings` exposes a raw token string.
 - The `setSession` host binding is still a structural cast.
+- `mountBotMessage` still relies on a pre-composed layer because `AnyComponent`
+  erases the component's `R`; the layer option remains a documented exception.
+- `BotMessageRoot` remains publicly constructible.
+- Telemetry layer output types still hide their provided services.
+- Alchemy deploy-time config still uses `Effect.runSync`.
 
 ## Suggested next pass
 
