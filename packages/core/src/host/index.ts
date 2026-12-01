@@ -95,6 +95,10 @@ export class BotHost implements Renderer.Host<BotNode> {
         if (customId.length > MAX_INTERACTION_ID_LENGTH) {
           return `Interaction id for <${node.tag}> is ${customId.length} characters; the limit is ${MAX_INTERACTION_ID_LENGTH}`;
         }
+        if (keys.has(customId)) {
+          return `Duplicate interaction id "${customId}"`;
+        }
+        keys.add(customId);
         node.customId = customId;
         continue;
       }
