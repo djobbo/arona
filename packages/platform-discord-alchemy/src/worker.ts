@@ -158,16 +158,17 @@ const fetchHandler = (
 const workerModule = (
   runtime: DiscordCloudflareRuntimeEnv,
   workerLayer: Layer.Layer<any, never, never>,
-) =>
-  Effect.gen(function* () {
+) => ({
+  fetch: Effect.gen(function* () {
     const rest = yield* DiscordRest;
     const client = yield* DiscordWorkerClient;
     const handler = createInteractionsHandler({
       client,
       publicKey: runtime.DISCORD_PUBLIC_KEY,
     });
-    return { fetch: fetchHandler(handler, rest) };
-  }).pipe(Effect.provide(workerLayer));
+    return yield* fetchHandler(handler, rest);
+  }).pipe(Effect.provide(workerLayer), Effect.scoped),
+});
 
 export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
   Cloudflare.Worker(
@@ -179,6 +180,12 @@ export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
     },
     Effect.gen(function* () {
       const runtime = requireEnv(yield* Cloudflare.WorkerEnvironment);
-      return yield* workerModule(runtime, clientLayer(options, runtime));
-    }).pipe(Effect.provide(DiscordRest.layerFetch({ token: options.env.DISCORD_APP_TOKEN }))),
+      return workerModule(
+        runtime,
+        Layer.merge(
+          clientLayer(options, runtime),
+          DiscordRest.layerFetch({ token: options.env.DISCORD_APP_TOKEN }),
+        ),
+      );
+    }),
   );
