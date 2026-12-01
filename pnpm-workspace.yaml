@@ -10,12 +10,12 @@ minimumReleaseAgeExclude:
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
   vite-plus: 1.8.0
-  # Local co-development builds of djobbo/effect `effect-ui` (sibling checkout).
-  # Rebuild devtools: ../effect/.tooling/build.sh
-  # After an effect-core change: repack it and reinstall.
-  #   (cd ../effect/packages/effect && pnpm pack --pack-destination ../../.tooling)
-  #   vp install
-  effect: file:../effect/.tooling/effect-4.1.7.tgz
+  # Effect main snapshots from pkg.pr.new (Effect-TS/effect commit 83ea661b2).
+  # Arona's Effect UI branch changes are applied by `pnpm patch`:
+  #   patches/effect@4.1.7.patch
+  #   patches/@effect__ui-devtools@4.1.7.patch
+  # Bump the commit, reinstall, and regenerate both patches together.
+  effect: https://pkg.pr.new/Effect-TS/effect/effect@83ea661b2
   "@effect/platform-node": 4.1.6
   "@effect/ai-openai": 4.1.6
   "@effect/ai-typesafe": 4.1.6
@@ -23,7 +23,7 @@ catalog:
   "@xstate/effect": 1.0.0-beta.3
   traits: 0.5.17
   dfx: 1.1.2
-  "@effect/ui-devtools": link:../effect/.tooling/ui-devtools
+  "@effect/ui-devtools": https://pkg.pr.new/Effect-TS/effect/@effect/ui-devtools@83ea661b2
   typescript: ^5.8.3
   "@types/node": ^26.6.10
   fast-check: 4.11.0
@@ -45,3 +45,7 @@ permissions:
 skills:
   dirs:
     - .opencode/skills
+
+patchedDependencies:
+  "@effect/ui-devtools@4.1.7": patches/@effect__ui-devtools@4.1.7.patch
+  effect@4.1.7: patches/effect@4.1.7.patch

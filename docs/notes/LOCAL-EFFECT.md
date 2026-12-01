@@ -1,91 +1,123 @@
-# Local Effect checkout
+# Effect main snapshots and patches
 
-This branch (`effect-ui-devtools`) develops Arona and the Effect UI devtools
-together. It links a sibling checkout of `djobbo/effect` instead of published
-packages. The expected layout is:
-
-```
-projects/
-  arona/
-  effect/
-```
+Arona needs Effect APIs that are not released to npm yet: `Root.snapshot`,
+`mount({ state })`, `Renderer.control`, and the public `Watch`, `Presentation`
+and `Control` entry points of `@effect/ui-devtools`. Until they land upstream,
+this branch depends on an Effect `main` snapshot from
+[pkg.pr.new](https://pkg.pr.new/~/Effect-TS/effect) and applies its own changes
+with `pnpm patch`.
 
 ## What is linked
 
-- `effect` — a packed build at `../effect/.tooling/effect-4.1.7.tgz`.
-- `@effect/ui-devtools` — `../effect/.tooling/ui-devtools`, a proxy whose
-  `dist` points at `../effect/packages/ui/devtools/dist`.
+`pnpm-workspace.yaml` pins both packages to the same Effect-TS/effect commit:
 
-`effect` stays packed because a live proxy made Vitest load two Effect runtime
-instances and broke the Discord tests. The devtools proxy exposes the
-package's published `exports` against `dist`, so edits to that package are
-picked up without reinstalling. Each `dist` also has a local
-`package.json` so built declarations self-resolve to `dist`, not the source
-package.
-
-The local effect checkout is on branch `effect-ui-devtools`, on top of
-`effect-ui`. Its `origin` is `https://github.com/djobbo/effect` and its
-`upstream` is `https://github.com/Effect-TS/effect`. `effect-ui` carries
-`feat(ui): expose Root.snapshot and mount state for resume`, which Arona's
-session resume needs. `effect-ui-devtools` carries the public `Watch` module
-and `Renderer.control` (`ControlledInstance`, `Dispatched`) so Arona can drive
-a mounted instance by its `MessageLog` number without depending on renderer
-internals.
-
-## Why the packages are built
-
-A live `.ts` link makes Arona typecheck Effect's DOM and WebWorker source under
-Arona's DOM-free `tsconfig.base.json`. The proxies point at built `dist`, so
-Arona typechecks `.d.ts` with `skipLibCheck` instead.
-
-## Rebuilding
-
-```sh
-../effect/.tooling/build.sh
+```yaml
+effect: https://pkg.pr.new/Effect-TS/effect/effect@83ea661b2
+"@effect/ui-devtools": https://pkg.pr.new/Effect-TS/effect/@effect/ui-devtools@83ea661b2
 ```
 
-The script builds `effect` and `@effect/ui-devtools`, then rewrites declaration
-specifiers from `.ts` to `.js`. Devtools changes are live immediately: Arona's
-next `vp check` / `vp test` / `vp build` sees the new `dist`.
+pkg.pr.new publishes every `main` push. The long URL form is required for the
+scoped package because `@effect/ui-devtools` is not on npm.
 
-After changing `effect` core, repack it and reinstall:
+The patches are registered under `patchedDependencies`:
 
-```sh
-(cd ../effect/packages/effect && pnpm pack --pack-destination ../../.tooling)
-vp install
-```
+- `patches/effect@4.1.7.patch` adds `Root.snapshot`, `mount({ state })`,
+  `Renderer.control`, and the runtime and serializer wiring.
+- `patches/@effect__ui-devtools@4.1.7.patch` adds the `Control`,
+  `Presentation`, and `Watch` entry points, the `Resume` session field, and the
+  `/rpc` route.
 
-The effect checkout has local `node_modules` symlinks to Arona's installed
-`effect`, `@effect/*`, `vite`, `esbuild`, and `@types/node` so the build can
-resolve them. Those symlinks are machine-local; recreate them if
-the checkouts move.
+Both patches are applied by a normal `vp install`. Nothing in Arona points at
+a sibling checkout at build time.
 
-## Web viewer
+## Bumping the snapshot
 
-The DevTools server serves `packages/ui/devtools/dist/viewer.html`. Build it
-once (and after viewer changes):
+The patch is generated from built `dist` files, so it is tied to the commit it
+was made against. Bump both URLs and regenerate both patches together:
 
-```sh
-cd ../effect/packages/ui/devtools
-node scripts/build-viewer.mjs
-```
+1. In the sibling `djobbo/effect` checkout, rebase the local branches on
+   `upstream/main` and fix any conflicts.
 
-The local devtools proxy's `dist` link picks it up; open the server URL in a
-browser.
+   ```sh
+   cd ../effect
+   git fetch upstream main
+   git rebase upstream/main effect-ui
+   git rebase effect-ui effect-ui-devtools
+   ```
+
+2. Build the changed packages the way the snapshot build does: strip internal
+   declarations, run TypeScript, then Babel (`annotate-pure-calls`) and rewrite
+   `.ts` declaration specifiers to `.js`.
+
+   ```sh
+   cd ../effect
+   sed -i '' 's/"stripInternal": false/"stripInternal": true/' tsconfig.base.json
+   .tooling/node_modules/.bin/tsc -b packages/effect/tsconfig.json
+   .tooling/node_modules/.bin/tsc -b packages/ui/devtools/tsconfig.json
+   sed -i '' 's/"stripInternal": true/"stripInternal": false/' tsconfig.base.json
+   node_modules/.bin/babel packages/effect/dist \
+     --plugins babel-plugin-annotate-pure-calls --out-dir packages/effect/dist --source-maps
+   node_modules/.bin/babel packages/ui/devtools/dist \
+     --plugins babel-plugin-annotate-pure-calls --out-dir packages/ui/devtools/dist --source-maps
+   find packages/effect/dist packages/ui/devtools/dist -name '*.d.ts' -print0 |
+     xargs -0 perl -pi -e '
+       s/(from\s+"[^"]+)\.ts"/$1.js"/g;
+       s/import\("([^"]+)\.ts"\)/import("$1.js")/g;
+       s/declare module "([^"]+)\.ts"/declare module "$1.js"/g;
+     '
+   ```
+
+   `node_modules/effect` must point at the local `effect` build while the
+   devtools package builds (the `.tooling/effect` proxy does this). If Babel is
+   not installed in the checkout, run the same command from a temporary
+   `@babel/cli`, `@babel/core` and `babel-plugin-annotate-pure-calls` install.
+
+3. Confirm pkg.pr.new has the snapshot, then update both commit URLs. Remove
+   the old patches first: pnpm applies `patchedDependencies` during install, and
+   the old patch will not match the new snapshot.
+
+   ```sh
+   curl -sI https://pkg.pr.new/Effect-TS/effect/effect@<commit> | head -1
+   curl -sI https://pkg.pr.new/Effect-TS/effect/@effect/ui-devtools@<commit> | head -1
+   # update both URLs and clear patchedDependencies, then:
+   vp install
+   ```
+
+   A freshly pushed `main` commit can return 404 until the snapshot workflow
+   finishes; pin the newest commit that returns 200 for both packages.
+
+4. Refresh each patch. `pnpm patch` extracts the installed snapshot; replace
+   the changed `dist` files (`.js`, `.d.ts`, and their maps), then commit the
+   patch.
+
+   ```sh
+   pnpm patch effect@4.1.7 --edit-dir /tmp/effect-patch
+   # copy dist/ui/Renderer.* and dist/ui/internal/{runtime,serialize}.*
+   pnpm patch-commit /tmp/effect-patch
+
+   pnpm patch @effect/ui-devtools@4.1.7 --edit-dir /tmp/devtools-patch
+   # copy dist/{Control,Presentation,Watch,index}.* and dist/internal/{control,server}.*
+   pnpm patch-commit /tmp/devtools-patch
+   ```
+
+5. Run the gate: `vpr check && vpr test && vpr build`.
+
+If the patch fails to apply, the snapshot moved enough that the built files
+changed. Regenerate the patch rather than editing it by hand.
 
 ## Returning to published packages
 
-Before merging to `effect-ui` (and certainly before master), replace the local
-specs in `pnpm-workspace.yaml`:
+When the APIs land in a release, delete `patchedDependencies`, remove
+`patches/`, and replace both catalog entries with the released versions:
 
 ```yaml
-effect: 4.1.7
-"@effect/ui-devtools": 4.1.7
+effect: 4.2.0
+"@effect/ui-devtools": 4.2.0
 ```
 
-Then run `vp install`. The `4.1.7` devtools package must include the `Watch`
-and `Root.snapshot` changes, or the local effect branch must be released
-first.
+Then run `vp install`.
 
-The relative paths assume `arona` and `effect` are sibling checkouts. Do not
-merge this development wiring to `master`.
+## Web viewer
+
+`@effect/ui-devtools` serves `dist/viewer.html`. The pkg.pr.new snapshot
+includes the viewer built from `main`, so no local viewer build is needed.
