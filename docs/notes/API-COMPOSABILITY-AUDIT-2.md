@@ -103,6 +103,44 @@ Proposed: a `DiscordApplication` service/reference for `clientId` and
 - `MessageRootClient` renamed from an interface to a service class; external
   code importing the old type needs `MessageRootClientShape`.
 
+## Fixed after the platform audit
+
+- `makeDiscordClient.handleInteraction` provides `MessageRootClient`, so command
+  mounts register roots even in gateway dispatch fibers.
+- The Alchemy Worker provides its layer inside the request effect, so scoped
+  clients and stores survive until the response is built.
+- The Worker entry's `Render` namespace is JSON-only and no longer pulls in
+  `@resvg/resvg-js`.
+- `BuildId` is public, worker defaults no longer mask it, and session mounts read
+  it.
+- Slack Bolt callbacks run with `SlackWebClient` and `MessageRootClient`.
+- The serverless example disposes its `ManagedRuntime`.
+- Duplicate ids are rejected without a session too.
+- Slack's stale `message.arona` fallback and docs are removed.
+- Failed session mounts close their pending record.
+- `create-arona-app` ignores session data and exposes every template.
+- Docs use the session store layer instead of the removed `store` option.
+
+## Remaining after the platform audit
+
+- The `@effect/ui` patch/snapshot distribution is still unresolved for published
+  packages and templates.
+- HTTP cleanup is global: concurrent requests can close each other's roots.
+- `renderMessage` still discards the root handle.
+- `createInteractionsHandler` remains an options-based function instead of an
+  `Interactions` layer.
+- REST `HttpClient` injection is not usable through the gateway or Alchemy
+  layers.
+- `DiscordHost.layer` still requires a wire option, though `nodeWire` is now
+  exported.
+- Finalizer ordering between Bolt/`PubSub` shutdown and producers should be
+  tightened.
+- `releaseSessionRoots` remains a public partial-cleanup footgun.
+- Publish/template `catalog:` resolution and the template UI snapshot still
+  drift from the workspace.
+- `CloudflareBindings` exposes a raw token string.
+- The `setSession` host binding is still a structural cast.
+
 ## Suggested next pass
 
 1. Replace `createInteractionsHandler` options with an `Interactions` layer.
