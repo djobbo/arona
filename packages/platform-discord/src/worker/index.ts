@@ -9,6 +9,10 @@ export * from "../public";
 export { jsonWire } from "../wire/json";
 export { mountJsonMessage, mountJsonSessionMessage } from "../render/worker";
 export type { MountJsonMessageOptions, WorkerSessionMountOptions } from "../render/worker";
+export * as Commands from "../commands/reload-commands";
+export * as Interactions from "../http";
+export * as Render from "../render";
+export * as Rest from "../rest";
 
 import { MessageRootClient, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
 import { Context, Effect, Layer, Option } from "effect";
@@ -75,3 +79,5 @@ export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, Di
   ): Layer.Layer<DiscordWorkerClient | MessageRootClient> =>
     DiscordWorkerClient.build(options, Effect.undefined);
 }
+
+export { DiscordWorkerClient as WorkerClient };

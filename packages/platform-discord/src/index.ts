@@ -7,7 +7,12 @@
 export * from "./public";
 
 export { DiscordGatewayClient, DiscordGatewayEvent } from "./gateway/client";
+export { DiscordGatewayClient as GatewayClient } from "./gateway/client";
 export type { DiscordGatewayClientOptions, DiscordGatewayClientShape } from "./gateway/client";
+export * as Commands from "./commands/reload-commands";
+export * as Interactions from "./http";
+export * as Render from "./render";
+export * as Rest from "./rest";
 
 export { mountMessage, mountMessageScoped, mountSessionMessage, renderMessage } from "./render";
 export type { MountMessageOptions, SessionMountOptions } from "./render";
