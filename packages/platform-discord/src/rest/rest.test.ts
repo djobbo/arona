@@ -44,7 +44,7 @@ const withRest = <A, E>(
   apiBase: string,
   effect: Effect.Effect<A, E, DiscordRest>,
 ): Effect.Effect<A, E> =>
-  effect.pipe(Effect.provide(DiscordRest.layer({ token: Redacted.make("token"), apiBase })));
+  effect.pipe(Effect.provide(DiscordRest.layerFetch({ token: Redacted.make("token"), apiBase })));
 
 describe("DiscordRest", () => {
   it("keeps Components V2 on webhook follow-ups and edits", async () => {
@@ -95,7 +95,7 @@ describe("DiscordRest", () => {
           return yield* rest.getUser("user");
         }).pipe(
           Effect.provide(
-            DiscordRest.layer({
+            DiscordRest.layerFetch({
               token: Redacted.make("token"),
               apiBase: `http://127.0.0.1:${address.port}`,
               timeout: "25 millis",

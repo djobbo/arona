@@ -18,7 +18,7 @@ const program = Effect.gen(function* () {
     applicationId: config.applicationId,
     guildId: config.guildId,
     commands: [counter.json],
-  }).pipe(Effect.provide(DiscordRest.layer({ token: config.token })));
+  }).pipe(Effect.provide(DiscordRest.layerFetch({ token: config.token })));
 
   yield* Effect.log("Registered the counter command");
 });

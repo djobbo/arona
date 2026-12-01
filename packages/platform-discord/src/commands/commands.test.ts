@@ -76,7 +76,7 @@ describe("reload command helpers", () => {
     await expect(
       Effect.runPromise(
         fetchGuildName({ devGuildId: Option.none() }).pipe(
-          Effect.provide(DiscordRest.layer({ token: Redacted.make("t") })),
+          Effect.provide(DiscordRest.layerFetch({ token: Redacted.make("t") })),
         ),
       ),
     ).resolves.toBeUndefined();

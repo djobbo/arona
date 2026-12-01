@@ -2,6 +2,7 @@ import { DiscordConfig, DiscordREST, DiscordRESTMemoryLive } from "dfx";
 import type { DiscordRESTError } from "dfx/DiscordREST";
 import * as Discord from "dfx/types";
 import { Context, Duration, Effect, Layer, Redacted, Schema } from "effect";
+import type { HttpClient } from "effect/http";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type { DiscordComponent, MessageAttachment } from "../model";
 
@@ -9,7 +10,7 @@ import type { DiscordComponent, MessageAttachment } from "../model";
  * How long one Discord REST call may wait before it fails.
  *
  * One value covers every call path to Discord. Override it at composition with
- * `DiscordRest.layer({ timeout })` or by providing this reference; the default
+ * `DiscordRest.layerFetch({ timeout })` or by providing this reference; the default
  * is a conservative guess until a production latency baseline exists.
  */
 export const DiscordRestTimeout = Context.Reference<Duration.Duration>(
@@ -78,16 +79,15 @@ const toFile = (attachment: MessageAttachment): File => {
   return new File([bytes], attachment.name);
 };
 
-const restLayer = (options: DiscordRestOptions): Layer.Layer<DiscordREST> =>
+const restLayer = (
+  options: DiscordRestOptions,
+): Layer.Layer<DiscordREST, never, HttpClient.HttpClient> =>
   DiscordRESTMemoryLive.pipe(
     Layer.provide(
-      Layer.mergeAll(
-        DiscordConfig.layer({
-          token: options.token,
-          ...(options.apiBase === undefined ? {} : { rest: { baseUrl: options.apiBase } }),
-        }),
-        FetchHttpClient.layer,
-      ),
+      DiscordConfig.layer({
+        token: options.token,
+        ...(options.apiBase === undefined ? {} : { rest: { baseUrl: options.apiBase } }),
+      }),
     ),
   );
 
@@ -292,8 +292,10 @@ const makeRest = (): Effect.Effect<DiscordRestShape, never, DiscordREST> =>
 export class DiscordRest extends Context.Service<DiscordRest, DiscordRestShape>()(
   "@arona/platform-discord/DiscordRest",
 ) {
-  /** Provides a REST client for the lifetime of the layer's Scope. */
-  static readonly layer = (options: DiscordRestOptions): Layer.Layer<DiscordRest> => {
+  /** Provides a REST client; the caller supplies the HTTP client. */
+  static readonly layer = (
+    options: DiscordRestOptions,
+  ): Layer.Layer<DiscordRest, never, HttpClient.HttpClient> => {
     const build =
       options.timeout === undefined
         ? makeRest()
@@ -302,4 +304,8 @@ export class DiscordRest extends Context.Service<DiscordRest, DiscordRestShape>(
           );
     return Layer.effect(DiscordRest, build).pipe(Layer.provide(restLayer(options)));
   };
+
+  /** Provides a REST client wired to the platform Fetch HTTP client. */
+  static readonly layerFetch = (options: DiscordRestOptions): Layer.Layer<DiscordRest> =>
+    DiscordRest.layer(options).pipe(Layer.provide(FetchHttpClient.layer));
 }

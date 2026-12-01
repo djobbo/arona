@@ -177,5 +177,5 @@ export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
     Effect.gen(function* () {
       const runtime = requireEnv(yield* Cloudflare.WorkerEnvironment);
       return yield* workerModule(runtime, clientLayer(options, runtime));
-    }).pipe(Effect.provide(DiscordRest.layer({ token: options.env.DISCORD_APP_TOKEN }))),
+    }).pipe(Effect.provide(DiscordRest.layerFetch({ token: options.env.DISCORD_APP_TOKEN }))),
   );

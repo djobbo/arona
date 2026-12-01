@@ -310,7 +310,7 @@ export class DiscordGatewayClient extends Context.Service<
       }),
     ).pipe(
       Layer.provide(
-        DiscordRest.layer({
+        DiscordRest.layerFetch({
           token: options.token,
           ...(options.apiBase === undefined ? {} : { apiBase: options.apiBase }),
           ...(options.restTimeout === undefined ? {} : { timeout: options.restTimeout }),

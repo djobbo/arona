@@ -49,7 +49,7 @@ semantic commits.
       the store from context. Align the two mechanisms.
 - [ ] `makeDiscordClient(options, sessions?)` is an internal factory that
       threads an optional service. The layer should own resolution.
-- [ ] `DiscordRest.layer` hard-wires `FetchHttpClient`. Require `HttpClient` and
+- [x] `DiscordRest.layer` hard-wires `FetchHttpClient`. Require `HttpClient` and
       offer a self-contained `layerFetch` helper.
 - [ ] Slack `SlackWebClient` is hidden on `message.arona` and render options.
       Promote it to a service provided by the Slack client layer.

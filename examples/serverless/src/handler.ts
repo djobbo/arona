@@ -20,7 +20,7 @@ export const clientLayer = DiscordWorkerClient.layer({
   commands: [counter],
 }).pipe(Layer.provide(layerFileNode(config.sessionDir)));
 
-export const restLayer = DiscordRest.layer({ token: config.token });
+export const restLayer = DiscordRest.layerFetch({ token: config.token });
 
 /**
  * The Effect handler to export from a Vercel/Cloudflare/Node route.

@@ -116,7 +116,7 @@ yield *
     applicationId,
     guildId: Option.none(), // or Option.some(guildId)
     commands: [counter.json],
-  }).pipe(Effect.provide(DiscordRest.layer({ token })));
+  }).pipe(Effect.provide(DiscordRest.layerFetch({ token })));
 ```
 
 Worker limitations:
@@ -154,7 +154,7 @@ export default {
       ],
     }).pipe(Layer.provide(layerD1(env.DB)));
     const runtime = ManagedRuntime.make(
-      Layer.merge(DiscordRest.layer({ token: env.DISCORD_APP_TOKEN }), clientLayer),
+      Layer.merge(DiscordRest.layerFetch({ token: env.DISCORD_APP_TOKEN }), clientLayer),
     );
 
     try {

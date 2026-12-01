@@ -50,7 +50,7 @@ const runHandler = (
   Effect.runPromise(
     handler(request).pipe(
       Effect.provide(
-        DiscordRest.layer({
+        DiscordRest.layerFetch({
           token: Redacted.make("bot-token"),
           ...(apiBase === undefined ? {} : { apiBase }),
         }),

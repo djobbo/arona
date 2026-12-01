@@ -15,7 +15,7 @@ const program = Effect.gen(function* () {
     clientId: config.clientId,
     devGuildId: config.devGuildId,
     commands: [counter],
-  }).pipe(Effect.provide(DiscordRest.layer({ token: config.token })));
+  }).pipe(Effect.provide(DiscordRest.layerFetch({ token: config.token })));
 });
 
 NodeRuntime.runMain(program);
