@@ -62,5 +62,5 @@ export type { DiscordWire } from "./wire";
 export { DiscordRest, DiscordRestError, DiscordRestTimeout } from "./rest";
 export type { DiscordRestOptions, DiscordRestShape } from "./rest";
 
-export { createInteractionsHandler, verifyDiscordSignature } from "./http";
+export { createInteractionsHandler, Interactions, verifyDiscordSignature } from "./http";
 export type { DiscordInteractionsHandlerOptions } from "./http";

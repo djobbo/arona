@@ -109,15 +109,17 @@ The renderer, message lifecycle, and node tree live in `@arona/core`; `@arona/pl
 A slash command is one definition: metadata, option schemas, component, and app layer.
 
 ```ts
-export const search = SlashCommand.make("search", {
-  description: "Search Rick and Morty API",
-  options: {
-    query: SlashCommand.string({ description: "Search query", required: true }),
-    page: SlashCommand.integer({ description: "Page", minValue: 1 }),
-  },
-  component: App, // props: { readonly query: string; readonly page?: number }
-  layer: SearchCharacters.layer,
-});
+export const search = SlashCommand.provide(
+  SlashCommand.make("search", {
+    description: "Search Rick and Morty API",
+    options: {
+      query: SlashCommand.string({ description: "Search query", required: true }),
+      page: SlashCommand.integer({ description: "Page", minValue: 1 }),
+    },
+    component: App, // props: { readonly query: string; readonly page?: number }
+  }),
+  SearchCharacters.layer,
+);
 ```
 
 Option schemas define the params type at the same time. Options are optional unless declared with `required: true`. The component receives the decoded params as props.
@@ -186,14 +188,16 @@ const App = Discord.component({
     }),
 });
 
-const search = SlashCommand.make("search", {
-  description: "Search",
-  options: {
-    query: SlashCommand.string({ description: "Search query", required: true }),
-  },
-  component: App,
-  layer: SearchCharacters.layer.pipe(Layer.provide(FetchHttpClient.layer)),
-});
+const search = SlashCommand.provide(
+  SlashCommand.make("search", {
+    description: "Search",
+    options: {
+      query: SlashCommand.string({ description: "Search query", required: true }),
+    },
+    component: App,
+  }),
+  SearchCharacters.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+);
 ```
 
 There is no Promise `loader` option. Query state lives beside the component Model, so a result re-renders the message without an extra command.

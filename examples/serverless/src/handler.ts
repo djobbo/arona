@@ -1,15 +1,10 @@
 import { layerFileNode } from "@arona/core/node";
-import { createInteractionsHandler } from "@arona/platform-discord";
-import { DiscordRest } from "@arona/platform-discord";
+import { DiscordRest, Interactions } from "@arona/platform-discord";
 import { DiscordWorkerClient } from "@arona/platform-discord/worker";
-import { Config, Context, Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { counter } from "./counter.ts";
 
-class HandlerConfig extends Context.Service<HandlerConfig, { readonly publicKey: string }>()(
-  "@arona-ex/serverless/HandlerConfig",
-) {}
-
-/** Builds the client and REST layers from configuration when the runtime starts. */
+/** Builds the client, REST, and interactions layers from configuration. */
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* Config.all({
@@ -24,8 +19,8 @@ export const layer = Layer.unwrap(
       commands: [counter],
     }).pipe(Layer.provide(layerFileNode(config.sessionDir)));
 
-    return Layer.merge(clientLayer, DiscordRest.layerFetch({ token: config.token })).pipe(
-      Layer.provideMerge(Layer.succeed(HandlerConfig, { publicKey: config.publicKey })),
+    return Interactions.layer({ publicKey: config.publicKey }).pipe(
+      Layer.provide(Layer.merge(clientLayer, DiscordRest.layerFetch({ token: config.token }))),
     );
   }),
 );
@@ -38,10 +33,6 @@ export const layer = Layer.unwrap(
  */
 export const handle = (request: Request) =>
   Effect.gen(function* () {
-    const client = yield* DiscordWorkerClient;
-    const config = yield* HandlerConfig;
-    return yield* createInteractionsHandler({
-      client,
-      publicKey: config.publicKey,
-    })(request);
+    const interactions = yield* Interactions;
+    return yield* interactions.handle(request);
   });

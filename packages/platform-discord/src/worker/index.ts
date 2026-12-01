@@ -10,7 +10,6 @@ export { jsonWire } from "../wire/json";
 export { mountJsonMessage, mountJsonSessionMessage } from "../render/worker";
 export type { MountJsonMessageOptions, WorkerSessionMountOptions } from "../render/worker";
 export * as Commands from "../commands/reload-commands";
-export * as Interactions from "../http";
 export * as Render from "../render/worker";
 export * as Rest from "../rest";
 
