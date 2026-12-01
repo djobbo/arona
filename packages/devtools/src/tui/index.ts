@@ -41,6 +41,7 @@ const TuiModel = Schema.Struct({
   dispatching: Schema.Boolean,
   draft: Schema.String,
   dispatchInstance: Schema.NullOr(Schema.Int),
+  dispatchTag: Schema.NullOr(Schema.String),
   dispatchExamples: Schema.Array(DispatchExample),
   dispatchExample: Schema.Int,
   status: Schema.NullOr(Schema.String),
@@ -326,6 +327,7 @@ export const Tui = OpenTui.component({
     dispatching: false,
     draft: "",
     dispatchInstance: null,
+    dispatchTag: null,
     dispatchExamples: [],
     dispatchExample: -1,
     status: null,
@@ -469,6 +471,7 @@ export const Tui = OpenTui.component({
         dispatching: true,
         draft: JSON.stringify(message),
         dispatchInstance: instance,
+        dispatchTag: Presentation.tagOf(message) ?? null,
         dispatchExamples: [],
         dispatchExample: -1,
         status: "Loading schema…",
@@ -485,7 +488,11 @@ export const Tui = OpenTui.component({
     },
     SchemaLoaded: ($, { examples }) => {
       const usable = usableExamples(examples);
-      const first = usable[0];
+      const preferred =
+        $.model.dispatchTag === null
+          ? undefined
+          : usable.find((index) => examples[index]?.tag === $.model.dispatchTag);
+      const first = preferred ?? usable[0];
       const example = first === undefined ? undefined : examples[first];
       if (example === undefined) {
         const invalid = examples.find((candidate) => candidate.invalid !== undefined)?.invalid;
@@ -499,7 +506,7 @@ export const Tui = OpenTui.component({
         dispatchExamples: examples,
         dispatchExample: first!,
         draft: JSON.stringify(example.message),
-        status: exampleStatus(example, 0, usable.length),
+        status: exampleStatus(example, usable.indexOf(first!), usable.length),
       });
     },
     SchemaFailed: ($, { status }) => $.evolve({ status }),
@@ -523,6 +530,7 @@ export const Tui = OpenTui.component({
       $.evolve({
         dispatching: false,
         draft: "",
+        dispatchTag: null,
         dispatchExamples: [],
         dispatchExample: -1,
         status: null,
@@ -548,6 +556,7 @@ export const Tui = OpenTui.component({
       }
       return $.evolve({
         dispatching: false,
+        dispatchTag: null,
         dispatchExamples: [],
         dispatchExample: -1,
         status: "Dispatching…",

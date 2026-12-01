@@ -145,6 +145,9 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     if (this.#state !== "open") return;
     this.#paused = false;
     this.#target.resume?.();
+    // Queue the live tree again, so resume restores it even when the pause
+    // happened before a paint or the target could not hold the first one.
+    this.#refresh?.();
   }
 
   /** Routes one platform interaction through the root's serialized handler. */
