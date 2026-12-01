@@ -57,7 +57,11 @@ export interface PaintMessageOptions<
   readonly props: Props;
   readonly state: (path: string) => Renderer.Recorded | undefined;
   readonly capture: Capture;
-  /** Builds the layer around the capture host, not the live host. */
+  /**
+   * Builds the layer around the capture host, not the live host. Its services
+   * are opaque because `effect/ui` erases the component's `R` through
+   * `AnyComponent`; it must be self-contained for paint.
+   */
   readonly layerFor: (capture: Capture) => LayerType.Layer<any, never, never>;
   readonly target: BotMessageTarget<Message, Snapshot>;
   /** The session the capture host stamps on generated interaction ids. */
@@ -115,7 +119,11 @@ export interface MountBotMessageOptions<
   readonly host: Host;
   readonly target: MessageTarget<Message, Snapshot>;
   readonly container: unknown;
-  /** Renderer, host and application layers for this message. */
+  /**
+   * Renderer, host and application layers for this message. Requirements and
+   * errors stay honest; the provided services are opaque to Arona because
+   * `effect/ui` erases the component's `R` through `AnyComponent`.
+   */
   readonly layer: LayerType.Layer<any, E, R>;
   readonly onInteraction: (
     interaction: Interaction,

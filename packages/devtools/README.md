@@ -44,7 +44,9 @@ The terminal view follows the server's newest session.
 | `q`               | Quit                                                               |
 
 Pause and time travel send `Show`/`Resume` to the app's control host through
-the DevTools server's `/rpc` route. The host builds the recorded state at that
+the DevTools server's `/rpc` route. When a mount passes an application `layer`
+that needs services, also pass a self-contained `paintLayer`; paint runs
+outside the mount and cannot supply application requirements. The host builds the recorded state at that
 entry, including query results from `QueryChanged`, and asks the platform
 target to paint it; Discord and Slack both edit the real message. Controls in
 the painted copy render disabled, so a preview button cannot route to the live

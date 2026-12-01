@@ -30,7 +30,9 @@ The local effect checkout is on branch `effect-ui-devtools`, on top of
 `upstream` is `https://github.com/Effect-TS/effect`. `effect-ui` carries
 `feat(ui): expose Root.snapshot and mount state for resume`, which Arona's
 session resume needs. `effect-ui-devtools` carries the public `Watch` and
-`Presentation` modules the TUI uses.
+`Presentation` modules the TUI uses, plus `Renderer.control`
+(`ControlledInstance`, `Dispatched`) so Arona can drive a mounted instance by
+its `MessageLog` number without depending on renderer internals.
 
 ## Why the packages are built
 

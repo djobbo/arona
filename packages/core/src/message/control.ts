@@ -1,9 +1,6 @@
 import { Context, Data, type Effect, type Schema } from "effect";
-import type { Renderer } from "effect/ui";
+import { Renderer } from "effect/ui";
 import type { MessageTargetError } from "./target";
-
-/** A message schema decoded from JSON with no services. */
-export type MessageCodec = Schema.Codec<unknown, Schema.Json, never, never>;
 
 /** What dispatching one message to an instance did. */
 export type Dispatched = Data.TaggedEnum<{
@@ -19,7 +16,7 @@ export interface ControlledInstance {
   readonly instance: number;
   readonly path: string;
   readonly component: string;
-  readonly message: MessageCodec;
+  readonly message: Schema.Top;
   readonly dispatch: (message: unknown) => Effect.Effect<Dispatched>;
 }
 
@@ -50,47 +47,28 @@ export interface ControllableControls {
     | undefined;
 }
 
-interface InternalInstance {
-  readonly path: string;
-  readonly component: {
-    readonly definition: {
-      readonly name: string;
-      readonly message: MessageCodec;
-    };
-  };
-}
-
-interface InternalRoot {
-  readonly find: (instance: number) => InternalInstance | undefined;
-  readonly numberOf: (instance: InternalInstance) => number | undefined;
-  readonly dispatch: (instance: InternalInstance, message: unknown) => Effect.Effect<Dispatched>;
-}
-
 /**
- * Projects a mounted root onto the host-neutral control contract.
- *
- * The public `Renderer.Root` exposes `session`, `path` and `send`; the
- * per-instance `find`, `numberOf` and `dispatch` used by host controllers are
- * runtime internals, so this boundary casts once and keeps the rest typed.
+ * Projects a mounted root onto the host-neutral control contract through
+ * `Renderer.control`, so no runtime internals leak into Arona.
  */
 export const toControllable = (
   root: Renderer.Root<any, any>,
   controls: ControllableControls = {},
 ): Controllable => {
-  const internal = root as unknown as InternalRoot;
+  const control = Renderer.control(root);
   return {
     session: root.session,
     path: root.path,
     ...controls,
     instance: (number) => {
-      const found = internal.find(number);
+      const found = control.instance(number);
       if (found === undefined) return undefined;
       return {
-        instance: internal.numberOf(found) ?? number,
+        instance: found.instance,
         path: found.path,
-        component: found.component.definition.name,
-        message: found.component.definition.message,
-        dispatch: (message) => internal.dispatch(found, message),
+        component: found.component,
+        message: found.message,
+        dispatch: (message) => control.dispatch(found.instance, message),
       };
     },
   };

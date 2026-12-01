@@ -31,17 +31,27 @@ import type { InteractionRef, MessageRenderOptions } from "../types";
 import type { DiscordWire } from "../wire";
 
 /** Rendering options shared by the gateway and Worker profiles. */
-export interface MountWireOptions extends MessageRenderOptions {
-  readonly layer?: LayerType.Layer<any, never, never> | undefined;
+export interface MountWireOptions<LayerR = never, LayerE = never> extends MessageRenderOptions {
+  /**
+   * Application layers for the component tree. Requirements and errors
+   * propagate to the mount effect instead of being erased.
+   */
+  readonly layer?: LayerType.Layer<any, LayerE, LayerR> | undefined;
+  /**
+   * A self-contained layer for time travel. Paint runs outside the mount, so
+   * it cannot provide application requirements; pass this when `layer` needs
+   * services if the message should stay paintable.
+   */
+  readonly paintLayer?: LayerType.Layer<any, never, never> | undefined;
   /** Models from `Root.snapshot` to resume from. */
   readonly state?: Renderer.State | undefined;
 }
 
-const layerOf = <R>(
+const layerOf = <LayerR, LayerE>(
   target: DiscordMessageTarget,
   host: DiscordHost,
-  extra: LayerType.Layer<R, never, never> | undefined,
-): LayerType.Layer<any, never, never> => {
+  extra: LayerType.Layer<any, LayerE, LayerR> | undefined,
+) => {
   const base = DiscordHost.layerFor(host).pipe(
     Layer.provideMerge(MessageTarget.fromTarget(target)),
   );
@@ -61,33 +71,40 @@ export const mountMessageWith = <
   Events,
   R,
   V extends View.Elements,
+  LayerR = never,
+  LayerE = never,
 >(
   wire: DiscordWire,
   ref: InteractionRef,
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
-  options: MountWireOptions = {},
+  options: MountWireOptions<LayerR, LayerE> = {},
 ) => {
   const target = makeDiscordMessageTarget(ref, options);
   const host = createHost(target, wire);
   const layer = layerOf(target, host, options.layer);
-  const paint = (state: (path: string) => Renderer.Recorded | undefined) =>
-    paintMessageSnapshot({
-      component,
-      props,
-      state,
-      capture: createCapture(wire),
-      layerFor: (capture) => layerOf(target, capture, options.layer),
-      target,
-      session: host.session,
-    });
+  const paint =
+    options.layer !== undefined && options.paintLayer === undefined
+      ? undefined
+      : (state: (path: string) => Renderer.Recorded | undefined) =>
+          paintMessageSnapshot({
+            component,
+            props,
+            state,
+            capture: createCapture(wire),
+            layerFor: (capture) => layerOf(target, capture, options.paintLayer),
+            target,
+            session: host.session,
+          });
 
   return mountBotMessage<
     DiscordHost,
     DiscordMessage,
     import("../types").MessageSnapshot,
     DiscordInteraction,
-    Props
+    Props,
+    LayerR,
+    LayerE
   >({
     component,
     props,
@@ -101,12 +118,15 @@ export const mountMessageWith = <
         Effect.catchCause((cause) => Effect.logError("Discord interaction dispatch failed", cause)),
       ),
     renderOptions: options,
-    paint,
+    ...(paint === undefined ? {} : { paint }),
     ...(options.state === undefined ? {} : { state: options.state }),
   });
 };
 
-export interface SessionMountOptions extends MountWireOptions {
+export interface SessionMountOptions<LayerR = never, LayerE = never> extends MountWireOptions<
+  LayerR,
+  LayerE
+> {
   /** Key the client uses to resolve the component again after a restart. */
   readonly componentKey: string;
   /** Resume an existing record. Without it a new record is created. */
@@ -127,8 +147,8 @@ interface SessionMountResult {
   readonly session: MessageSession;
 }
 
-const createSession = <Props>(
-  options: SessionMountOptions,
+const createSession = <Props, LayerR, LayerE>(
+  options: SessionMountOptions<LayerR, LayerE>,
   props: Props,
   now: number,
   build: string,
@@ -273,12 +293,14 @@ export const mountSessionMessageWith = <
   Events,
   R,
   V extends View.Elements,
+  LayerR = never,
+  LayerE = never,
 >(
   wire: DiscordWire,
   ref: InteractionRef,
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
-  options: SessionMountOptions,
+  options: SessionMountOptions<LayerR, LayerE>,
 ) =>
   Effect.gen(function* () {
     const store = yield* MessageSessionStore;
@@ -295,16 +317,19 @@ export const mountSessionMessageWith = <
     host.setSession({ id: session.id, version: session.version });
 
     const layer = layerOf(target, host, options.layer);
-    const paint = (state: (path: string) => Renderer.Recorded | undefined) =>
-      paintMessageSnapshot({
-        component,
-        props,
-        state,
-        capture: createCapture(wire),
-        layerFor: (capture) => layerOf(target, capture, options.layer),
-        target,
-        session: host.session,
-      });
+    const paint =
+      options.layer !== undefined && options.paintLayer === undefined
+        ? undefined
+        : (state: (path: string) => Renderer.Recorded | undefined) =>
+            paintMessageSnapshot({
+              component,
+              props,
+              state,
+              capture: createCapture(wire),
+              layerFor: (capture) => layerOf(target, capture, options.paintLayer),
+              target,
+              session: host.session,
+            });
     const contextualClient = yield* Effect.serviceOption(MessageRootClient);
     const client = Option.getOrUndefined(contextualClient);
     client?.registerComponent?.(options.componentKey, component);
@@ -327,7 +352,9 @@ export const mountSessionMessageWith = <
       DiscordMessage,
       import("../types").MessageSnapshot,
       DiscordInteraction,
-      Props
+      Props,
+      LayerR,
+      LayerE
     >({
       component,
       props,
@@ -337,7 +364,7 @@ export const mountSessionMessageWith = <
       layer,
       onInteraction: interaction,
       renderOptions: options,
-      paint,
+      ...(paint === undefined ? {} : { paint }),
       ...(session.state === undefined ? {} : { state: session.state }),
       session: { id: session.id, version: session.version },
     }).pipe(

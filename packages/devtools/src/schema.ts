@@ -1,4 +1,3 @@
-import type { MessageCodec } from "@arona/core";
 import { Effect, Option, Schema } from "effect";
 import * as MessageLog from "effect/ui/MessageLog";
 
@@ -214,7 +213,7 @@ export interface MessageSchema {
  * validating each with the same decoder that `Dispatch` uses.
  */
 export const messageSchema = (
-  schema: MessageCodec,
+  schema: Schema.Top,
   tag: string | undefined,
 ): Effect.Effect<MessageSchema, string> =>
   Effect.suspend(() => {
