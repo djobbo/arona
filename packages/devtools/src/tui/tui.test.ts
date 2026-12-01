@@ -81,8 +81,8 @@ const mount = Effect.gen(function* () {
 });
 
 describe("Arona DevTools TUI", () => {
-  it("follows the newest session and moves through the timeline", async () => {
-    const result = await Effect.runPromise(
+  it("follows the newest session and moves through the timeline", () =>
+    Effect.runPromise(
       Effect.gen(function* () {
         const { root } = yield* mount;
         const initial = root.model();
@@ -95,19 +95,17 @@ describe("Arona DevTools TUI", () => {
         yield* TestOpenTuiEvents.pressKey("up");
         yield* TestHost.settle;
         const back = root.model();
-        return { initial, oldest, newer, back };
+
+        expect(initial?.session).toBe(session);
+        expect(initial?.selected).toBeNull();
+        expect(oldest?.selected).toBe(4);
+        expect(newer?.selected).toBe(3);
+        expect(back?.selected).toBe(4);
       }).pipe(Effect.provide(testLayer), Effect.scoped),
-    );
+    ));
 
-    expect(result.initial?.session).toBe(session);
-    expect(result.initial?.selected).toBeNull();
-    expect(result.oldest?.selected).toBe(4);
-    expect(result.newer?.selected).toBe(3);
-    expect(result.back?.selected).toBe(4);
-  });
-
-  it("pauses, moves through history, and drafts a dispatch", async () => {
-    const result = await Effect.runPromise(
+  it("pauses, moves through history, and drafts a dispatch", () =>
+    Effect.runPromise(
       Effect.gen(function* () {
         const { root } = yield* mount;
         yield* TestOpenTuiEvents.pressKey("p");
@@ -128,24 +126,22 @@ describe("Arona DevTools TUI", () => {
         yield* TestOpenTuiEvents.pressKey("escape");
         yield* TestHost.settle;
         const cancelled = root.model();
-        return { paused, moved, resumed, opened, sent, cancelled };
+
+        expect(paused?.paused).toBe(true);
+        expect(paused?.selected).toBe(4);
+        expect(moved?.selected).toBe(3);
+        expect(resumed?.paused).toBe(false);
+        expect(opened?.dispatching).toBe(true);
+        expect(opened?.dispatchInstance).toBe(1);
+        expect(opened?.draft).toContain("abcd");
+        expect(sent?.dispatching).toBe(false);
+        expect(sent?.status).toContain("Could not reach");
+        expect(cancelled?.dispatching).toBe(false);
       }).pipe(Effect.provide(testLayer), Effect.scoped),
-    );
+    ));
 
-    expect(result.paused?.paused).toBe(true);
-    expect(result.paused?.selected).toBe(4);
-    expect(result.moved?.selected).toBe(3);
-    expect(result.resumed?.paused).toBe(false);
-    expect(result.opened?.dispatching).toBe(true);
-    expect(result.opened?.dispatchInstance).toBe(1);
-    expect(result.opened?.draft).toContain("abcd");
-    expect(result.sent?.dispatching).toBe(false);
-    expect(result.sent?.status).toContain("Could not reach");
-    expect(result.cancelled?.dispatching).toBe(false);
-  });
-
-  it("changes the filter and clears the session buffer", async () => {
-    const result = await Effect.runPromise(
+  it("changes the filter and clears the session buffer", () =>
+    Effect.runPromise(
       Effect.gen(function* () {
         const { inspector, root } = yield* mount;
         yield* TestOpenTuiEvents.pressKey("f");
@@ -154,17 +150,11 @@ describe("Arona DevTools TUI", () => {
         yield* TestOpenTuiEvents.pressKey("c");
         yield* TestHost.settle;
         const cleared = root.model();
-        return {
-          filtered,
-          cleared,
-          entries: inspector.sessions()[0]?.entries().length,
-        };
-      }).pipe(Effect.provide(testLayer), Effect.scoped),
-    );
 
-    expect(result.filtered?.filter).toBe("commands");
-    expect(result.filtered?.selected).toBeNull();
-    expect(result.cleared?.selected).toBeNull();
-    expect(result.entries).toBe(0);
-  });
+        expect(filtered?.filter).toBe("commands");
+        expect(filtered?.selected).toBeNull();
+        expect(cleared?.selected).toBeNull();
+        expect(inspector.sessions()[0]?.entries().length).toBe(0);
+      }).pipe(Effect.provide(testLayer), Effect.scoped),
+    ));
 });
