@@ -21,7 +21,7 @@ import {
   Semaphore,
   type Layer as LayerType,
 } from "effect";
-import { create as createHost, DiscordHost } from "../host";
+import { createWithWire as createHost, DiscordHost } from "../host";
 import type { DiscordInteraction, DiscordMessage } from "../model";
 import type { DiscordMessageRoot } from "../host/root";
 import { type DiscordMessageTarget, makeDiscordMessageTarget, MessageTarget } from "../host/target";
@@ -68,7 +68,7 @@ export const mountMessageWith = <
   options: MountWireOptions = {},
 ) => {
   const target = makeDiscordMessageTarget(ref, options);
-  const host = createHost(target, { wire });
+  const host = createHost(target, wire);
   const layer = layerOf(target, host, options.layer);
 
   return mountBotMessage<
@@ -279,7 +279,7 @@ export const mountSessionMessageWith = <
     }
 
     const target = makeDiscordMessageTarget(ref, options);
-    const host = createHost(target, { wire });
+    const host = createHost(target, wire);
     host.setSession({ id: session.id, version: session.version });
 
     const layer = layerOf(target, host, options.layer);

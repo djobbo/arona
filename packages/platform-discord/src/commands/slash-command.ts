@@ -496,6 +496,7 @@ export interface ImplementedSlashCommand<
 > extends RegisteredCommand<SlashCommandJson> {
   readonly name: Name;
   readonly contract: SlashCommandContract<Name, Params>;
+  readonly component: Component.Any;
 }
 
 class InvalidCommandParams extends Schema.TaggedError<
@@ -575,6 +576,7 @@ export const bind = <Name extends string, Params>(
   return {
     name: contract.name,
     contract,
+    component: options.component,
     json: contract.toJSON(),
     session: {
       key: contract.name,
@@ -585,6 +587,13 @@ export const bind = <Name extends string, Params>(
     handler,
   };
 };
+
+/** Composes an application layer onto a command. */
+export const provide = <Name extends string, Params>(
+  command: ImplementedSlashCommand<Name, Params>,
+  layer: Layer.Layer<any, never, never>,
+): ImplementedSlashCommand<Name, Params> =>
+  bind(command.contract, { component: command.component, layer });
 
 /**
  * Declares a complete Discord slash command.
@@ -631,6 +640,7 @@ export function make(
 /** The contract and implementation API for Discord slash commands. */
 export const SlashCommand = {
   make,
+  provide,
   string,
   integer,
   number,
