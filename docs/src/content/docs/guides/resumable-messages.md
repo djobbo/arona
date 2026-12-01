@@ -79,10 +79,10 @@ const resumeAll = Effect.gen(function* () {
 
 ```ts
 import { mountSessionMessage } from "@arona/platform-discord";
+import { layerFileNode } from "@arona/core/node";
 import { Effect } from "effect";
 
-const sessions =
-  yield * MessageSessionStore.pipe(Effect.provide(layerFileNode("./.arona/sessions")));
+const sessions = layerFileNode("./.arona/sessions");
 
 const { root, session } =
   yield *
@@ -91,11 +91,10 @@ const { root, session } =
     Counter,
     {},
     {
-      store: sessions,
       componentKey: "counter",
       sessionProps: {}, // must be serialisable for a durable store
     },
-  );
+  ).pipe(Effect.provide(sessions));
 
 // Later, after a restart, pass the loaded record and the existing message:
 yield *
@@ -104,13 +103,12 @@ yield *
     Counter,
     {},
     {
-      store: sessions,
       componentKey: "counter",
       session,
       resume: interaction.message,
       skipInitial: true,
     },
-  );
+  ).pipe(Effect.provide(sessions));
 ```
 
 The first mount sends the message and stores its initial state at version `0`.
