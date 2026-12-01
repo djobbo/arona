@@ -363,3 +363,6 @@ export const layerKv = (
 
 /** The canonical KV namespace layer. */
 export const layer = layerKv;
+
+/** A caller-owned KV binding layer. */
+export const layerFrom = layerKv;

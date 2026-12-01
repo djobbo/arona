@@ -247,14 +247,16 @@ export const openSqlite = (
   filename: string,
   options: { readonly busyTimeoutMs?: number | undefined } = {},
 ): DatabaseSync => {
-  if (!isMemory(filename)) mkdirSync(path.dirname(path.resolve(filename)), { recursive: true });
-  const db = new DatabaseSync(filename);
+  const target = filename.trim() === "" ? ":memory:" : filename;
+  const memory = isMemory(target);
+  if (!memory) mkdirSync(path.dirname(path.resolve(target)), { recursive: true });
+  const db = new DatabaseSync(target);
   try {
     const requested = options.busyTimeoutMs ?? 5_000;
     const busyTimeoutMs =
       Number.isFinite(requested) && requested > 0 ? Math.trunc(requested) : 5_000;
     db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
-    if (!isMemory(filename)) db.exec("PRAGMA journal_mode = WAL");
+    if (!memory) db.exec("PRAGMA journal_mode = WAL");
     return db;
   } catch (cause) {
     db.close();

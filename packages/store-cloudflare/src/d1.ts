@@ -487,3 +487,6 @@ export const layerD1 = (
 
 /** The canonical D1 namespace layer. */
 export const layer = layerD1;
+
+/** A caller-owned D1 binding layer. */
+export const layerFrom = layerD1;
