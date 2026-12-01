@@ -16,7 +16,7 @@ const makeRoot = () =>
         closes++;
       },
     };
-    const root = new BotMessageRoot<string, string, never, never>({
+    const root = BotMessageRoot.make<string, string, never, never>({
       scope,
       host: "test",
       target,
@@ -45,7 +45,7 @@ describe("message root lifecycle", () => {
         const scope = yield* Scope.make();
         const gate = yield* Deferred.make<void>();
         yield* Scope.addFinalizer(scope, Deferred.await(gate));
-        const root = new BotMessageRoot<string, string, never, never>({
+        const root = BotMessageRoot.make<string, string, never, never>({
           scope,
           host: "test",
           target: {
@@ -109,7 +109,7 @@ describe("message root lifecycle", () => {
           fail: () => {},
           close: () => {},
         };
-        const root = new BotMessageRoot<string, string, never, number>({
+        const root = BotMessageRoot.make<string, string, never, number>({
           scope,
           host: "test",
           target,

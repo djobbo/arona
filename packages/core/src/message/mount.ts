@@ -118,8 +118,12 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
 
     const contextualClient = yield* Effect.serviceOption(MessageRootClient);
     const client = Option.getOrUndefined(contextualClient);
-    const sessionHost = host as { setSession?: (session: RootSession) => void };
-    if (options.session !== undefined) sessionHost.setSession?.(options.session);
+    const sessionHost = host as {
+      setSession?: (session: RootSession) => void;
+    };
+    if (options.session !== undefined && typeof sessionHost.setSession === "function") {
+      sessionHost.setSession(options.session);
+    }
 
     const scope = yield* Scope.make();
 
@@ -163,7 +167,7 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
 
       yield* count(TelemetryMetrics.messagesMounted, 1, attributes);
 
-      const root = new BotMessageRoot<Host, Message, Snapshot, Interaction>({
+      const root = BotMessageRoot.make<Host, Message, Snapshot, Interaction>({
         scope,
         host,
         target,

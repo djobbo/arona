@@ -73,7 +73,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   #sessionVersion: number;
   #state: RootState = "open";
 
-  constructor(options: BotMessageRootOptions<Host, Message, Snapshot, Interaction>) {
+  private constructor(options: BotMessageRootOptions<Host, Message, Snapshot, Interaction>) {
     this.#scope = options.scope;
     this.#host = options.host;
     this.#target = options.target;
@@ -82,6 +82,13 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     this.#snapshot = options.snapshot;
     this.sessionId = options.session?.id;
     this.#sessionVersion = options.session?.version ?? 0;
+  }
+
+  /** Creates a root. Mount code owns the lifecycle; direct construction is not public. */
+  static make<Host, Message, Snapshot, Interaction>(
+    options: BotMessageRootOptions<Host, Message, Snapshot, Interaction>,
+  ): BotMessageRoot<Host, Message, Snapshot, Interaction> {
+    return new BotMessageRoot(options);
   }
 
   get host(): Host {
