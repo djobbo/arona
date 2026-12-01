@@ -310,5 +310,12 @@ describe("Worker profile", () => {
 
     const active = (await Effect.runPromise(store.listActive({ limit: 10 }))).sessions;
     expect(active[0]?.component).toBe("counter");
+
+    const customId = findButtonCustomId(channel.sent[0]);
+    const edits: unknown[] = [];
+    await Effect.runPromise(
+      client.handleInteraction(fakeInteraction(client, customId, fakeMessage(edits))),
+    );
+    expect(textOf(channel.edits[0])).toBe("# Count: 1");
   });
 });

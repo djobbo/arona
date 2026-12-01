@@ -1,14 +1,16 @@
 import {
+  MessageRootClient,
   MessageSessionStore,
   parseInteractionId,
   type AnyComponent,
   type InteractionIdParts,
+  type MessageRootClientShape,
   type MessageSession,
   type MessageSessionStoreShape,
   type SessionStoreError,
 } from "@arona/core";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
-import { Clock, Context, Effect, Option, type Layer } from "effect";
+import { Clock, Effect, Option, type Layer } from "effect";
 import { DiscordInteractionKind, discordInteractionKind, type DiscordInteraction } from "../model";
 import { mountSessionMessageWith } from "../render/session";
 import type { DiscordMessageRoot } from "../host/root";
@@ -103,10 +105,7 @@ export interface DiscordClientOptions {
   readonly commands?: ReadonlyArray<RegisteredCommand> | undefined;
 }
 
-/** The application build fingerprint used by resumable messages. */
-export const BuildId = Context.Reference<Option.Option<string>>("@arona/platform-discord/BuildId", {
-  defaultValue: () => Option.none(),
-});
+export { BuildId } from "../build";
 
 /** The transport-neutral Discord client surface. */
 export interface DiscordClientShape extends CommandClient {
@@ -205,6 +204,12 @@ export const makeDiscordClient = (
     if (root?.sessionId !== undefined && sessionRoots.get(root.sessionId)?.uuid === root.uuid) {
       sessionRoots.delete(root.sessionId);
     }
+  };
+
+  const rootClient: MessageRootClientShape = {
+    addRoot,
+    removeInteractionListener,
+    registerComponent,
   };
 
   const releaseSessionRoots: Effect.Effect<void> = Effect.suspend(() => {
@@ -417,6 +422,7 @@ export const makeDiscordClient = (
         },
       },
     ).pipe(
+      Effect.provideService(MessageRootClient, rootClient),
       Effect.catchCause((cause) => Effect.logError("Discord interaction handling failed", cause)),
     );
   };
