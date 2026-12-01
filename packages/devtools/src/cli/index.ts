@@ -2,7 +2,6 @@ import { run } from "@arona/core/cli";
 import { DevToolsServer } from "@effect/ui-devtools/node";
 import { Effect, Layer } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { runTui } from "../tui/index.ts";
 
 const port = Flag.Int("port").pipe(
   Flag.withDefault(4774),
@@ -45,7 +44,10 @@ const serve = Command.make("serve", { port }, ({ port }) =>
 ).pipe(Command.withDescription("Run the DevTools server."));
 
 const tui = Command.make("tui", { server, size }, ({ server, size }) =>
-  runTui({ server, size }),
+  Effect.flatMap(
+    Effect.promise(() => import("../tui/index.ts")),
+    ({ runTui }) => runTui({ server, size }),
+  ),
 ).pipe(Command.withDescription("Inspect a running bot in the terminal."));
 
 /** The `arona-devtools` command. */
