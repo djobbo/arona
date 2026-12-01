@@ -13,6 +13,7 @@ export type { MountJsonMessageOptions, WorkerSessionMountOptions } from "../rend
 import { MessageRootClient, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
 import { Context, Effect, Layer, Option } from "effect";
 import {
+  BuildId,
   type DiscordClientOptions,
   type DiscordClientShape,
   type RegisteredCommand,
@@ -48,8 +49,9 @@ export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, Di
     Layer.effectContext(
       Effect.gen(function* () {
         const resolvedSessions = yield* sessions;
+        const build = options.build ?? (yield* BuildId);
         const client = makeDiscordClient(
-          { ...options, wire: options.wire ?? jsonWire },
+          { ...options, build, wire: options.wire ?? jsonWire },
           resolvedSessions,
         );
         yield* Effect.addFinalizer(() => client.closeRoots);

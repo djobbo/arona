@@ -28,6 +28,7 @@ import {
   reloadCommands as reloadApplicationCommands,
 } from "../commands/reload-commands";
 import {
+  BuildId,
   type DiscordClientOptions,
   type DiscordClientShape,
   makeDiscordClient,
@@ -103,8 +104,9 @@ export class DiscordGatewayClient extends Context.Service<
       Effect.gen(function* () {
         const rest = yield* DiscordRest;
         const resolvedSessions = yield* sessions;
+        const build = options.build ?? (yield* BuildId);
         const core = makeDiscordClient(
-          { ...options, wire: options.wire ?? nodeWire },
+          { ...options, build, wire: options.wire ?? nodeWire },
           resolvedSessions,
         );
         const events = yield* PubSub.unbounded<DiscordGatewayEvent>();

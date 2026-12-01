@@ -7,7 +7,7 @@ import {
   type SessionStoreError,
 } from "@arona/core";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
-import { Clock, Effect, Option, type Layer } from "effect";
+import { Clock, Context, Effect, Option, type Layer } from "effect";
 import { DiscordInteractionKind, discordInteractionKind, type DiscordInteraction } from "../model";
 import { mountSessionMessageWith } from "../render/session";
 import type { DiscordMessageRoot } from "../host/root";
@@ -96,12 +96,17 @@ export interface RegisteredCommand<Json = unknown> {
 }
 
 export interface DiscordClientOptions {
-  /** Pass `Config.option(...)` directly; `None` disables build checks. */
-  readonly build: Option.Option<string>;
+  /** Pass `Config.option(...)` directly. Defaults to the `BuildId` reference. */
+  readonly build?: Option.Option<string> | undefined;
   readonly wire?: DiscordWire | undefined;
   /** Commands installed when the client is created. */
   readonly commands?: ReadonlyArray<RegisteredCommand> | undefined;
 }
+
+/** The application build fingerprint used by resumable messages. */
+export const BuildId = Context.Reference<Option.Option<string>>("@arona/platform-discord/BuildId", {
+  defaultValue: () => Option.none(),
+});
 
 /** The transport-neutral Discord client surface. */
 export interface DiscordClientShape extends CommandClient {
@@ -157,7 +162,7 @@ export const makeDiscordClient = (
     string,
     { readonly component: AnyComponent; readonly options: ResumableComponentOptions }
   >();
-  const build = Option.getOrUndefined(options.build) ?? "";
+  const build = Option.getOrUndefined(options.build ?? Option.none()) ?? "";
   const wire = options.wire ?? jsonWire;
 
   const registerComponent = (

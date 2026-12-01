@@ -1,4 +1,5 @@
 import { makeMemoryStore, MessageSessionStore } from "@arona/core";
+import { BuildId } from "../client/core";
 import { createServer } from "node:http";
 import { Effect, Layer, Option, Redacted } from "effect";
 import { describe, expect, it } from "vite-plus/test";
@@ -117,6 +118,21 @@ describe("DiscordGatewayClient", () => {
       ),
     );
   });
+
+  it("reads the build id from context", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const client = yield* DiscordGatewayClient;
+        expect(client.build).toBe("build-1");
+        yield* client.destroy;
+      }).pipe(
+        Effect.provide(
+          DiscordGatewayClient.layerEphemeral({ ...options, build: undefined }).pipe(
+            Layer.provide(Layer.succeed(BuildId, Option.some("build-1"))),
+          ),
+        ),
+      ),
+    ));
 
   it("starts without a session store when the context has none", () =>
     Effect.runPromise(
