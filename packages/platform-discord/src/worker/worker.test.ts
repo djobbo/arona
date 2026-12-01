@@ -223,8 +223,8 @@ describe("Worker profile", () => {
         } satisfies WorkerInteractionRef,
         Counter,
         {},
-        { store, componentKey: "WorkerCounter", sessionProps: {} },
-      ),
+        { componentKey: "WorkerCounter", sessionProps: {} },
+      ).pipe(Effect.provideService(MessageSessionStore, store)),
     );
     const customId = findButtonCustomId(channel.sent[0]);
     await Effect.runPromise(first.root.close);

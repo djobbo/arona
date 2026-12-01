@@ -1,4 +1,5 @@
 import type { Component } from "@effect/ui";
+import { MessageSessionStore } from "@arona/core";
 import { Effect, Layer, Schema } from "effect";
 import { mountMessageWith, mountSessionMessageWith } from "../render/session";
 import type { CommandClient, RegisteredCommand } from "../client/core";
@@ -554,12 +555,11 @@ export const bind = <Name extends string, Params>(
       if (client.sessions !== undefined) {
         client.registerComponent(contract.name, Host, { decodeProps });
         yield* mountSessionMessageWith(client.wire, interaction, Host, props, {
-          store: client.sessions,
           componentKey: contract.name,
           sessionProps: { params },
           build: client.build,
           ...(options.layer === undefined ? {} : { layer: options.layer }),
-        }).pipe(Effect.asVoid);
+        }).pipe(Effect.provideService(MessageSessionStore, client.sessions), Effect.asVoid);
         return;
       }
 

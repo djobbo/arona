@@ -7,7 +7,6 @@ import {
   SessionStoreError,
   withLeaseOn,
   type AnyComponent,
-  type MessageRootClientShape as RootClient,
   type MessageSession,
   type MessageSessionStoreShape,
 } from "@arona/core";
@@ -28,18 +27,6 @@ import type { DiscordMessageRoot } from "../host/root";
 import { type DiscordMessageTarget, makeDiscordMessageTarget, MessageTarget } from "../host/target";
 import type { InteractionRef, MessageRenderOptions } from "../types";
 import type { DiscordWire } from "../wire";
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-const isRootClient = (value: unknown): value is RootClient =>
-  isRecord(value) && "addRoot" in value && "removeInteractionListener" in value;
-
-const clientOf = (ref: InteractionRef): RootClient | undefined => {
-  if (!isRecord(ref)) return undefined;
-  const client = ref["client"];
-  return isRootClient(client) ? client : undefined;
-};
 
 /** Rendering options shared by the gateway and Worker profiles. */
 export interface MountWireOptions extends MessageRenderOptions {
@@ -83,38 +70,30 @@ export const mountMessageWith = <
   const host = createHost(target, { wire });
   const layer = layerOf(target, host, options.layer);
 
-  return Effect.gen(function* () {
-    const contextual = yield* Effect.serviceOption(MessageRootClient);
-    return yield* mountBotMessage<
-      DiscordHost,
-      DiscordMessage,
-      import("../types").MessageSnapshot,
-      DiscordInteraction,
-      Props
-    >({
-      component,
-      props,
-      host,
-      target,
-      container: host.container,
-      layer,
-      onInteraction: (interaction) =>
-        host.dispatchInteraction(interaction).pipe(
-          Effect.asVoid,
-          Effect.catchCause((cause) =>
-            Effect.logError("Discord interaction dispatch failed", cause),
-          ),
-        ),
-      client: Option.getOrUndefined(contextual) ?? clientOf(ref),
-      renderOptions: options,
-      ...(options.state === undefined ? {} : { state: options.state }),
-    });
+  return mountBotMessage<
+    DiscordHost,
+    DiscordMessage,
+    import("../types").MessageSnapshot,
+    DiscordInteraction,
+    Props
+  >({
+    component,
+    props,
+    host,
+    target,
+    container: host.container,
+    layer,
+    onInteraction: (interaction) =>
+      host.dispatchInteraction(interaction).pipe(
+        Effect.asVoid,
+        Effect.catchCause((cause) => Effect.logError("Discord interaction dispatch failed", cause)),
+      ),
+    renderOptions: options,
+    ...(options.state === undefined ? {} : { state: options.state }),
   });
 };
 
 export interface SessionMountOptions extends MountWireOptions {
-  /** Overrides the `MessageSessionStore` service from context. */
-  readonly store?: MessageSessionStoreShape | undefined;
   /** Key the client uses to resolve the component again after a restart. */
   readonly componentKey: string;
   /** Resume an existing record. Without it a new record is created. */
@@ -288,16 +267,7 @@ export const mountSessionMessageWith = <
   options: SessionMountOptions,
 ) =>
   Effect.gen(function* () {
-    const storeOption =
-      options.store === undefined
-        ? yield* Effect.serviceOption(MessageSessionStore)
-        : Option.some(options.store);
-    if (Option.isNone(storeOption)) {
-      return yield* new SessionStoreError({
-        message: "mountSessionMessage requires a MessageSessionStore",
-      });
-    }
-    const store = storeOption.value;
+    const store = yield* MessageSessionStore;
     const now = yield* Clock.currentTimeMillis;
     const session = createSession(options, props, now);
 
@@ -310,7 +280,8 @@ export const mountSessionMessageWith = <
     host.setSession({ id: session.id, version: session.version });
 
     const layer = layerOf(target, host, options.layer);
-    const client = clientOf(ref);
+    const contextualClient = yield* Effect.serviceOption(MessageRootClient);
+    const client = Option.getOrUndefined(contextualClient);
     client?.registerComponent?.(options.componentKey, component);
 
     const cursor = yield* Ref.make(session);
@@ -340,7 +311,6 @@ export const mountSessionMessageWith = <
       container: host.container,
       layer,
       onInteraction: interaction,
-      client,
       renderOptions: options,
       ...(session.state === undefined ? {} : { state: session.state }),
       session: { id: session.id, version: session.version },

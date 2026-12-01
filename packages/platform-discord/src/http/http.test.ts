@@ -204,11 +204,10 @@ describe("HTTP interactions", () => {
         Counter,
         {},
         {
-          store,
           componentKey: "HttpCounter",
           sessionProps: {},
         },
-      ),
+      ).pipe(Effect.provideService(MessageSessionStore, store)),
     );
     const customId = findButtonCustomId(channel.sent[0]);
     await Effect.runPromise(first.root.close);
@@ -362,11 +361,10 @@ describe("HTTP interactions", () => {
         Form,
         {},
         {
-          store,
           componentKey: "HttpForm",
           sessionProps: {},
         },
-      ),
+      ).pipe(Effect.provideService(MessageSessionStore, store)),
     );
     const customId = findButtonCustomId(channel.sent[0]);
     await Effect.runPromise(first.root.close);

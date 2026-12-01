@@ -12,9 +12,9 @@ context belongs in `R` and is supplied as a layer.
 
 Known leaks to remove:
 
-- [ ] Slack `MountMessageOptions.client` and the `message.arona` fallback.
+- [x] Slack `MountMessageOptions.client` and the `message.arona` fallback.
       Require `SlackWebClient` from the layer.
-- [ ] `SessionMountOptions.store`. Require `MessageSessionStore` from the layer
+- [x] `SessionMountOptions.store`. Require `MessageSessionStore` from the layer
       and provide it internally when a client already holds a store value.
 - [ ] `DiscordGatewayClientOptions.token`, `clientId`, `devGuildId`, `intents`,
       `apiBase`, `readyTimeout`, and `restTimeout` are config, not services. Move
@@ -78,8 +78,8 @@ Known leaks to remove:
       offer a self-contained `layerFetch` helper.
 - [x] Slack `SlackWebClient` is hidden on `message.arona` and render options.
       Promote it to a service provided by the Slack client layer.
-- [x] `mountMessage` / `renderMessage` find the root client by duck-typing
-      `ref.client`. Introduce a `MessageRootClient` service.
+- [x] `MessageRootClient` is provided as a service and consumed by
+      `mountBotMessage`; `mountBotMessage` no longer takes a client option.
 - [x] `wire` and `build` leak into public options. Use profile-specific layers
       and a `BuildId` reference.
 - [ ] `clientId` and `devGuildId` are repeated across client and command

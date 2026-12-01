@@ -1,5 +1,6 @@
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
 import { App, type AppOptions } from "@slack/bolt";
+import { MessageRootClient, type MessageRootClientShape } from "@arona/core";
 import {
   Cause,
   Context,
@@ -260,14 +261,6 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
             withSpan(
               Effect.gen(function* () {
                 const message = (args as { message?: SlackMessageEvent }).message;
-                if (message !== undefined) {
-                  (
-                    message as SlackMessageEvent & {
-                      arona?: { readonly client: AronaSlackClientShape };
-                    }
-                  ).arona = { client };
-                }
-
                 const event =
                   (args as { event?: { type?: string }; body?: { type?: string } }).event?.type ??
                   (args as { body?: { type?: string } }).body?.type ??
@@ -370,9 +363,16 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
         );
 
         return Context.add(
-          Context.make(AronaSlackClient, AronaSlackClient.of(client)),
-          SlackWebClient,
-          webClient,
+          Context.add(
+            Context.make(AronaSlackClient, AronaSlackClient.of(client)),
+            SlackWebClient,
+            webClient,
+          ),
+          MessageRootClient,
+          {
+            addRoot: (root) => client.addRoot(root as SlackMessageRootLike),
+            removeInteractionListener: (uuid) => client.removeInteractionListener(uuid),
+          } satisfies MessageRootClientShape,
         );
       }),
     );

@@ -1,4 +1,5 @@
 import {
+  MessageSessionStore,
   parseInteractionId,
   type AnyComponent,
   type InteractionIdParts,
@@ -256,7 +257,6 @@ export const makeDiscordClient = (
         registered.component,
         props,
         {
-          store: sessions,
           session,
           componentKey: session.component,
           resume: message,
@@ -264,7 +264,7 @@ export const makeDiscordClient = (
           ...(session.ephemeral ? { ephemeral: true } : {}),
           ...(registered.options.layer === undefined ? {} : { layer: registered.options.layer }),
         },
-      );
+      ).pipe(Effect.provideService(MessageSessionStore, sessions));
       return root;
     });
 

@@ -22,25 +22,18 @@ export class SlackRenderError extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-/** Message rendering options plus the Web API client and Layers to use. */
+/** Message rendering options plus Layers to use. */
 export interface MountMessageOptions extends MessageRenderOptions {
-  /** Deprecated: provide the `SlackWebClient` service instead. */
-  readonly client?: SlackWebClientShape;
   readonly layer?: LayerType.Layer<any, never, never> | undefined;
 }
 
-const webClientOf = (
-  ref: SlackMessageRef,
-  options: MountMessageOptions,
-): Effect.Effect<SlackWebClientShape, SlackRenderError> =>
+const webClientOf = (): Effect.Effect<SlackWebClientShape, SlackRenderError> =>
   Effect.gen(function* () {
     const contextual = yield* Effect.serviceOption(SlackWebClient);
-    const client =
-      options.client ?? Option.getOrUndefined(contextual) ?? ref.arona?.client.webClient;
+    const client = Option.getOrUndefined(contextual);
     return client === undefined
       ? yield* new SlackRenderError({
-          message:
-            "Slack messages must be rendered from an AronaSlackClient message or with a SlackWebClient",
+          message: "Slack rendering requires a SlackWebClient layer",
         })
       : client;
   });
@@ -70,7 +63,7 @@ export const mountMessage = <
   never
 > =>
   Effect.gen(function* () {
-    const client = yield* webClientOf(ref, options);
+    const client = yield* webClientOf();
     const target = makeSlackMessageTarget(client, ref, options);
     const host = createHost(target);
     const base = SlackHost.layerFor(host).pipe(
@@ -96,7 +89,6 @@ export const mountMessage = <
           Effect.asVoid,
           Effect.catchCause((cause) => Effect.logError("Slack interaction dispatch failed", cause)),
         ),
-      client: ref.arona?.client,
       renderOptions: options,
     });
   });

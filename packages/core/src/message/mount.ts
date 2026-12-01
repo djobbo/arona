@@ -1,9 +1,18 @@
 import { Renderer } from "@effect/ui";
-import { Cause, Deferred, Effect, Exit, type Layer as LayerType, Schema, Scope } from "effect";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Option,
+  type Layer as LayerType,
+  Schema,
+  Scope,
+} from "effect";
 import {
   BotMessageRoot,
+  MessageRootClient,
   type MessageRenderOptions,
-  type MessageRootClientShape,
   type RootSession,
 } from "./index";
 import type { MessageTarget } from "./target";
@@ -32,11 +41,10 @@ export interface MountBotMessageOptions<Host, Message, Snapshot, Interaction, Pr
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
   ) => Effect.Effect<void>;
-  readonly client: MessageRootClientShape | undefined;
   readonly renderOptions: MessageRenderOptions;
   /** Models from `Root.snapshot` to resume instead of calling `init`. */
   readonly state?: Renderer.State | undefined;
-  /** Binds the root to a resumable message session. */
+  /** Binds the root and host to a resumable message session. */
   readonly session?: RootSession | undefined;
 }
 
@@ -83,13 +91,18 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props>(
   MessageTargetError | MessageMountError
 > =>
   Effect.gen(function* () {
-    const { target, host, container, layer, onInteraction, client } = options;
+    const { target, host, container, layer, onInteraction } = options;
     const platform = platformOf(host);
     const component = componentNameOf(options.component);
     const attributes = {
       "messaging.system": platform,
       "arona.component": component,
     };
+
+    const contextualClient = yield* Effect.serviceOption(MessageRootClient);
+    const client = Option.getOrUndefined(contextualClient);
+    const sessionHost = host as { setSession?: (session: RootSession) => void };
+    if (options.session !== undefined) sessionHost.setSession?.(options.session);
 
     const scope = yield* Scope.make();
 
