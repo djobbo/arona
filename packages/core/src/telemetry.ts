@@ -120,8 +120,8 @@ export interface TelemetryConfig {
   readonly shutdownTimeout?: number | undefined;
 }
 
-/** The Layer produced by {@link layer}. */
-export type TelemetryLayer = Layer.Layer<never, never, never>;
+/** The services a telemetry layer can provide. */
+export type TelemetryLayer = Layer.Layer<Tracer.Tracer | OtlpExporter.Flusher, never, never>;
 
 const metricDescriptions: Readonly<Record<string, string>> = {
   [TelemetryMetrics.operations]: "Completed traced operations",
@@ -448,14 +448,14 @@ class ConsoleSpan extends Tracer.NativeSpan {
  *
  * Spans are indented by nesting depth and include duration and attributes.
  */
-export const consoleTracerLayer: TelemetryLayer = asTelemetryLayer(
-  Layer.succeed(
-    Tracer.Tracer,
+export const consoleTracerLayer = Layer.effect(
+  Tracer.Tracer,
+  Effect.succeed(
     Tracer.make({
       span: (options) => new ConsoleSpan(options),
     }),
   ),
-);
+) as Layer.Layer<Tracer.Tracer>;
 
 /** The default OTLP/HTTP collector endpoint, used when telemetry is explicitly enabled. */
 export const defaultEndpoint = "http://localhost:4318";
@@ -560,7 +560,7 @@ export const layer = (config: TelemetryConfig): TelemetryLayer => {
     config.metricsEndpoint !== undefined ||
     config.logsEndpoint !== undefined;
   const enabled = config.enabled ?? (config.console === true || hasEndpoint);
-  if (!enabled) return Layer.empty;
+  if (!enabled) return Layer.empty as TelemetryLayer;
 
   const shared = sharedFromConfig(config);
   const exporters = [traceExporter, metricsExporter, logsExporter]
@@ -589,6 +589,12 @@ export const flush: Effect.Effect<void> = Effect.serviceOption(OtlpExporter.Flus
   ),
 );
 
+/** Flushes buffered telemetry; requires an exporter layer. */
+export const flushRequired: Effect.Effect<void, never, OtlpExporter.Flusher> = Effect.flatMap(
+  OtlpExporter.Flusher,
+  (flusher) => flusher.flush,
+);
+
 /** The environment-configured telemetry Layer. */
 export const layerFromEnv: TelemetryLayer = asTelemetryLayer(
   Layer.unwrap(envFromProcess.pipe(Effect.map((env) => layer(configFromEnv(env))))),
@@ -607,5 +613,6 @@ export const Telemetry = {
   count,
   histogram,
   flush,
+  flushRequired,
   describeError,
 } as const;
