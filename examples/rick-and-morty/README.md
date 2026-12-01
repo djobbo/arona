@@ -25,12 +25,7 @@ pnpm devtools
 ```
 
 `pnpm devtools` sets `ARONA_DEVTOOLS_URL` for the bot and serves the web
-inspector at `http://127.0.0.1:4774`. In another terminal, start the terminal
-viewer:
-
-```bash
-pnpm exec arona-devtools tui
-```
+inspector at `http://127.0.0.1:4774`.
 
 In development the example installs a console telemetry runtime, so message,
 command, and interaction spans are printed to the terminal. Swap

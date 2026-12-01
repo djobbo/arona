@@ -38,7 +38,7 @@
       {
         "name": "@effect/language-service",
         "diagnostics": false,
-        "allowedExperimentalApis": ["effect/ui", "@effect/ui-devtools", "@effect/ui-opentui"]
+        "allowedExperimentalApis": ["effect/ui", "@effect/ui-devtools"]
       }
     ]
   }

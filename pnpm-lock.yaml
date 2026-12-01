@@ -195,9 +195,6 @@ catalogs:
     '@effect/ui-devtools':
       specifier: link:../effect/.tooling/ui-devtools
       version: link:../effect/.tooling/ui-devtools
-    '@effect/ui-opentui':
-      specifier: link:../effect/.tooling/ui-opentui
-      version: link:../effect/.tooling/ui-opentui
     '@types/node':
       specifier: ^26.6.10
       version: 26.6.10
@@ -534,12 +531,6 @@ importers:
       '@effect/ui-devtools':
         specifier: 'catalog:'
         version: link:../../../effect/.tooling/ui-devtools
-      '@effect/ui-opentui':
-        specifier: 'catalog:'
-        version: link:../../../effect/.tooling/ui-opentui
-      '@opentui/core':
-        specifier: ^0.9.9
-        version: 0.9.10(typescript@5.9.3)(web-tree-sitter@0.25.10)
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

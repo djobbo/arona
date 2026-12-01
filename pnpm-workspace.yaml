@@ -11,7 +11,7 @@ catalog:
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
   vite-plus: 1.8.0
   # Local co-development builds of djobbo/effect `effect-ui` (sibling checkout).
-  # Rebuild devtools/opentui: ../effect/.tooling/build.sh
+  # Rebuild devtools: ../effect/.tooling/build.sh
   # After an effect-core change: repack it and reinstall.
   #   (cd ../effect/packages/effect && pnpm pack --pack-destination ../../.tooling)
   #   vp install
@@ -24,7 +24,6 @@ catalog:
   traits: 0.5.17
   dfx: 1.1.2
   "@effect/ui-devtools": link:../effect/.tooling/ui-devtools
-  "@effect/ui-opentui": link:../effect/.tooling/ui-opentui
   typescript: ^5.8.3
   "@types/node": ^26.6.10
   fast-check: 4.11.0
