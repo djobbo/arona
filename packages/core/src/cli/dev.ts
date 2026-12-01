@@ -1,7 +1,7 @@
 import child from "node:child_process";
 import path from "node:path";
 import { build as viteBuild } from "vite";
-import { Duration, Effect, Exit, Queue, Ref, Schema, Scope, Semaphore } from "effect";
+import { Deferred, Duration, Effect, Exit, Queue, Ref, Schema, Scope, Semaphore } from "effect";
 import { createAronaViteConfig } from "./config";
 
 /** A CLI operation failed. */
@@ -78,7 +78,8 @@ export const dev = (
     const gate = Semaphore.makeUnsafe(1);
     let generation = 0;
     const scope = yield* Scope.make();
-    const closed = yield* Ref.make(false);
+    const closed = yield* Deferred.make<void>();
+    const closedFlag = yield* Ref.make(false);
     const restarts = yield* Queue.unbounded<void>();
 
     const stop = () =>
@@ -135,10 +136,16 @@ export const dev = (
           message: "Could not start the development watcher",
           cause,
         }),
-    });
+    }).pipe(
+      Effect.tapError(() =>
+        Effect.all([Queue.shutdown(restarts), Scope.close(scope, Exit.void), stop()], {
+          discard: true,
+        }),
+      ),
+    );
 
     const stopAll = Effect.gen(function* () {
-      const already = yield* Ref.getAndSet(closed, true);
+      const already = yield* Ref.getAndSet(closedFlag, true);
       if (already) return;
       yield* Queue.shutdown(restarts);
       yield* Scope.close(scope, Exit.void);
@@ -153,6 +160,7 @@ export const dev = (
             }),
         }).pipe(Effect.ignoreCause);
       }
+      yield* Deferred.succeed(closed, void 0);
     });
     yield* Effect.addFinalizer(() => stopAll);
 
@@ -165,6 +173,6 @@ export const dev = (
         return botProcess;
       },
       stop: stopAll,
-      wait: Effect.never,
+      wait: Deferred.await(closed),
     } satisfies DevHandle;
   });
