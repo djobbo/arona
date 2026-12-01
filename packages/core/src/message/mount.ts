@@ -29,14 +29,22 @@ export class MessageMountError extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
-export interface MountBotMessageOptions<Host, Message, Snapshot, Interaction, Props> {
+export interface MountBotMessageOptions<
+  Host,
+  Message,
+  Snapshot,
+  Interaction,
+  Props,
+  R = never,
+  E = never,
+> {
   readonly component: AnyComponent;
   readonly props: Props;
   readonly host: Host;
   readonly target: MessageTarget<Message, Snapshot>;
   readonly container: unknown;
   /** Renderer, host and application layers for this message. */
-  readonly layer: LayerType.Layer<any, never, never>;
+  readonly layer: LayerType.Layer<any, E, R>;
   readonly onInteraction: (
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
@@ -52,15 +60,23 @@ export interface MountBotMessageOptions<Host, Message, Snapshot, Interaction, Pr
  * Scoped form of `mountBotMessage`: the root closes when the surrounding Scope
  * closes.
  */
-export const mountBotMessageScoped = <Host, Message, Snapshot, Interaction, Props>(
-  options: MountBotMessageOptions<Host, Message, Snapshot, Interaction, Props>,
+export const mountBotMessageScoped = <
+  Host,
+  Message,
+  Snapshot,
+  Interaction,
+  Props,
+  R = never,
+  E = never,
+>(
+  options: MountBotMessageOptions<Host, Message, Snapshot, Interaction, Props, R, E>,
 ): Effect.Effect<
   {
     readonly message: Message;
     readonly root: BotMessageRoot<Host, Message, Snapshot, Interaction>;
   },
-  MessageTargetError | MessageMountError,
-  Scope.Scope
+  MessageTargetError | MessageMountError | E,
+  R | Scope.Scope
 > => Effect.acquireRelease(mountBotMessage(options), ({ root }) => root.close);
 
 const textField = (value: unknown, field: string): string | undefined => {
@@ -81,14 +97,15 @@ const componentNameOf = (component: unknown): string => textField(component, "na
  * closable root. Closing the root closes the Scope, which releases the
  * renderer, query cache, target fiber and every Layer built for the message.
  */
-export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props>(
-  options: MountBotMessageOptions<Host, Message, Snapshot, Interaction, Props>,
+export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R = never, E = never>(
+  options: MountBotMessageOptions<Host, Message, Snapshot, Interaction, Props, R, E>,
 ): Effect.Effect<
   {
     readonly message: Message;
     readonly root: BotMessageRoot<Host, Message, Snapshot, Interaction>;
   },
-  MessageTargetError | MessageMountError
+  MessageTargetError | MessageMountError | E,
+  R
 > =>
   Effect.gen(function* () {
     const { target, host, container, layer, onInteraction } = options;
