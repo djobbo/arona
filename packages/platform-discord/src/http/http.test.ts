@@ -130,10 +130,12 @@ const startDiscordApi = async (): Promise<TestDiscordApi> => {
 };
 
 const makeClient = (store: MessageSessionStoreShape) =>
-  makeDiscordClient({
-    sessions: store,
-    build: Option.none(),
-  });
+  makeDiscordClient(
+    {
+      build: Option.none(),
+    },
+    store,
+  );
 
 describe("HTTP interactions", () => {
   let api: TestDiscordApi;
@@ -251,11 +253,13 @@ describe("HTTP interactions", () => {
       description: "Say hello",
       component: CommandView,
     });
-    const client = makeDiscordClient({
-      sessions: store,
-      commands: [command],
-      build: Option.none(),
-    });
+    const client = makeDiscordClient(
+      {
+        commands: [command],
+        build: Option.none(),
+      },
+      store,
+    );
     const handler = createInteractionsHandler({
       client,
       publicKey: publicHex,
@@ -448,11 +452,13 @@ describe("HTTP interactions", () => {
       component: CommandView,
     });
 
-    const client = makeDiscordClient({
-      sessions: store,
-      commands: [command],
-      build: Option.none(),
-    });
+    const client = makeDiscordClient(
+      {
+        commands: [command],
+        build: Option.none(),
+      },
+      store,
+    );
     let pending: Effect.Effect<void> = Effect.void;
     const handler = createInteractionsHandler({
       client,

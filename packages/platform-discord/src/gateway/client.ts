@@ -25,6 +25,7 @@ import {
   type DiscordClientOptions,
   type DiscordClientShape,
   makeDiscordClient,
+  sessionStoreFromContext,
 } from "../client/core";
 import { GatewayError, GatewayService, gatewayError, type GatewayDispatch } from "./connection";
 import { makeLoginMachine, type LoginOutcome } from "./login";
@@ -96,7 +97,8 @@ export class DiscordGatewayClient extends Context.Service<
       DiscordGatewayClient,
       Effect.gen(function* () {
         const rest = yield* DiscordRest;
-        const core = makeDiscordClient({ ...options, wire: options.wire ?? nodeWire });
+        const sessions = yield* sessionStoreFromContext;
+        const core = makeDiscordClient({ ...options, wire: options.wire ?? nodeWire }, sessions);
         const events = yield* PubSub.unbounded<DiscordGatewayEvent>();
         const scope = yield* Scope.make();
         yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));

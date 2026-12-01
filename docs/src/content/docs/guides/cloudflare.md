@@ -137,7 +137,7 @@ import {
   DiscordWorkerClient,
   SlashCommand,
 } from "@arona/platform-discord/worker";
-import { d1SessionStore } from "@arona/store-cloudflare";
+import { layerD1 } from "@arona/store-cloudflare";
 import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import type { ApiEnv } from "../alchemy.run.ts";
 import { Counter } from "./counter";
@@ -145,7 +145,6 @@ import { Counter } from "./counter";
 export default {
   async fetch(request: Request, env: ApiEnv, ctx: ExecutionContext) {
     const clientLayer = DiscordWorkerClient.layer({
-      sessions: d1SessionStore(env.DB),
       build: Option.fromNullishOr(env.BUILD_ID),
       commands: [
         SlashCommand.make("counter", {
@@ -153,7 +152,7 @@ export default {
           component: Counter,
         }),
       ],
-    });
+    }).pipe(Layer.provide(layerD1(env.DB)));
     const runtime = ManagedRuntime.make(
       Layer.merge(DiscordRest.layer({ token: env.DISCORD_APP_TOKEN }), clientLayer),
     );

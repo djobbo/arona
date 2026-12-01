@@ -476,3 +476,32 @@ export const layerSqlite = (
       ? migrateSqlite(db).pipe(Effect.as(sqliteSessionStore(db)))
       : Effect.succeed(sqliteSessionStore(db)),
   );
+
+/**
+ * Opens, migrates and owns a SQLite database for the lifetime of a scope.
+ *
+ * Provider layers close the database when the scope ends. Pass this layer to a
+ * platform client and it picks the store up from the context, so resumable
+ * messages need no separate `openSqlite`/`migrateSqlite`/`sqliteSessionStore`
+ * wiring. Migrations run by default; pass `{ migrate: false }` to skip them.
+ */
+export const layerSqliteFile = (
+  filename: string,
+  options: { readonly migrate?: boolean } = {},
+): Layer.Layer<MessageSessionStore, SessionStoreError> =>
+  Layer.effect(
+    MessageSessionStore,
+    Effect.acquireRelease(
+      Effect.try({
+        try: () => openSqlite(filename),
+        catch: (cause) => fail(`SQLite open failed: ${filename}`, cause),
+      }),
+      (db) => Effect.sync(() => db.close()),
+    ).pipe(
+      Effect.flatMap((db) =>
+        (options.migrate === false ? Effect.void : migrateSqlite(db)).pipe(
+          Effect.as(sqliteSessionStore(db)),
+        ),
+      ),
+    ),
+  );

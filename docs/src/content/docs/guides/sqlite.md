@@ -10,11 +10,41 @@ rejects a stale interaction.
 
 The package needs Node 22.18 or newer, which is the runtime Arona already requires.
 
-## Open a database
+## Provide a store
 
-`openSqlite` creates parent directories, sets a busy timeout, and enables WAL
-for file databases. `migrateSqlite` applies the schema. `sqliteSessionStore`
-is the store shape the Discord client accepts.
+`layerSqliteFile` opens the database, applies the schema, provides the store,
+and closes the database when the layer scope ends. It is the one call most
+apps need:
+
+```ts
+import { layerSqliteFile } from "@arona/store-sqlite";
+
+const sessions = layerSqliteFile(".arona/sessions.sqlite");
+```
+
+Pass it to `DiscordGatewayClient.layer`; the client reads the store from the
+context and enables resumable messages automatically:
+
+```ts
+import { DiscordGatewayClient } from "@arona/platform-discord";
+import { layerSqliteFile } from "@arona/store-sqlite";
+import { Layer } from "effect";
+
+const clientLayer = DiscordGatewayClient.layer({
+  token,
+  clientId,
+  intents,
+  devGuildId,
+  build,
+}).pipe(Layer.provide(layerSqliteFile(".arona/sessions.sqlite")));
+```
+
+The Rick and Morty example does this and reads the path from
+`ARONA_SQLITE_PATH`, defaulting to `.arona/sessions.sqlite`. Migrations run on
+every open; pass `{ migrate: false }` to skip them.
+
+`openSqlite`, `migrateSqlite`, `sqliteSessionStore`, and `layerSqlite` remain
+available when you want to own the database lifetime yourself:
 
 ```ts
 import { migrateSqlite, openSqlite, sqliteSessionStore } from "@arona/store-sqlite";
@@ -24,12 +54,9 @@ yield * migrateSqlite(db);
 const sessions = sqliteSessionStore(db);
 ```
 
-Pass `sessions` to `DiscordGatewayClient.layer`. The Rick and Morty example does
-this and reads the path from `ARONA_SQLITE_PATH`, defaulting to
-`.arona/sessions.sqlite`.
-
-`layerSqlite(db, { migrate: true })` provides the `MessageSessionStore` service
-for programs that read the store from the Effect context.
+`openSqlite` creates parent directories, sets a busy timeout, and enables WAL
+for file databases. `layerSqlite(db, { migrate: true })` provides
+`MessageSessionStore` for an already-open database and does not close it.
 
 ## Schema
 

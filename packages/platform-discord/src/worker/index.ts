@@ -10,12 +10,13 @@ export { jsonWire } from "../wire/json";
 export { mountJsonMessage, mountJsonSessionMessage } from "../render/worker";
 export type { MountJsonMessageOptions, WorkerSessionMountOptions } from "../render/worker";
 
-import { Context, Layer, Option } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import {
   type DiscordClientOptions,
   type DiscordClientShape,
   type RegisteredCommand,
   makeDiscordClient,
+  sessionStoreFromContext,
 } from "../client/core";
 import type { SlashCommandJson } from "../commands/slash-command";
 import type { DiscordWire } from "../wire";
@@ -43,7 +44,11 @@ export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, Di
   static readonly layer = (
     options: DiscordWorkerClientOptions = { build: Option.none() },
   ): Layer.Layer<DiscordWorkerClient> =>
-    Layer.sync(DiscordWorkerClient, () =>
-      makeDiscordClient({ ...options, wire: options.wire ?? jsonWire }),
+    Layer.effect(
+      DiscordWorkerClient,
+      Effect.gen(function* () {
+        const sessions = yield* sessionStoreFromContext;
+        return makeDiscordClient({ ...options, wire: options.wire ?? jsonWire }, sessions);
+      }),
     );
 }

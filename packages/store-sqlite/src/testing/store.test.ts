@@ -10,7 +10,13 @@ import {
 import { Cause, Effect, Exit, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { migrationsDir } from "../migrations";
-import { layerSqlite, migrateSqlite, openSqlite, sqliteSessionStore } from "../sqlite";
+import {
+  layerSqlite,
+  layerSqliteFile,
+  migrateSqlite,
+  openSqlite,
+  sqliteSessionStore,
+} from "../sqlite";
 
 const session = (id: string): MessageSession => ({
   id,
@@ -150,6 +156,37 @@ describe("@arona/store-sqlite", () => {
       const found = await Effect.runPromise(again.get("kept"));
       expect(Option.getOrUndefined(found)?.props).toEqual({ message: "hello" });
       reopened.close();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("opens, migrates and closes a database with layerSqliteFile", async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "arona-sqlite-"));
+    const filename = path.join(directory, "nested", "scoped.sqlite");
+    try {
+      let opened: MessageSessionStoreShape | undefined;
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const store = yield* MessageSessionStore;
+          opened = store;
+          yield* store.create(session("scoped"));
+          const found = yield* store.get("scoped");
+          expect(Option.getOrUndefined(found)?.id).toBe("scoped");
+        }).pipe(Effect.provide(layerSqliteFile(filename))),
+      );
+
+      if (opened === undefined) throw new Error("The layer did not provide a store");
+      const closed = await Effect.runPromiseExit(opened.get("scoped"));
+      expect(Exit.isFailure(closed)).toBe(true);
+
+      const reopened = await Effect.runPromise(
+        Effect.gen(function* () {
+          const again = yield* MessageSessionStore;
+          return yield* again.get("scoped");
+        }).pipe(Effect.provide(layerSqliteFile(filename, { migrate: false }))),
+      );
+      expect(Option.getOrUndefined(reopened)?.props).toEqual({ message: "hello" });
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

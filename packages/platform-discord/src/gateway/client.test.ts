@@ -1,5 +1,6 @@
+import { makeMemoryStore, MessageSessionStore } from "@arona/core";
 import { createServer } from "node:http";
-import { Effect, Option, Redacted } from "effect";
+import { Effect, Layer, Option, Redacted } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import type { MessageRootLike } from "../client/core";
 import { DiscordGatewayClient } from "./client";
@@ -96,6 +97,33 @@ describe("DiscordGatewayClient", () => {
         client.addRoot(root);
         client.removeInteractionListener("root-1");
         expect(client.addRoot).toBeDefined();
+        yield* client.destroy;
+      }).pipe(Effect.provide(DiscordGatewayClient.layer(options))),
+    ));
+
+  it("takes the session store from the context when no option is given", async () => {
+    const store = await Effect.runPromise(makeMemoryStore());
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const client = yield* DiscordGatewayClient;
+        expect(client.sessions).toBe(store);
+        yield* client.destroy;
+      }).pipe(
+        Effect.provide(
+          DiscordGatewayClient.layer(options).pipe(
+            Layer.provide(Layer.succeed(MessageSessionStore, store)),
+          ),
+        ),
+      ),
+    );
+  });
+
+  it("starts without a session store when the context has none", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const client = yield* DiscordGatewayClient;
+        expect(client.sessions).toBeUndefined();
         yield* client.destroy;
       }).pipe(Effect.provide(DiscordGatewayClient.layer(options))),
     ));

@@ -1,4 +1,5 @@
 import {
+  MessageSessionStore,
   parseInteractionId,
   type AnyComponent,
   type InteractionIdParts,
@@ -95,13 +96,21 @@ export interface RegisteredCommand<Json = unknown> {
 }
 
 export interface DiscordClientOptions {
-  readonly sessions?: MessageSessionStoreShape | undefined;
   /** Pass `Config.option(...)` directly; `None` disables build checks. */
   readonly build: Option.Option<string>;
   readonly wire?: DiscordWire | undefined;
   /** Commands installed when the client is created. */
   readonly commands?: ReadonlyArray<RegisteredCommand> | undefined;
 }
+
+/**
+ * Reads the optional store from the layer's context.
+ *
+ * Resumable messages are enabled by providing a `MessageSessionStore` layer to
+ * the client layer. Without one, the client keeps today's behavior.
+ */
+export const sessionStoreFromContext: Effect.Effect<MessageSessionStoreShape | undefined> =
+  Effect.map(Effect.serviceOption(MessageSessionStore), Option.getOrUndefined);
 
 export interface DiscordClientShape extends CommandClient {
   readonly commands: ReadonlyArray<RegisteredCommand>;
@@ -138,9 +147,13 @@ const interactionType = (interaction: DiscordInteraction): string =>
 /**
  * Builds the transport-neutral Discord client core: command list, session
  * registry, rendered-response roots and interaction routing.
+ *
+ * `sessions` comes from the client layer's context; passing one enables
+ * resumable messages.
  */
 export const makeDiscordClient = (
   options: DiscordClientOptions = { build: Option.none() },
+  sessions?: MessageSessionStoreShape,
 ): DiscordClientShape => {
   const commands = options.commands ?? [];
   const commandsByName = new Map(commands.map((command) => [command.name, command]));
@@ -152,7 +165,6 @@ export const makeDiscordClient = (
     string,
     { readonly component: AnyComponent; readonly options: ResumableComponentOptions }
   >();
-  const sessions = options.sessions;
   const build = Option.getOrUndefined(options.build) ?? "";
   const wire = options.wire ?? jsonWire;
 

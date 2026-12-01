@@ -1,8 +1,8 @@
 import { Telemetry } from "@arona/core";
 import { DiscordGatewayClient, Intent } from "@arona/platform-discord";
-import { migrateSqlite, openSqlite, sqliteSessionStore } from "@arona/store-sqlite";
+import { layerSqliteFile } from "@arona/store-sqlite";
 import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect, Option } from "effect";
+import { Config, Effect, Layer, Option } from "effect";
 import { search } from "./commands/search";
 
 const program = Effect.gen(function* () {
@@ -12,12 +12,6 @@ const program = Effect.gen(function* () {
     devGuildId: Config.option(Config.String("DISCORD_DEV_GUILD_ID")),
     database: Config.String("ARONA_SQLITE_PATH").pipe(Config.withDefault(".arona/sessions.sqlite")),
   });
-
-  const db = yield* Effect.acquireRelease(
-    Effect.sync(() => openSqlite(config.database)),
-    (database) => Effect.sync(() => database.close()),
-  );
-  yield* migrateSqlite(db);
 
   return yield* Effect.gen(function* () {
     const client = yield* DiscordGatewayClient;
@@ -34,8 +28,7 @@ const program = Effect.gen(function* () {
         build: Option.none(),
         intents: [Intent.Guilds],
         commands: [search],
-        sessions: sqliteSessionStore(db),
-      }),
+      }).pipe(Layer.provide(layerSqliteFile(config.database))),
     ),
   );
 });

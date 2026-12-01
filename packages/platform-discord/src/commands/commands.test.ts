@@ -198,11 +198,13 @@ describe("SlashCommand", () => {
       },
       component: CommandView,
     });
-    const client = makeDiscordClient({
-      sessions: store,
-      commands: [command],
-      build: Option.none(),
-    });
+    const client = makeDiscordClient(
+      {
+        commands: [command],
+        build: Option.none(),
+      },
+      store,
+    );
 
     const channel = new FakeChannel();
     await Effect.runPromise(
@@ -259,7 +261,7 @@ describe("SlashCommand", () => {
     });
 
     const makeClient = () =>
-      makeDiscordClient({ sessions: store, commands: [command], build: Option.none() });
+      makeDiscordClient({ commands: [command], build: Option.none() }, store);
 
     const first = makeClient();
     const channel = new FakeChannel();
@@ -370,7 +372,7 @@ describe("SlashCommand", () => {
     });
 
     const makeClient = () =>
-      makeDiscordClient({ sessions: store, commands: [command], build: Option.none() });
+      makeDiscordClient({ commands: [command], build: Option.none() }, store);
 
     const first = makeClient();
     const channel = new FakeChannel();

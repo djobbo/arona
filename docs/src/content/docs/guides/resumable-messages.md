@@ -37,10 +37,9 @@ The store is a Layer. `layerFile` is portable and requires Effect's
 `FileSystem`/`Path` services; `layerFileNode` wires Node's implementations:
 
 ```ts
-import { MessageSessionStore, layerMemory } from "@arona/core";
+import { layerMemory } from "@arona/core";
 import { layerFileNode } from "@arona/core/node";
-import { layerSqlite, openSqlite } from "@arona/store-sqlite";
-import { Effect } from "effect";
+import { layerSqliteFile } from "@arona/store-sqlite";
 
 // Tests and a single gateway process.
 const memory = layerMemory;
@@ -48,9 +47,12 @@ const memory = layerMemory;
 // Local development, one writer process.
 const files = layerFileNode("./.arona/sessions");
 
-// One Node process, SQL compare-and-swap. Same schema as the D1 store.
-const sqlite = layerSqlite(openSqlite("./.arona/sessions.sqlite"), { migrate: true });
+// One Node process, SQL compare-and-swap. Opens, migrates and closes the file.
+const sqlite = layerSqliteFile("./.arona/sessions.sqlite");
 ```
+
+A client layer reads `MessageSessionStore` from the context when it is present,
+so providing the store layer to the client is all it takes to enable resume.
 
 Every implementation provides `create`, `get`, `update` (version CAS),
 `setState`, `attachMessage`, `findByMessage`, `close`, `sweep`, and
@@ -132,16 +134,20 @@ const clientLayer = DiscordGatewayClient.layer({
   clientId: config.clientId,
   intents: [Intent.Guilds],
   devGuildId: Option.none(),
-  sessions,
   build: config.build,
-});
+}).pipe(Layer.provide(layerSqliteFile("./.arona/sessions.sqlite")));
 
 // Inside your effect:
 const client = yield * DiscordGatewayClient;
 client.registerComponent("counter", Counter);
 ```
 
-With a store on the client:
+The client reads `MessageSessionStore` from the layer context. Provide a store
+layer to enable resume; without one, the client keeps the non-resumable
+behavior. Two clients that need different stores should be built from separate
+layers.
+
+With a store in the layer context:
 
 - slash commands built with `SlashCommand.make` use `mountSessionMessage`;
   their stored props are `{ params }`, and the current interaction is restored
@@ -198,10 +204,9 @@ import { createInteractionsHandler } from "@arona/platform-discord";
 import { DiscordWorkerClient } from "@arona/platform-discord/worker";
 
 const clientLayer = DiscordWorkerClient.layer({
-  sessions,
   build: config.build,
   commands: [],
-});
+}).pipe(Layer.provide(sqlite));
 
 const handler = (request: Request) =>
   Effect.gen(function* () {
