@@ -375,6 +375,9 @@ importers:
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@arona/devtools':
+        specifier: workspace:*
+        version: link:../../packages/devtools
       '@arona/platform-discord':
         specifier: workspace:*
         version: link:../../packages/platform-discord

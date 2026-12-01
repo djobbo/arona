@@ -1,4 +1,5 @@
 import { Telemetry } from "@arona/core";
+import { layerFromEnv } from "@arona/devtools";
 import { DiscordGatewayClient, Intent } from "@arona/platform-discord";
 import * as SqliteStore from "@arona/store-sqlite";
 import { NodeRuntime } from "@effect/platform-node";
@@ -37,4 +38,6 @@ const telemetry =
     ? Telemetry.layerFromEnv
     : Telemetry.layer({ console: true });
 
-NodeRuntime.runMain(program.pipe(Effect.scoped, Effect.provide(telemetry)));
+NodeRuntime.runMain(
+  program.pipe(Effect.scoped, Effect.provide(Layer.merge(telemetry, layerFromEnv()))),
+);
