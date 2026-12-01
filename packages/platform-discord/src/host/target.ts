@@ -163,7 +163,14 @@ export class MessageTarget extends Context.Service<MessageTarget, DiscordMessage
   static readonly layer = (
     ref: InteractionRef,
     options: MessageRenderOptions = {},
-  ): Layer.Layer<MessageTarget> => MessageTarget.fromTarget(makeDiscordMessageTarget(ref, options));
+  ): Layer.Layer<MessageTarget> =>
+    Layer.effect(
+      MessageTarget,
+      Effect.acquireRelease(
+        Effect.sync(() => makeDiscordMessageTarget(ref, options)),
+        (target) => Effect.sync(() => target.close()),
+      ),
+    );
 
   static readonly fromTarget = (target: DiscordMessageTarget): Layer.Layer<MessageTarget> =>
     Layer.succeed(MessageTarget, target);

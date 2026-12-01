@@ -111,7 +111,13 @@ export class MessageTarget extends Context.Service<MessageTarget, SlackMessageTa
     ref: SlackMessageRef,
     options: MessageRenderOptions = {},
   ): Layer.Layer<MessageTarget> =>
-    MessageTarget.fromTarget(makeSlackMessageTarget(client, ref, options));
+    Layer.effect(
+      MessageTarget,
+      Effect.acquireRelease(
+        Effect.sync(() => makeSlackMessageTarget(client, ref, options)),
+        (target) => Effect.sync(() => target.close()),
+      ),
+    );
 
   static readonly fromTarget = (target: SlackMessageTarget): Layer.Layer<MessageTarget> =>
     Layer.succeed(MessageTarget, target);

@@ -30,7 +30,7 @@ semantic commits.
       leak. Release every root created for a request.
 - [x] `AronaSlackClient.layer` never stops Bolt on scope close. Own the app with
       a finalizer so `app.stop()` runs when the layer closes.
-- [ ] `MessageTarget.layer` uses `Layer.succeed`, so `target.close()` never
+- [x] `MessageTarget.layer` uses `Layer.succeed`, so `target.close()` never
       runs. Make it scoped; keep `fromTarget` for tests and mounted targets.
 - [x] `GatewayService.layer` publishes a `PubSub` with no shutdown finalizer.
 - [ ] `dev()` creates a `Scope` manually and is not bracketed. Return a scoped
