@@ -209,8 +209,18 @@ const conflictOrMissing = (
 
 /** Applies the store schema. Alchemy can apply this at deploy instead. */
 export const migrateD1 = (db: D1DatabaseLike): Effect.Effect<void, SessionStoreError> =>
-  Effect.forEach(DDL, (statement) => run(db, statement).pipe(Effect.asVoid), {
-    discard: true,
+  Effect.gen(function* () {
+    yield* Effect.forEach(DDL, (statement) => run(db, statement).pipe(Effect.asVoid), {
+      discard: true,
+    });
+    const columns = yield* all<{ readonly name: string }>(db, `PRAGMA table_info(${TABLE})`);
+    const names = new Set(columns.map((column) => column.name));
+    if (!names.has("lease_owner")) {
+      yield* run(db, `ALTER TABLE ${TABLE} ADD COLUMN lease_owner TEXT`).pipe(Effect.asVoid);
+    }
+    if (!names.has("lease_until")) {
+      yield* run(db, `ALTER TABLE ${TABLE} ADD COLUMN lease_until INTEGER`).pipe(Effect.asVoid);
+    }
   });
 
 /** The D1-backed session store for an existing database. */

@@ -246,7 +246,23 @@ export const openSqlite = (
 
 /** Applies the store schema. Safe to run on every startup. */
 export const migrateSqlite = (db: DatabaseSync): Effect.Effect<void, SessionStoreError> =>
-  Effect.forEach(DDL, (statement) => exec(db, statement), { discard: true });
+  Effect.gen(function* () {
+    yield* Effect.forEach(DDL, (statement) => exec(db, statement), { discard: true });
+    const columns = yield* Effect.try({
+      try: () =>
+        db.prepare(`PRAGMA table_info(${TABLE})`).all() as unknown as ReadonlyArray<{
+          readonly name: string;
+        }>,
+      catch: (cause) => fail(`SQLite table info failed: ${TABLE}`, cause),
+    });
+    const names = new Set(columns.map((column) => column.name));
+    if (!names.has("lease_owner")) {
+      yield* exec(db, `ALTER TABLE ${TABLE} ADD COLUMN lease_owner TEXT`);
+    }
+    if (!names.has("lease_until")) {
+      yield* exec(db, `ALTER TABLE ${TABLE} ADD COLUMN lease_until INTEGER`);
+    }
+  });
 
 /** Namespace aliases for the raw SQLite operations. */
 export const open = openSqlite;
