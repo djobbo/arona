@@ -45,9 +45,9 @@ semantic commits.
 - [x] Store layers hide the `clock` supported by their raw factories:
       `layerMemory`, `layerFile`, `layerFileNode`, `layerSqlite`,
       `layerSqliteFile`, `layerD1`, `layerKv`.
-- [ ] `mountSessionMessage` requires `options.store` while client layers read
+- [x] `mountSessionMessage` requires `options.store` while client layers read
       the store from context. Align the two mechanisms.
-- [ ] `makeDiscordClient(options, sessions?)` is an internal factory that
+- [x] `makeDiscordClient(options, sessions?)` is an internal factory that
       threads an optional service. The layer should own resolution.
 - [x] `DiscordRest.layer` hard-wires `FetchHttpClient`. Require `HttpClient` and
       offer a self-contained `layerFetch` helper.

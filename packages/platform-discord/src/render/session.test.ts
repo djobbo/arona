@@ -128,6 +128,26 @@ describe("resumable messages", () => {
     await Effect.runPromise(root.close);
   });
 
+  it("reads the store from context when no store option is given", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* MessageSessionStore;
+        const channel = new FakeChannel();
+        const mounted = yield* mountSessionMessage(
+          channel.asRef(),
+          Counter,
+          {},
+          { componentKey: "SessionCounter", sessionProps: {} },
+        );
+        const record = yield* store.get(mounted.session.id);
+        return { channel, record: Option.getOrUndefined(record) };
+      }).pipe(Effect.provide(layerMemory())),
+    );
+
+    expect(result.record?.message?.id).toBe("message");
+    expect(findButtonCustomId(result.channel.sent[0])).toBe(`ar1.${result.record?.id}.0.a0`);
+  });
+
   it("resumes a message in a fresh mount and continues from its state", async () => {
     const store = await memoryStore();
     const channel = new FakeChannel();

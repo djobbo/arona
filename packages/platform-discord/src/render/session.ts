@@ -1,5 +1,6 @@
 import {
   makeSessionId,
+  MessageSessionStore,
   mountBotMessage,
   SessionConflict,
   SessionStoreError,
@@ -111,7 +112,8 @@ export const mountMessageWith = <
 };
 
 export interface SessionMountOptions extends MountWireOptions {
-  readonly store: MessageSessionStoreShape;
+  /** Overrides the `MessageSessionStore` service from context. */
+  readonly store?: MessageSessionStoreShape | undefined;
   /** Key the client uses to resolve the component again after a restart. */
   readonly componentKey: string;
   /** Resume an existing record. Without it a new record is created. */
@@ -285,7 +287,16 @@ export const mountSessionMessageWith = <
   options: SessionMountOptions,
 ) =>
   Effect.gen(function* () {
-    const store = options.store;
+    const storeOption =
+      options.store === undefined
+        ? yield* Effect.serviceOption(MessageSessionStore)
+        : Option.some(options.store);
+    if (Option.isNone(storeOption)) {
+      return yield* new SessionStoreError({
+        message: "mountSessionMessage requires a MessageSessionStore",
+      });
+    }
+    const store = storeOption.value;
     const now = yield* Clock.currentTimeMillis;
     const session = createSession(options, props, now);
 
