@@ -80,7 +80,7 @@ semantic commits.
 - [x] Consolidate host entry points: class statics, free `layer`/`layerFor`, and
       raw `create`. Keep one namespace layer API and keep `create` internal.
 - [x] Merge `DiscordHostOptions` and `DiscordHostLayerOptions`.
-- [ ] Fix `mountBotMessage`'s phantom `R` and `never` layer error contract.
+- [x] Fix `mountBotMessage`'s phantom `R` and `never` layer error contract.
       Lift the scoped mount form into core.
 - [ ] Keep `BotMessageRoot` construction internal; export the type/interface.
 - [ ] Add a scoped `MessageTarget.acquire` wrapper; keep the synchronous target
@@ -91,9 +91,9 @@ semantic commits.
       or require the service.
 - [x] Make `main = run()` a function or `Effect.suspend` so argv is not read at
       import.
-- [ ] Add namespace exports for stores, sessions, telemetry, clients, rest,
+- [x] Add namespace exports for stores, sessions, telemetry, clients, rest,
       interactions, render, host, targets, commands, and Slack.
-- [ ] Update examples, templates, docs, and package READMEs after the API
+- [x] Update examples, templates, docs, and package READMEs after the API
       stabilises.
 
 ## Keep as-is
