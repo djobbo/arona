@@ -4,6 +4,31 @@ This note records the target API shape and every finding from the repository-wid
 audit. Work items are grouped by severity and are intended to land as separate
 semantic commits.
 
+## No service options
+
+A layer-provided value must not also be an option. Options are for resource
+inputs and pure configuration; anything that can be provided through the Effect
+context belongs in `R` and is supplied as a layer.
+
+Known leaks to remove:
+
+- [ ] Slack `MountMessageOptions.client` and the `message.arona` fallback.
+      Require `SlackWebClient` from the layer.
+- [ ] `SessionMountOptions.store`. Require `MessageSessionStore` from the layer
+      and provide it internally when a client already holds a store value.
+- [ ] `DiscordGatewayClientOptions.token`, `clientId`, `devGuildId`, `intents`,
+      `apiBase`, `readyTimeout`, and `restTimeout` are config, not services. Move
+      them to config layers/references where they are not pure resource inputs.
+- [ ] `DiscordRestOptions.token`, `apiBase`, and `timeout`. Token/api base should
+      come from configuration; timeout already has `DiscordRestTimeout`.
+- [ ] `AronaSlackClientOptions.token`, `appToken`, and `timeout`. Token inputs
+      should come from configuration; timeout already has `SlackClientTimeout`.
+- [ ] `DiscordHostOptions.wire` and `SlashCommand.layer`. Prefer profile-specific
+      layers and `SlashCommand.provide(command, layer)` composition.
+- [ ] `DiscordCloudflareWorkerOptions.env`, `commands`, and the deprecated
+      `client` callback. Use `clientLayer` and `CloudflareBindings`.
+- [ ] Any remaining `Layer` value passed through an options object.
+
 ## Target convention
 
 - One namespace per package concern:
