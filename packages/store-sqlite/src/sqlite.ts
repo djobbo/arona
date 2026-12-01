@@ -231,15 +231,26 @@ export const openSqlite = (
 ): DatabaseSync => {
   if (!isMemory(filename)) mkdirSync(path.dirname(path.resolve(filename)), { recursive: true });
   const db = new DatabaseSync(filename);
-  const busyTimeoutMs = Math.max(0, Math.trunc(options.busyTimeoutMs ?? 5_000));
-  db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
-  if (!isMemory(filename)) db.exec("PRAGMA journal_mode = WAL");
-  return db;
+  try {
+    const requested = options.busyTimeoutMs ?? 5_000;
+    const busyTimeoutMs =
+      Number.isFinite(requested) && requested > 0 ? Math.trunc(requested) : 5_000;
+    db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
+    if (!isMemory(filename)) db.exec("PRAGMA journal_mode = WAL");
+    return db;
+  } catch (cause) {
+    db.close();
+    throw cause;
+  }
 };
 
 /** Applies the store schema. Safe to run on every startup. */
 export const migrateSqlite = (db: DatabaseSync): Effect.Effect<void, SessionStoreError> =>
   Effect.forEach(DDL, (statement) => exec(db, statement), { discard: true });
+
+/** Namespace aliases for the raw SQLite operations. */
+export const open = openSqlite;
+export const migrate = migrateSqlite;
 
 /** The SQLite-backed session store for an open database. */
 export const sqliteSessionStore = (
