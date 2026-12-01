@@ -45,7 +45,10 @@ const toFetchRequest = async (
 
 const program = Effect.gen(function* () {
   const port = yield* Config.Number("PORT").pipe(Config.withDefault(3000));
-  const runtime = ManagedRuntime.make(layer);
+  const runtime = yield* Effect.acquireRelease(
+    Effect.sync(() => ManagedRuntime.make(layer)),
+    (managed) => managed.disposeEffect,
+  );
 
   const server = createServer((request, response) => {
     const run = async () => {
