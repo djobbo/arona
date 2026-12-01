@@ -176,6 +176,7 @@ describe("mountMessage", () => {
         yield* withClient(
           mountMessage(messageRef(), Counter, {}).pipe(
             Effect.provideService(Controllables, {
+              enabled: true,
               register: (root) => {
                 control = root;
                 return () => {};
@@ -185,16 +186,17 @@ describe("mountMessage", () => {
           client,
         );
 
-        expect(control?.paint).toBeDefined();
-        yield* control!.paint!(() => ({ model: { count: 7 } }));
+        const paint = control?.paint;
+        expect(paint).toBeDefined();
+        if (paint === undefined) return yield* Effect.die("missing control paint");
+        yield* paint(() => ({ model: { count: 7 } }));
 
         const blocks = client.updated.at(-1)?.blocks ?? [];
         expect(blocks[0]).toMatchObject({
           type: "section",
           text: { type: "plain_text", text: "Count: 7" },
         });
-        const actions = blocks[1] as { elements: Array<{ disabled?: boolean }> };
-        expect(actions.elements[0]?.disabled).toBe(true);
+        expect(blocks[1]).toMatchObject({ elements: [{ disabled: true }] });
       }),
     ));
 

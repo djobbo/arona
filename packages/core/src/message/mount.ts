@@ -1,4 +1,4 @@
-import { Renderer } from "effect/ui";
+import { type Component, Renderer, type View } from "effect/ui";
 import {
   Cause,
   Deferred,
@@ -41,9 +41,20 @@ export interface SnapshotCapture<Snapshot> {
   snapshot(inert?: boolean): Snapshot;
 }
 
-export interface PaintMessageOptions<Message, Snapshot, Capture extends SnapshotCapture<Snapshot>> {
-  readonly component: AnyComponent;
-  readonly props: unknown;
+export interface PaintMessageOptions<
+  Name extends string,
+  Props,
+  Model,
+  Msg,
+  Events,
+  R,
+  V extends View.Elements,
+  Message,
+  Snapshot,
+  Capture extends SnapshotCapture<Snapshot>,
+> {
+  readonly component: AnyComponent<Name, Props, Model, Msg, Events, R, V>;
+  readonly props: Props;
   readonly state: (path: string) => Renderer.Recorded | undefined;
   readonly capture: Capture;
   /** Builds the layer around the capture host, not the live host. */
@@ -59,22 +70,34 @@ export interface PaintMessageOptions<Message, Snapshot, Capture extends Snapshot
  * The copy is inert: `Renderer.paint` runs no Command, Subscription, query
  * fetch or Layer build, and `snapshot(true)` disables its controls so none can
  * route to the live root. The result replaces the live message through
- * `target.paint`.
+ * `target.paint` and reports what the frozen copy could not show.
  */
-export const paintMessageSnapshot = <Message, Snapshot, Capture extends SnapshotCapture<Snapshot>>(
-  options: PaintMessageOptions<Message, Snapshot, Capture>,
-): Effect.Effect<unknown, MessageTargetError> =>
+export const paintMessageSnapshot = <
+  Name extends string,
+  Props,
+  Model,
+  Msg,
+  Events,
+  R,
+  V extends View.Elements,
+  Message,
+  Snapshot,
+  Capture extends SnapshotCapture<Snapshot>,
+>(
+  options: PaintMessageOptions<Name, Props, Model, Msg, Events, R, V, Message, Snapshot, Capture>,
+): Effect.Effect<Renderer.Painted, MessageTargetError> =>
   Effect.scoped(
     Effect.gen(function* () {
       if (options.session !== undefined) options.capture.setSession(options.session);
-      yield* Renderer.paint(
-        options.component as never,
-        options.props as never,
+      const painted = yield* Renderer.paint(
+        options.component,
+        options.props,
         options.capture.container,
         options.state,
       ).pipe(Effect.provide(options.layerFor(options.capture)));
       const snapshot = options.capture.snapshot(true);
-      return options.target.paint === undefined ? undefined : yield* options.target.paint(snapshot);
+      if (options.target.paint !== undefined) yield* options.target.paint(snapshot);
+      return painted;
     }),
   );
 
@@ -107,7 +130,7 @@ export interface MountBotMessageOptions<
   readonly paint?:
     | ((
         state: (path: string) => Renderer.Recorded | undefined,
-      ) => Effect.Effect<unknown, MessageTargetError>)
+      ) => Effect.Effect<Renderer.Painted, MessageTargetError>)
     | undefined;
 }
 
@@ -138,11 +161,27 @@ interface SessionBindable {
   setSession(session: RootSession): void;
 }
 
-const isSessionBindable = (value: unknown): value is SessionBindable =>
-  typeof value === "object" &&
-  value !== null &&
-  "setSession" in value &&
-  typeof (value as { setSession?: unknown }).setSession === "function";
+const isSessionBindable = (value: unknown): value is SessionBindable => {
+  if (typeof value !== "object" || value === null || !("setSession" in value)) return false;
+  return typeof value.setSession === "function";
+};
+
+interface Committable {
+  readonly commit: () => void;
+}
+
+const isCommittable = (value: unknown): value is Committable => {
+  if (typeof value !== "object" || value === null || !("commit" in value)) return false;
+  return typeof value.commit === "function";
+};
+
+/**
+ * Bridges `Renderer.mount`'s conditional `PropsInput` limitation: the mount
+ * options are erased to `AnyComponent`, Arona only mounts plain props, and the
+ * assertion has no runtime effect.
+ */
+const mountProps = (props: unknown): Component.PropsInput<unknown> =>
+  props as Component.PropsInput<unknown>;
 
 const textField = (value: unknown, field: string): string | undefined => {
   if (typeof value !== "object" || value === null) return undefined;
@@ -183,8 +222,7 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
 
     const contextualClient = yield* Effect.serviceOption(MessageRootClient);
     const client = Option.getOrUndefined(contextualClient);
-    const contextualControllables = yield* Effect.serviceOption(Controllables);
-    const controllables = Option.getOrUndefined(contextualControllables);
+    const controllables = yield* Controllables;
     if (options.session !== undefined && isSessionBindable(host)) {
       host.setSession(options.session);
     }
@@ -196,8 +234,8 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
 
       const program = Effect.gen(function* () {
         const root = yield* withSpan(
-          // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- effect/ui erases the component's service type through AnyComponent; the supplied layer provides it here, and the caller supplies the concrete props.
-          Renderer.mount(options.component, options.props as never, container, {
+          // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- effect/ui erases the component's service type through AnyComponent; the supplied layer provides it here.
+          Renderer.mount(options.component, mountProps(options.props), container, {
             state: options.state,
           }),
           TelemetrySpans.messageMount,
@@ -240,20 +278,18 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
         client,
         interaction: onInteraction,
         snapshot: rendered.snapshot,
-        refresh: () => {
-          (host as { commit?: () => void }).commit?.();
-        },
+        ...(isCommittable(host) ? { refresh: () => host.commit() } : {}),
         ...(options.session === undefined ? {} : { session: options.session }),
       });
 
-      const unregister = controllables?.register(
-        toControllable(rendered, {
-          pause: () => root.pause(),
-          resume: () => root.resume(),
-          paint: options.paint,
-        }),
-      );
-      if (unregister !== undefined) {
+      if (controllables.enabled) {
+        const unregister = controllables.register(
+          toControllable(rendered, {
+            pause: () => root.pause(),
+            resume: () => root.resume(),
+            paint: options.paint,
+          }),
+        );
         yield* Scope.addFinalizer(scope, Effect.sync(unregister));
       }
 

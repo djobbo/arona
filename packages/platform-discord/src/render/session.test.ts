@@ -151,6 +151,7 @@ describe("resumable messages", () => {
           { componentKey: "SessionCounter", sessionProps: {} },
         ).pipe(
           Effect.provideService(Controllables, {
+            enabled: true,
             register: (registered) => {
               control = registered;
               return () => {};
@@ -161,8 +162,10 @@ describe("resumable messages", () => {
       ),
     );
 
-    expect(control?.paint).toBeDefined();
-    await Effect.runPromise(control!.paint!(() => ({ model: { count: 5 } })));
+    const paint = control?.paint;
+    expect(paint).toBeDefined();
+    if (paint === undefined) throw new Error("missing control paint");
+    await Effect.runPromise(paint(() => ({ model: { count: 5 } })));
 
     const edited = channel.edits.at(-1);
     expect(textOf(edited)).toBe("# Step: 5");

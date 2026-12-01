@@ -1,22 +1,25 @@
-import { Context, type Effect, type Schema } from "effect";
+import { Context, Data, type Effect, type Schema } from "effect";
 import type { Renderer } from "effect/ui";
 import type { MessageTargetError } from "./target";
 
+/** A message schema decoded from JSON with no services. */
+export type MessageCodec = Schema.Codec<unknown, Schema.Json, never, never>;
+
 /** What dispatching one message to an instance did. */
-export type Dispatched =
-  | { readonly _tag: "Updated"; readonly seq: number }
-  | { readonly _tag: "Failed"; readonly seq: number }
-  | {
-      readonly _tag: "Ignored";
-      readonly reason: "closed" | "waiting" | "frozen" | "unchanged";
-    };
+export type Dispatched = Data.TaggedEnum<{
+  Updated: { readonly seq: number };
+  Failed: { readonly seq: number };
+  Ignored: { readonly reason: "closed" | "waiting" | "frozen" | "unchanged" };
+}>;
+
+export const Dispatched = Data.taggedEnum<Dispatched>();
 
 /** One live instance a DevTools host can dispatch to. */
 export interface ControlledInstance {
   readonly instance: number;
   readonly path: string;
   readonly component: string;
-  readonly message: Schema.Top;
+  readonly message: MessageCodec;
   readonly dispatch: (message: unknown) => Effect.Effect<Dispatched>;
 }
 
@@ -33,7 +36,7 @@ export interface Controllable {
   readonly paint?:
     | ((
         state: (path: string) => Renderer.Recorded | undefined,
-      ) => Effect.Effect<unknown, MessageTargetError>)
+      ) => Effect.Effect<Renderer.Painted, MessageTargetError>)
     | undefined;
 }
 
@@ -43,7 +46,7 @@ export interface ControllableControls {
   readonly paint?:
     | ((
         state: (path: string) => Renderer.Recorded | undefined,
-      ) => Effect.Effect<unknown, MessageTargetError>)
+      ) => Effect.Effect<Renderer.Painted, MessageTargetError>)
     | undefined;
 }
 
@@ -52,7 +55,7 @@ interface InternalInstance {
   readonly component: {
     readonly definition: {
       readonly name: string;
-      readonly message: Schema.Top;
+      readonly message: MessageCodec;
     };
   };
 }
@@ -95,10 +98,23 @@ export const toControllable = (
 
 /** The controller interface a DevTools host registers with. */
 export interface ControllablesShape {
+  /** Whether a DevTools host is attached and wants control registrations. */
+  readonly enabled: boolean;
   readonly register: (root: Controllable) => () => void;
 }
 
-/** Roots mounted for a host that wants to control them. */
-export class Controllables extends Context.Service<Controllables, ControllablesShape>()(
+const NoopControllables: ControllablesShape = {
+  enabled: false,
+  register: () => () => {},
+};
+
+/**
+ * Roots mounted for a host that wants to control them.
+ *
+ * The reference defaults to a disabled registry, so production pays nothing
+ * for the DevTools projection and no caller has to provide the service.
+ */
+export const Controllables: Context.Reference<ControllablesShape> = Context.Reference(
   "@arona/core/Controllables",
-) {}
+  { defaultValue: () => NoopControllables },
+);

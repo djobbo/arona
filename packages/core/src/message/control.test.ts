@@ -1,10 +1,10 @@
-import { Deferred, Effect, Fiber, Layer, Schema, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from "effect";
 import { Component, Renderer, UiSchema } from "effect/ui";
 import * as MessageLog from "effect/ui/MessageLog";
 import { describe, expect, it } from "vite-plus/test";
 import { BotHost } from "../host";
 import { BotMessageRoot } from "./index";
-import { type Controllable, Controllables, toControllable } from "./control";
+import { type Controllable, Controllables, Dispatched, toControllable } from "./control";
 import { mountBotMessage } from "./mount";
 import { makeBotMessageTarget } from "./target";
 
@@ -43,7 +43,7 @@ describe("toControllable", () => {
             session: control.session,
             path: control.path,
             component: instance.component,
-            outcome: outcome._tag,
+            outcome: Dispatched.$is("Updated")(outcome),
             model: root.model(),
           };
         }),
@@ -53,7 +53,7 @@ describe("toControllable", () => {
     expect(result.session.length).toBeGreaterThan(0);
     expect(result.path).toBe("/Counter");
     expect(result.component).toBe("Counter");
-    expect(result.outcome).toBe("Updated");
+    expect(result.outcome).toBe(true);
     expect(result.model).toEqual({ count: 1 });
   });
 
@@ -83,6 +83,7 @@ describe("toControllable", () => {
           renderOptions: {},
         }).pipe(
           Effect.provideService(Controllables, {
+            enabled: true,
             register: (root) => {
               registered.push(root);
               return () => {
@@ -99,14 +100,14 @@ describe("toControllable", () => {
         yield* mounted.root.close;
         return {
           registered: control !== undefined,
-          outcome: outcome?._tag,
+          outcome: outcome === undefined ? false : Dispatched.$is("Updated")(outcome),
           after: registered.length,
         };
       }),
     );
 
     expect(result.registered).toBe(true);
-    expect(result.outcome).toBe("Updated");
+    expect(result.outcome).toBe(true);
     expect(result.after).toBe(0);
   });
 
@@ -188,6 +189,74 @@ describe("toControllable", () => {
       ),
     );
   });
+
+  it("keeps whenIdle waiting while a paint is in flight", () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const sent: Array<number> = [];
+          const gate = Deferred.makeUnsafe<void>();
+          const started = Deferred.makeUnsafe<void>();
+          const target = makeBotMessageTarget<number, number>({
+            platform: "test",
+            send: (snapshot) =>
+              Effect.gen(function* () {
+                Deferred.doneUnsafe(started, Effect.void);
+                yield* Deferred.await(gate);
+                sent.push(snapshot);
+                return snapshot;
+              }),
+            fingerprint: String,
+          });
+          const paint = target.paint;
+          if (paint === undefined) throw new Error("missing paint");
+          yield* Effect.forkScoped(target.run);
+          const painting = yield* Effect.forkScoped(paint(1));
+          yield* Deferred.await(started);
+          const idle = yield* Effect.forkScoped(target.whenIdle);
+          yield* Effect.sleep("10 millis");
+          expect(sent).toEqual([]);
+          expect(idle.pollUnsafe()).toBeUndefined();
+
+          Deferred.doneUnsafe(gate, Effect.void);
+          yield* Fiber.join(painting);
+          yield* Fiber.join(idle);
+          expect(sent).toEqual([1]);
+          target.close();
+        }),
+      ),
+    ));
+
+  it("fails a paint that loses to close", () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const gate = Deferred.makeUnsafe<void>();
+          const started = Deferred.makeUnsafe<void>();
+          const target = makeBotMessageTarget<number, number>({
+            platform: "test",
+            send: () =>
+              Effect.gen(function* () {
+                Deferred.doneUnsafe(started, Effect.void);
+                yield* Deferred.await(gate);
+                return 1;
+              }),
+            fingerprint: String,
+          });
+          const paint = target.paint;
+          if (paint === undefined) throw new Error("missing paint");
+          const painting = yield* Effect.forkScoped(paint(1));
+          yield* Deferred.await(started);
+          target.close();
+          Deferred.doneUnsafe(gate, Effect.void);
+
+          const painted = yield* Fiber.await(painting);
+          expect(Exit.isFailure(painted)).toBe(true);
+          const ready = yield* Effect.exit(target.ready);
+          expect(Exit.isFailure(ready)).toBe(true);
+        }),
+      ),
+    ));
 
   it("returns to the live snapshot on resume after a pause", async () => {
     const sent: Array<number> = [];

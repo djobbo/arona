@@ -19,7 +19,8 @@ program.pipe(Effect.provide(Layer.merge(appLayer, layerFromEnv())));
 ```
 
 `layerFromEnv` is `Layer.empty` unless `NODE_ENV=development` and
-`ARONA_DEVTOOLS_URL` is set.
+`ARONA_DEVTOOLS_URL` is set. `Controllables` has a disabled default, so a
+production bot registers no DevTools roots.
 
 ## Terminal inspector
 

@@ -2,7 +2,13 @@
 import type { Renderer } from "effect/ui";
 import { Context, Deferred, Duration, Effect, Exit, Scope, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { rootMachine, transition, type RootState } from "../state-machine";
+import {
+  rootMachine,
+  rootModeMachine,
+  transition,
+  type RootMode,
+  type RootState,
+} from "../state-machine";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry";
 import type { MessageTarget } from "./target";
 
@@ -75,7 +81,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   readonly sessionId: string | undefined;
   #sessionVersion: number;
   #state: RootState = "open";
-  #paused = false;
+  #mode: RootMode = "live";
 
   private constructor(options: BotMessageRootOptions<Host, Message, Snapshot, Interaction>) {
     this.#scope = options.scope;
@@ -127,13 +133,13 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
 
   /** Whether platform interactions and live edits are paused. */
   get paused(): boolean {
-    return this.#paused;
+    return this.#mode === "paused";
   }
 
   /** Freezes live edits and drops platform interactions until `resume`. */
   pause(): void {
     if (this.#state !== "open") return;
-    this.#paused = true;
+    this.#mode = transition(rootModeMachine, this.#mode, "pause") ?? "paused";
     this.#target.pause?.();
     // Keep the live tree as the snapshot resume repaints, so a pause with no
     // later edit still returns to the live ids and enabled controls.
@@ -143,7 +149,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   /** Resumes live edits and platform interactions. */
   resume(): void {
     if (this.#state !== "open") return;
-    this.#paused = false;
+    this.#mode = transition(rootModeMachine, this.#mode, "resume") ?? "live";
     this.#target.resume?.();
     // Queue the live tree again, so resume restores it even when the pause
     // happened before a paint or the target could not hold the first one.
@@ -153,11 +159,11 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   /** Routes one platform interaction through the root's serialized handler. */
   get interactionListener(): (interaction: Interaction) => Effect.Effect<void> {
     return (interaction) =>
-      this.#paused
+      this.#mode === "paused"
         ? Effect.void
         : this.#interactionLock.withPermits(1)(
             Effect.suspend(() => {
-              if (this.#state !== "open" || this.#paused) return Effect.void;
+              if (this.#state !== "open" || this.#mode === "paused") return Effect.void;
               const platform = platformOf(this.#host);
               return withSpan(
                 this.#interaction(interaction, this),

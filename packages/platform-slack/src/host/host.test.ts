@@ -43,11 +43,9 @@ describe("SlackHost", () => {
     host.insertBefore(host.container, actions, undefined);
     host.commit();
 
-    const blocks = host.snapshot(true) as ReadonlyArray<{
-      elements: ReadonlyArray<{ disabled?: boolean }>;
-    }>;
+    const blocks = host.snapshot(true);
 
-    expect(blocks[0]?.elements[0]?.disabled).toBe(true);
+    expect(blocks[0]).toMatchObject({ elements: [{ disabled: true }] });
   });
 
   it("routes an action to the rendered handler and acknowledges it", () =>

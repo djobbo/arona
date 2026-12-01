@@ -1,8 +1,9 @@
 import { BotHost, mountBotMessage } from "@arona/core";
+import * as Control from "@effect/ui-devtools/Control";
 import { DevToolsServer } from "@effect/ui-devtools/node";
 import * as Presentation from "@effect/ui-devtools/Presentation";
 import * as Watch from "@effect/ui-devtools/Watch";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Match, Schema } from "effect";
 import { Component, Renderer, UiSchema } from "effect/ui";
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
@@ -10,6 +11,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { layer } from "./layer.ts";
 
 const Message = UiSchema.TaggedEnum({ Clicked: {} });
+
+const [ShowRequest, ResumeRequest, , MessageSchemaRequest, DispatchRequest] =
+  Control.Request.members;
 
 const Counter = Component.define({
   name: "Counter",
@@ -80,6 +84,7 @@ describe("Arona DevTools control", () => {
             paint: (state) =>
               Effect.sync(() => {
                 painted = state;
+                return { fellBack: [], fallbacks: [], skipped: [] };
               }),
           }).pipe(Effect.provideContext(logs));
           yield* until(() =>
@@ -92,33 +97,32 @@ describe("Arona DevTools control", () => {
             fetch(server + "/rpc", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                _tag: "Dispatch",
-                session: session.id,
-                instance: 0,
-                messages: [{ _tag: "Clicked" }],
-                within: 1_000,
-              }),
+              body: JSON.stringify(
+                DispatchRequest.make({
+                  session: session.id,
+                  instance: 0,
+                  messages: [Message.Clicked()],
+                  within: 1_000,
+                }),
+              ),
             }),
           );
           const json = yield* Effect.tryPromise(() => response.json() as Promise<unknown>);
           yield* until(() =>
-            session
-              .entries()
-              .some(
-                (entry) =>
-                  entry._tag === "Update" && Presentation.tagOf(entry.message) === "Clicked",
+            session.entries().some((entry) =>
+              Match.value(entry).pipe(
+                Match.tags({
+                  Update: (update) => Presentation.tagOf(update.message) === "Clicked",
+                }),
+                Match.orElse(() => false),
               ),
+            ),
           );
           const showResponse = yield* Effect.tryPromise(() =>
             fetch(server + "/rpc", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                _tag: "Show",
-                session: session.id,
-                seq: 2,
-              }),
+              body: JSON.stringify(ShowRequest.make({ session: session.id, seq: 2 })),
             }),
           );
           const show = yield* Effect.tryPromise(() => showResponse.json() as Promise<unknown>);
@@ -126,10 +130,7 @@ describe("Arona DevTools control", () => {
             fetch(server + "/rpc", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                _tag: "Resume",
-                session: session.id,
-              }),
+              body: JSON.stringify(ResumeRequest.make({ session: session.id })),
             }),
           );
           const resume = yield* Effect.tryPromise(() => resumeResponse.json() as Promise<unknown>);
@@ -137,11 +138,7 @@ describe("Arona DevTools control", () => {
             fetch(server + "/rpc", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                _tag: "MessageSchema",
-                session: session.id,
-                instance: 0,
-              }),
+              body: JSON.stringify(MessageSchemaRequest.make({ session: session.id, instance: 0 })),
             }),
           );
           const schema = yield* Effect.tryPromise(() => schemaResponse.json() as Promise<unknown>);
@@ -170,7 +167,7 @@ describe("Arona DevTools control", () => {
     expect(result.schema).toMatchObject({
       ok: true,
       value: {
-        examples: [{ tag: "Clicked", message: { _tag: "Clicked" } }],
+        examples: [{ tag: "Clicked", message: Message.Clicked() }],
       },
     });
     expect(result.painted?.("/Counter")).toMatchObject({ model: { count: 0 } });

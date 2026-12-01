@@ -4,7 +4,11 @@ import * as Presentation from "@effect/ui-devtools/Presentation";
 import * as Watch from "@effect/ui-devtools/Watch";
 import { OpenTui, OpenTuiCommand, OpenTuiHost, OpenTuiSubscription } from "@effect/ui-opentui";
 import { Command, Subscription, UiSchema } from "effect/ui";
-import { Effect, Option, Predicate, Schema, Stream } from "effect";
+import { Effect, Match, Option, Predicate, Schema, Stream } from "effect";
+import type * as MessageLog from "effect/ui/MessageLog";
+
+const [ShowRequest, ResumeRequest, , MessageSchemaRequest, DispatchRequest] =
+  Control.Request.members;
 
 const WatchSchema = Schema.declare(
   (value: unknown): value is Watch.Watch =>
@@ -111,11 +115,20 @@ const DispatchResult = Schema.Struct({
   paused: Schema.NullOr(Schema.Int),
 });
 
-const messageOf = (entry: Presentation.Entry): Schema.Json | undefined => {
-  if (entry._tag === "Update") return entry.message;
-  if (entry._tag === "Failed") return entry.update?.message;
-  return undefined;
-};
+const messageOf = (entry: Presentation.Entry): Schema.Json | undefined =>
+  Match.value(entry).pipe(
+    Match.tags({
+      Update: (entry) => entry.message,
+      Failed: (entry) => entry.update?.message,
+    }),
+    Match.orElse(() => undefined),
+  );
+
+const isOutside = (value: MessageLog.WireEntry | Inspector.Outside): value is Inspector.Outside =>
+  Match.value(value).pipe(
+    Match.tags({ Outside: () => true }),
+    Match.orElse(() => false),
+  );
 
 const rpc = (server: string, request: Control.Request): Effect.Effect<Schema.Json, RpcError> =>
   Effect.gen(function* () {
@@ -163,13 +176,15 @@ const RpcDispatch = Command.make(
     },
   },
   ({ server, session, instance, message }): Effect.Effect<TuiMessage> =>
-    rpc(server, {
-      _tag: "Dispatch",
-      session,
-      instance,
-      messages: [message],
-      within: 1_000,
-    }).pipe(
+    rpc(
+      server,
+      DispatchRequest.make({
+        session,
+        instance,
+        messages: [message],
+        within: 1_000,
+      }),
+    ).pipe(
       Effect.flatMap((value): Effect.Effect<TuiMessage> => {
         const result = Schema.decodeUnknownOption(DispatchResult)(value);
         if (Option.isNone(result)) {
@@ -183,13 +198,14 @@ const RpcDispatch = Command.make(
         const status =
           outcome === undefined
             ? "No outcome"
-            : outcome._tag === "Updated"
-              ? "Updated #" + outcome.seq
-              : outcome._tag === "Failed"
-                ? "Failed #" + outcome.seq
-                : outcome._tag === "Ignored"
-                  ? "Ignored: " + outcome.reason
-                  : "Unknown";
+            : Match.value(outcome).pipe(
+                Match.tagsExhaustive({
+                  Updated: ({ seq }) => "Updated #" + seq,
+                  Failed: ({ seq }) => "Failed #" + seq,
+                  Ignored: ({ reason }) => "Ignored: " + reason,
+                  Unknown: () => "Unknown",
+                }),
+              );
         return Effect.succeed(TuiMessage.Dispatched({ status }));
       }),
       Effect.match({
@@ -225,11 +241,7 @@ const RpcSchema = Command.make(
     },
   },
   ({ server, session, instance }): Effect.Effect<TuiMessage> =>
-    rpc(server, {
-      _tag: "MessageSchema",
-      session,
-      instance,
-    }).pipe(
+    rpc(server, MessageSchemaRequest.make({ session, instance })).pipe(
       Effect.flatMap((value): Effect.Effect<TuiMessage> => {
         const result = Schema.decodeUnknownOption(MessageSchemaResult)(value);
         if (Option.isNone(result)) {
@@ -254,7 +266,7 @@ const RpcShow = Command.make(
     },
   },
   ({ server, session, seq }): Effect.Effect<TuiMessage> =>
-    rpc(server, { _tag: "Show", session, seq }).pipe(
+    rpc(server, ShowRequest.make({ session, seq })).pipe(
       Effect.map(() => TuiMessage.PauseSynced({ status: "Paused at #" + seq })),
       Effect.match({
         onFailure: (error: RpcError) => TuiMessage.PauseFailed({ status: error.message }),
@@ -272,7 +284,7 @@ const RpcResume = Command.make(
     },
   },
   ({ server, session }): Effect.Effect<TuiMessage> =>
-    rpc(server, { _tag: "Resume", session }).pipe(
+    rpc(server, ResumeRequest.make({ session })).pipe(
       Effect.map(() => TuiMessage.PauseSynced({ status: "Following" })),
       Effect.match({
         onFailure: (error: RpcError) => TuiMessage.PauseFailed({ status: error.message }),
@@ -289,7 +301,7 @@ const detailOf = (
   const model = "model" in entry ? entry.model : undefined;
   if (model === undefined) {
     return {
-      summary: entry._tag,
+      summary: Presentation.summaryOf(entry),
       body: JSON.stringify(entry, null, 2).slice(0, 2_000),
     };
   }
@@ -456,7 +468,7 @@ export const Tui = OpenTui.component({
       const rows = rowsOf(session, $.model.filter);
       const selected = $.model.selected === null ? undefined : session.resolve($.model.selected);
       const chosen =
-        selected !== undefined && selected._tag !== "Outside" && messageOf(selected) !== undefined
+        selected !== undefined && !isOutside(selected) && messageOf(selected) !== undefined
           ? selected
           : rows.find((entry) => messageOf(entry) !== undefined);
       if (chosen === undefined) {
@@ -618,8 +630,8 @@ export const Tui = OpenTui.component({
     }
     const rows = rowsOf(session, model.filter);
     const selected = model.selected === null ? undefined : session.resolve(model.selected);
-    const entry = selected === undefined || selected._tag === "Outside" ? undefined : selected;
-    const detail = entry === undefined ? undefined : detailOf(session, entry);
+    const entry = selected === undefined || isOutside(selected) ? undefined : selected;
+    const shown = entry === undefined ? undefined : { entry, detail: detailOf(session, entry) };
     return h.box
       .style({
         border: true,
@@ -707,7 +719,7 @@ export const Tui = OpenTui.component({
                   .children("ctrl+n/ctrl+p example · enter send · esc cancel"),
               )
           : false,
-        entry === undefined
+        shown === undefined
           ? selected === undefined
             ? false
             : h.text.style({ fg: "#9ca3af" }).children("#" + selected.seq + " · outside the buffer")
@@ -721,8 +733,15 @@ export const Tui = OpenTui.component({
               .children(
                 h.text
                   .style({ fg: "#9ca3af" })
-                  .children("#" + entry.seq + " " + entry._tag + " · " + detail!.summary),
-                h.text(detail!.body),
+                  .children(
+                    "#" +
+                      shown.entry.seq +
+                      " " +
+                      Presentation.labelOf(shown.entry).text +
+                      " · " +
+                      shown.detail.summary,
+                  ),
+                h.text(shown.detail.body),
               ),
         h.text
           .style({ fg: "#9ca3af" })

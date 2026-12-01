@@ -4,6 +4,7 @@ export default defineConfig({
   pack: {
     entry: {
       index: "src/index.ts",
+      server: "src/server.ts",
       tui: "src/tui/index.ts",
       cli: "src/cli/index.ts",
     },

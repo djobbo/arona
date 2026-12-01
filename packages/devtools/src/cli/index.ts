@@ -1,4 +1,4 @@
-import { run } from "@arona/core/cli";
+import { CliError, run } from "@arona/core/cli";
 import { DevToolsServer } from "@effect/ui-devtools/node";
 import { Effect, Layer } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -26,10 +26,10 @@ const dev = Command.make("dev", { entry, port }, ({ entry, port }) =>
   Effect.scoped(
     Effect.gen(function* () {
       yield* Layer.build(DevToolsServer.layer({ port, dispatch: true }));
-      process.env.ARONA_DEVTOOLS_URL = DevToolsServer.url({ port });
       yield* Effect.logInfo("Arona DevTools: " + DevToolsServer.url({ port }));
-      yield* run(["dev", entry]);
-      return yield* Effect.never;
+      yield* run(["dev", entry], {
+        env: { ARONA_DEVTOOLS_URL: DevToolsServer.url({ port }) },
+      });
     }),
   ),
 ).pipe(Command.withDescription("Run the bot with the DevTools server and env set."));
@@ -45,16 +45,25 @@ const serve = Command.make("serve", { port }, ({ port }) =>
 
 const tui = Command.make("tui", { server, size }, ({ server, size }) =>
   Effect.flatMap(
-    Effect.promise(() => import("../tui/index.ts")),
+    Effect.tryPromise({
+      try: () => import("../tui/index.ts"),
+      catch: (cause) =>
+        new CliError({
+          message: "Could not load the terminal view",
+          cause,
+        }),
+    }),
     ({ runTui }) => runTui({ server, size }),
   ),
 ).pipe(Command.withDescription("Inspect a running bot in the terminal."));
 
 /** The `arona-devtools` command. */
-export const main: Effect.Effect<void, Error, Command.Environment> = Command.runWith(
-  Command.make("arona-devtools").pipe(
-    Command.withDescription("Inspect an Arona bot in development."),
-    Command.withSubcommands([dev, serve, tui]),
-  ),
-  { version: "0.0.0-dev" },
-)(process.argv.slice(2));
+export const main: Effect.Effect<void, Error, Command.Environment> = Effect.suspend(() =>
+  Command.runWith(
+    Command.make("arona-devtools").pipe(
+      Command.withDescription("Inspect an Arona bot in development."),
+      Command.withSubcommands([dev, serve, tui]),
+    ),
+    { version: "0.0.0-dev" },
+  )(process.argv.slice(2)),
+);

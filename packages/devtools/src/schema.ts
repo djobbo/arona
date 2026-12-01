@@ -1,4 +1,5 @@
-import { Effect, Schema } from "effect";
+import type { MessageCodec } from "@arona/core";
+import { Effect, Option, Schema } from "effect";
 import * as MessageLog from "effect/ui/MessageLog";
 
 type Json = Schema.Json;
@@ -83,10 +84,11 @@ const exampleOf = (
     }
     if ("const" in schema) return schema.const;
     if (Array.isArray(schema.enum)) return schema.enum[0];
-    const annotated = Array.isArray(schema.examples) && schema.examples.length > 0;
+    const examples = Array.isArray(schema.examples) ? schema.examples : undefined;
+    const annotated = examples !== undefined && examples.length > 0;
     if (annotated || "default" in schema) {
       if (redacting && masks(schema, new Set())) unmasked = true;
-      return annotated ? (schema.examples as Array<Json>)[0] : schema.default;
+      return annotated ? examples[0] : schema.default;
     }
     const members = schema.anyOf ?? schema.oneOf;
     if (Array.isArray(members)) {
@@ -163,12 +165,29 @@ const exampleOf = (
   return unmasked ? undefined : out;
 };
 
-/** The JSON codec `dispatch` decodes with. */
-const codecOf = (schema: Schema.Top) => Schema.toCodecJson(schema as Schema.Codec<unknown>);
+/**
+ * The JSON codec `dispatch` decodes with.
+ *
+ * The assertion only erases `Schema.Top`'s service channel. A JSON codec
+ * decodes and encodes without services, and this stays the single place that
+ * depends on that erasure.
+ */
+export const codecOf = (schema: Schema.Top): Schema.Codec<unknown> =>
+  Schema.toCodecJson(schema as Schema.Codec<unknown>);
 
 /** The JSON Schema document for a message Schema. */
-export const documentOf = (schema: Schema.Top): Document =>
-  Schema.toJsonSchemaDocument(codecOf(schema)) as unknown as Document;
+export const documentOf = (schema: Schema.Top): Document => {
+  const document = Schema.toJsonSchemaDocument(Schema.toCodecJson(schema));
+  return {
+    schema: Schema.decodeUnknownSync(Schema.Json)(document.schema),
+    definitions: Object.fromEntries(
+      Object.entries(document.definitions).map(([name, definition]) => [
+        name,
+        Schema.decodeUnknownSync(Schema.Json)(definition),
+      ]),
+    ),
+  };
+};
 
 /** The union members of a Schema, or the schema itself when it is not a union. */
 export const membersOf = (document: Document): ReadonlyArray<Json> => {
@@ -195,7 +214,7 @@ export interface MessageSchema {
  * validating each with the same decoder that `Dispatch` uses.
  */
 export const messageSchema = (
-  schema: Schema.Top,
+  schema: MessageCodec,
   tag: string | undefined,
 ): Effect.Effect<MessageSchema, string> =>
   Effect.suspend(() => {
@@ -229,17 +248,23 @@ export const messageSchema = (
         return Effect.succeed(none("No value fits this schema."));
       }
       // Validate the JSON round-trip too: serialization turns -0 into 0.
-      const message: Json = JSON.parse(JSON.stringify(candidate)) as Json;
+      const message = Schema.decodeUnknownSync(Schema.Json)(JSON.parse(JSON.stringify(candidate)));
       const tagged = typeof name === "string" ? { tag: name } : {};
-      const entry = (shown: unknown, status?: { invalid: string }): Example =>
-        shown === undefined
-          ? none(
-              "No safe example: a Schema.Redacted's value here comes from an " +
-                "example or default that can't be redacted.",
-            )
-          : holdsPlaceholder(shown)
-            ? { ...tagged, message: shown as Json, redacted: true, ...status }
-            : { ...tagged, message, ...status };
+      const entry = (shown: unknown, status?: { invalid: string }): Example => {
+        if (shown === undefined) {
+          return none(
+            "No safe example: a Schema.Redacted's value here comes from an " +
+              "example or default that can't be redacted.",
+          );
+        }
+        if (holdsPlaceholder(shown)) {
+          const encoded = Schema.decodeUnknownOption(Schema.Json)(shown);
+          return Option.isSome(encoded)
+            ? { ...tagged, message: encoded.value, redacted: true, ...status }
+            : none("No JSON example for a redacted value.");
+        }
+        return { ...tagged, message, ...status };
+      };
       // Fall back to the redacting schema if decoding or encoding fails.
       const walked = (status?: { invalid: string }): Example => {
         if (encodeRedacted === undefined) return { message, ...status };

@@ -1,5 +1,11 @@
 import { Cause, Deferred, Effect, Exit, Schema, Semaphore, type Scope } from "effect";
-import { targetMachine, transition, type TargetState } from "../state-machine";
+import {
+  targetMachine,
+  targetModeMachine,
+  transition,
+  type TargetMode,
+  type TargetState,
+} from "../state-machine";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry";
 
 /** A target could not create or edit a platform message. */
@@ -94,7 +100,7 @@ export const makeBotMessageTarget = <Message, Snapshot>(
   let started = false;
   let pendingFailure: MessageTargetError | null = null;
   let idleWaiters: Array<Deferred.Deferred<void>> = [];
-  let paused = false;
+  let mode: TargetMode = "live";
   let resumeLatch: Deferred.Deferred<void> | null = null;
   // A paused repaint must not overlap the edit already in flight. Both paths
   // take this permit, so a historical snapshot is sent after the live edit
@@ -142,7 +148,7 @@ export const makeBotMessageTarget = <Message, Snapshot>(
   });
 
   const awaitResume: Effect.Effect<void> = Effect.suspend(() => {
-    if (!paused || state === "closed") return Effect.void;
+    if (mode !== "paused" || state === "closed") return Effect.void;
     const next = Deferred.makeUnsafe<void>();
     resumeLatch = next;
     return Deferred.await(next);
@@ -231,33 +237,67 @@ export const makeBotMessageTarget = <Message, Snapshot>(
 
   const pause = (): void => {
     if (state === "closed") return;
-    paused = true;
+    mode = transition(targetModeMachine, mode, "pause") ?? "paused";
   };
 
   const resume = (): void => {
     if (state === "closed") return;
-    paused = false;
+    mode = transition(targetModeMachine, mode, "resume") ?? "live";
     const current = resumeLatch;
     resumeLatch = null;
     if (current !== null) Deferred.doneUnsafe(current, Effect.void);
     wake();
   };
 
+  const closedBeforePaint = (): MessageTargetError =>
+    new MessageTargetError({
+      message: "Message closed before it could paint",
+      cause: new Error("Message target closed"),
+    });
+
   const paint = (snapshot: Snapshot): Effect.Effect<Message, MessageTargetError> =>
     sendLock.withPermits(1)(
       Effect.gen(function* () {
-        if (state === "closed") {
-          return yield* new MessageTargetError({
-            message: "Message closed before it could paint",
-            cause: new Error("Message target closed"),
-          });
-        }
+        if (isClosed()) return yield* closedBeforePaint();
         lastSent = null;
-        const value = yield* options.send(snapshot);
-        message = value;
-        settleWithMessage(value);
-        return value;
-      }),
+        const operation = message === null ? "send" : "edit";
+        const attributes = {
+          "messaging.system": options.platform,
+          "messaging.operation": operation,
+        };
+        // Paint is a send as far as `whenIdle` and the send lifecycle are
+        // concerned, so a caller cannot observe the target as idle while the
+        // historical snapshot is still in flight.
+        if (state === "idle") state = transition(targetMachine, state, "drain") ?? "sending";
+        const exit = yield* Effect.exit(
+          withSpan(options.send(snapshot), TelemetrySpans.messageSend, {
+            kind: "client",
+            attributes,
+          }),
+        );
+        // A close during the request wins: the platform may have accepted the
+        // edit, but the closed target must not settle or claim it was shown.
+        if (isClosed()) {
+          finishSending("failed");
+          return yield* closedBeforePaint();
+        }
+        if (Exit.isSuccess(exit)) {
+          message = exit.value;
+          settleWithMessage(exit.value);
+          yield* count(TelemetryMetrics.messagesSent, 1, attributes);
+          finishSending("sent");
+          return exit.value;
+        }
+        yield* count(TelemetryMetrics.messageErrors, 1, attributes);
+        finishSending("failed");
+        return yield* Effect.failCause(exit.cause);
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logError("Message paint failed", cause).pipe(
+            Effect.andThen(Effect.failCause(cause)),
+          ),
+        ),
+      ),
     );
 
   const fail = (error: MessageTargetError): void => {
@@ -295,7 +335,7 @@ export const makeBotMessageTarget = <Message, Snapshot>(
       while (state !== "closed") {
         yield* awaitWork;
         if (isClosed()) continue;
-        if (paused) {
+        if (mode === "paused") {
           yield* awaitResume;
           continue;
         }

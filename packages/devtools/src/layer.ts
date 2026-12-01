@@ -1,4 +1,3 @@
-import { Controllables } from "@arona/core";
 import * as DevToolsHeadless from "@effect/ui-devtools/DevToolsHeadless";
 import { Layer } from "effect";
 import type * as MessageLog from "effect/ui/MessageLog";
@@ -17,7 +16,7 @@ export interface Options {
 }
 
 /** Streams a bot's MessageLog to a DevTools server and controls its roots. */
-export const layer = (options: Options = {}): Layer.Layer<Controllables> =>
+export const layer = (options: Options = {}): Layer.Layer<never> =>
   Layer.mergeAll(
     DevToolsHeadless.layer({
       server: options.server,
@@ -26,16 +25,18 @@ export const layer = (options: Options = {}): Layer.Layer<Controllables> =>
       maxEntryBytes: options.maxEntryBytes,
     }),
     ControlHost.layer({
-      server: options.server ?? "http://127.0.0.1:4774",
+      server: options.server,
+      size: options.size,
     }),
   );
 
 /**
  * `layer` when `NODE_ENV` is `development` and `ARONA_DEVTOOLS_URL` is set.
  *
- * Production and tests get `Layer.empty`, so the log stays the no-op default.
+ * Production and tests get `Layer.empty`: `Controllables` has a disabled
+ * default, so the log and the control registry stay no-ops.
  */
-export const layerFromEnv = (env: NodeJS.ProcessEnv = process.env): Layer.Layer<Controllables> =>
+export const layerFromEnv = (env: NodeJS.ProcessEnv = process.env): Layer.Layer<never> =>
   env.NODE_ENV === "development" && env.ARONA_DEVTOOLS_URL !== undefined
     ? layer({ server: env.ARONA_DEVTOOLS_URL })
-    : Layer.succeed(Controllables, { register: () => () => {} });
+    : Layer.empty;

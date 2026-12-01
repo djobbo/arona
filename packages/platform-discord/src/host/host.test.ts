@@ -76,11 +76,9 @@ describe("DiscordHost", () => {
     host.insertBefore(host.container, row, undefined);
     host.commit();
 
-    const snapshot = host.snapshot(true) as unknown as {
-      components: Array<{ components: Array<{ disabled: boolean }> }>;
-    };
+    const snapshot = host.snapshot(true);
 
-    expect(snapshot.components[0]?.components[0]?.disabled).toBe(true);
+    expect(snapshot.components[0]).toMatchObject({ components: [{ disabled: true }] });
   });
 
   it("renders a historical state into a snapshot", async () => {

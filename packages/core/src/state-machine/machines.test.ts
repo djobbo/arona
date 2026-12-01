@@ -8,10 +8,14 @@ import {
   leaseTransition,
   reachableStates,
   rootMachine,
+  rootModeMachine,
+  rootModeModel,
   rootModel,
   sessionMachine,
   sessionModel,
   targetMachine,
+  targetModeMachine,
+  targetModeModel,
   targetModel,
   type StateMachineTable,
 } from "./index";
@@ -52,6 +56,14 @@ describe("XState machine models", () => {
 
   it("verifies the message root", () => {
     verifyTable(rootMachine, rootModel);
+  });
+
+  it("verifies the message target mode", () => {
+    verifyTable(targetModeMachine, targetModeModel);
+  });
+
+  it("verifies the message root mode", () => {
+    verifyTable(rootModeMachine, rootModeModel);
   });
 });
 

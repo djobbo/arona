@@ -1,9 +1,14 @@
 import { DevToolsServer } from "@effect/ui-devtools/node";
 import * as Control from "@effect/ui-devtools/Control";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Match, Option, Schema } from "effect";
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vite-plus/test";
+
+const [StateMessage, ReplyMessage] = Control.ToServer.members;
+const [, , , , DispatchRequest] = Control.Request.members;
+const UpdatedOutcome = Control.Outcome.members[0];
+const TypedMessage = Schema.TaggedStruct("Typed", { value: Schema.String });
 
 const freePort = () =>
   new Promise<number>((resolve, reject) => {
@@ -41,41 +46,44 @@ describe("DevTools /rpc", () => {
           let seen: Control.Request | undefined;
           control.onmessage = (event) => {
             const decoded = Control.decodeToPage(String(event.data));
-            if (decoded._tag === "None") return;
+            if (Option.isNone(decoded)) return;
             seen = decoded.value.request;
             control.send(
-              Control.encodeToServer({
-                _tag: "Reply",
-                id: decoded.value.id,
-                ok: true,
-                value: {
-                  outcomes: [{ _tag: "Updated", seq: 7 }],
-                  paused: null,
-                },
-              }),
+              Control.encodeToServer(
+                ReplyMessage.make({
+                  id: decoded.value.id,
+                  ok: true,
+                  value: {
+                    outcomes: [UpdatedOutcome.make({ seq: 7 })],
+                    paused: null,
+                  },
+                }),
+              ),
             );
           };
           control.send(
-            Control.encodeToServer({
-              _tag: "State",
-              sessions: ["session"],
-              paused: null,
-              notRecording: [],
-              picks: [],
-            }),
+            Control.encodeToServer(
+              StateMessage.make({
+                sessions: ["session"],
+                paused: null,
+                notRecording: [],
+                picks: [],
+              }),
+            ),
           );
           yield* Effect.sleep("100 millis");
           const response = yield* Effect.tryPromise(() =>
             fetch(server + "/rpc", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                _tag: "Dispatch",
-                session: "session",
-                instance: 0,
-                messages: [{ _tag: "Typed", value: "hello" }],
-                within: 1_000,
-              }),
+              body: JSON.stringify(
+                DispatchRequest.make({
+                  session: "session",
+                  instance: 0,
+                  messages: [TypedMessage.make({ value: "hello" })],
+                  within: 1_000,
+                }),
+              ),
             }),
           );
           const json = yield* Effect.tryPromise(() => response.json() as Promise<unknown>);
@@ -85,11 +93,18 @@ describe("DevTools /rpc", () => {
       ),
     );
 
-    expect(result.seen?._tag).toBe("Dispatch");
+    expect(
+      result.seen === undefined
+        ? false
+        : Match.value(result.seen).pipe(
+            Match.tags({ Dispatch: () => true }),
+            Match.orElse(() => false),
+          ),
+    ).toBe(true);
     expect(result.json).toEqual({
       ok: true,
       value: {
-        outcomes: [{ _tag: "Updated", seq: 7 }],
+        outcomes: [UpdatedOutcome.make({ seq: 7 })],
         paused: null,
       },
     });

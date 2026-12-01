@@ -459,6 +459,45 @@ export const targetMachine: StateMachineTable<TargetState, TargetEvent> = derive
   machine: targetModel,
 });
 
+export type TargetMode = "live" | "paused";
+export type TargetModeEvent = "pause" | "resume";
+
+/**
+ * Pausing is a mode beside the send lifecycle, not a fourth send state: a
+ * send already in flight still settles, and the target holds the queued
+ * snapshot once it is idle again.
+ *
+ * ```
+ *   live ◀──resume──▶ paused
+ * ```
+ */
+export const targetModeModel = createMachine({
+  id: "arona/message-target-mode",
+  initial: "live",
+  states: {
+    live: {
+      on: {
+        pause: { target: "paused" },
+      },
+    },
+    paused: {
+      on: {
+        resume: { target: "live" },
+      },
+    },
+  },
+});
+
+export const targetModeMachine: StateMachineTable<TargetMode, TargetModeEvent> = deriveMachineTable(
+  {
+    initial: "live",
+    states: ["live", "paused"],
+    events: ["pause", "resume"],
+    terminal: [],
+    machine: targetModeModel,
+  },
+);
+
 /* -------------------------------------------------------------------------- */
 /* Message root                                                               */
 /* -------------------------------------------------------------------------- */
@@ -503,4 +542,40 @@ export const rootMachine: StateMachineTable<RootState, RootEvent> = deriveMachin
   events: ["close", "closed"],
   terminal: ["closed"],
   machine: rootModel,
+});
+
+export type RootMode = "live" | "paused";
+export type RootModeEvent = "pause" | "resume";
+
+/**
+ * A root drops interactions and holds live edits while paused; closing the
+ * root is the separate lifecycle in `rootModel`.
+ *
+ * ```
+ *   live ◀──resume──▶ paused
+ * ```
+ */
+export const rootModeModel = createMachine({
+  id: "arona/message-root-mode",
+  initial: "live",
+  states: {
+    live: {
+      on: {
+        pause: { target: "paused" },
+      },
+    },
+    paused: {
+      on: {
+        resume: { target: "live" },
+      },
+    },
+  },
+});
+
+export const rootModeMachine: StateMachineTable<RootMode, RootModeEvent> = deriveMachineTable({
+  initial: "live",
+  states: ["live", "paused"],
+  events: ["pause", "resume"],
+  terminal: [],
+  machine: rootModeModel,
 });

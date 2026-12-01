@@ -64,6 +64,7 @@ describe("mountMessage", () => {
     const { root } = await Effect.runPromise(
       mountMessage(channel.asRef(), Counter, {}).pipe(
         Effect.provideService(Controllables, {
+          enabled: true,
           register: (registered) => {
             control = registered;
             return () => {};
@@ -72,8 +73,10 @@ describe("mountMessage", () => {
       ),
     );
 
-    expect(control?.paint).toBeDefined();
-    await Effect.runPromise(control!.paint!(() => ({ model: { count: 7 } })));
+    const paint = control?.paint;
+    expect(paint).toBeDefined();
+    if (paint === undefined) throw new Error("missing control paint");
+    await Effect.runPromise(paint(() => ({ model: { count: 7 } })));
 
     const payload = channel.edits.at(-1);
     expect(findComponent(payload, (component) => component.type === 10)?.content).toBe("# Step: 7");

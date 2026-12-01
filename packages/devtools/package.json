@@ -24,6 +24,11 @@
       "require": "./dist/index.cjs",
       "import": "./dist/index.js"
     },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "require": "./dist/server.cjs",
+      "import": "./dist/server.js"
+    },
     "./tui": {
       "types": "./dist/tui.d.ts",
       "require": "./dist/tui.cjs",

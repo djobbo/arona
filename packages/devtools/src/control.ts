@@ -1,34 +1,63 @@
-import {
-  type Controllable,
-  Controllables,
-  type ControllablesShape,
-  type Dispatched,
-} from "@arona/core";
+import { type Controllable, Controllables, type ControllablesShape, Dispatched } from "@arona/core";
 import * as Control from "@effect/ui-devtools/Control";
 import type * as Inspector from "@effect/ui-devtools/Inspector";
 import * as Watch from "@effect/ui-devtools/Watch";
-import { Effect, Layer, PubSub, Schedule, Schema, Stream } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  Layer,
+  Match,
+  Option,
+  PubSub,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import * as Socket from "effect/socket/Socket";
+import type * as MessageLog from "effect/ui/MessageLog";
 import type { Renderer } from "effect/ui";
-import { messageSchema } from "./schema";
+import { codecOf, messageSchema } from "./schema";
 
-const outcomeOf = (outcome: Dispatched): Control.Outcome => {
-  switch (outcome._tag) {
-    case "Updated":
-      return { _tag: "Updated", seq: outcome.seq };
-    case "Failed":
-      return { _tag: "Failed", seq: outcome.seq };
-    case "Ignored":
-      return { _tag: "Ignored", reason: outcome.reason };
-  }
-};
+/** A control request could not be answered on this host. */
+class ControlError extends Schema.TaggedError<ControlError, { readonly brand: unique symbol }>()(
+  "ControlError",
+  { message: Schema.String },
+) {}
 
-const codecOf = (schema: Schema.Top) => Schema.toCodecJson(schema as Schema.Codec<unknown>);
+const [UpdatedOutcome, FailedOutcome, IgnoredOutcome, UnknownOutcome] = Control.Outcome.members;
+
+const [StateMessage, ReplyMessage] = Control.ToServer.members;
+
+const outcomeOf = (outcome: Dispatched): Control.Outcome =>
+  Dispatched.$match(outcome, {
+    Updated: ({ seq }) => UpdatedOutcome.make({ seq }),
+    Failed: ({ seq }) => FailedOutcome.make({ seq }),
+    Ignored: ({ reason }) => IgnoredOutcome.make({ reason }),
+  });
+
+type Results = NonNullable<Renderer.Recorded["queries"]>;
 
 interface PaintedState {
+  readonly instance: number;
   readonly model: unknown;
   readonly props?: unknown;
-  readonly queries?: unknown;
+  readonly queries?: Results;
+}
+
+const resultsOf = (value: Schema.Json | undefined): Results | undefined => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const results: Record<string, unknown> = {};
+  for (const [name, result] of Object.entries(value)) results[name] = result;
+  return results;
+};
+
+interface ModelEntry {
+  readonly path: string;
+  readonly instance: number;
+  readonly model: Schema.Json;
+  readonly props: Schema.Json;
+  readonly queries?: Schema.Json | undefined;
 }
 
 const stateAt = (
@@ -36,136 +65,255 @@ const stateAt = (
   seq: number,
 ): ((path: string) => Renderer.Recorded | undefined) => {
   const states = new Map<string, PaintedState>();
-  for (const entry of session.entries()) {
-    if (entry.seq > seq) break;
-    switch (entry._tag) {
-      case "Waiting":
-      case "Mounted":
-      case "Update": {
+
+  const place = (entry: ModelEntry, inheritQueries: boolean): void => {
+    const prior = states.get(entry.path);
+    const inherited =
+      inheritQueries && prior?.instance === entry.instance ? prior.queries : undefined;
+    const queries = resultsOf(entry.queries) ?? inherited;
+    states.set(entry.path, {
+      instance: entry.instance,
+      model: entry.model,
+      props: entry.props,
+      ...(queries === undefined ? {} : { queries }),
+    });
+  };
+
+  const applyEntry = Match.type<MessageLog.WireEntry>().pipe(
+    Match.tags({
+      Waiting: (entry) => {
+        place(entry, false);
+      },
+      Mounted: (entry) => {
+        place(entry, false);
+      },
+      Update: (entry) => {
+        place(entry, true);
+      },
+      PropsChanged: (entry) => {
         const prior = states.get(entry.path);
-        states.set(entry.path, {
-          model: entry.model,
-          props: entry.props,
-          queries: entry.queries ?? prior?.queries,
-        });
-        break;
-      }
-      case "PropsChanged": {
-        const prior = states.get(entry.path);
-        if (prior !== undefined) {
+        if (prior !== undefined && prior.instance === entry.instance) {
           states.set(entry.path, { ...prior, props: entry.props });
         }
-        break;
-      }
-      case "QueryChanged": {
+      },
+      QueryChanged: (entry) => {
         const prior = states.get(entry.path);
-        if (prior === undefined) break;
-        const queries =
-          typeof prior.queries === "object" &&
-          prior.queries !== null &&
-          !Array.isArray(prior.queries)
-            ? { ...prior.queries, [entry.name]: entry.result }
-            : { [entry.name]: entry.result };
-        states.set(entry.path, { ...prior, queries });
-        break;
-      }
-    }
+        if (prior === undefined || prior.instance !== entry.instance) return;
+        states.set(entry.path, {
+          ...prior,
+          queries: { ...prior.queries, [entry.name]: entry.result },
+        });
+      },
+      Unmounted: (entry) => {
+        if (states.get(entry.path)?.instance === entry.instance) states.delete(entry.path);
+      },
+    }),
+    Match.orElse(() => {}),
+  );
+
+  for (const entry of session.entries()) {
+    if (entry.seq > seq) break;
+    if ("excluded" in entry && entry.excluded === true) continue;
+    applyEntry(entry);
   }
-  return (path) => states.get(path) as Renderer.Recorded | undefined;
+
+  return (path) => {
+    const found = states.get(path);
+    if (found === undefined) return undefined;
+    return {
+      model: found.model,
+      ...(found.props === undefined ? {} : { props: found.props }),
+      ...(found.queries === undefined ? {} : { queries: found.queries }),
+    };
+  };
 };
+
+interface PausedState {
+  readonly session: string;
+  readonly seq: number;
+  readonly painted: Renderer.Painted;
+}
+
+interface ControlState {
+  readonly server: string;
+  readonly roots: ReadonlyMap<string, Controllable>;
+  readonly watch: Watch.Watch;
+  readonly changes: PubSub.PubSub<void>;
+  readonly paused: () => PausedState | undefined;
+  readonly setPaused: (value: PausedState | undefined) => void;
+}
+
+const notify = (state: ControlState): void => {
+  PubSub.publishUnsafe(state.changes, undefined);
+};
+
+const paintedJson = (painted: Renderer.Painted) => ({
+  fellBack: [...painted.fellBack],
+  fallbacks: [...painted.fallbacks],
+  skipped: [...painted.skipped],
+});
 
 const handle = (
-  roots: ReadonlyMap<string, Controllable>,
-  watch: Watch.Watch,
+  state: ControlState,
   request: Control.Request,
-): Effect.Effect<Schema.Json, string> => {
-  if (request._tag === "Resume") {
-    const root = request.session === undefined ? undefined : roots.get(request.session);
-    if (root !== undefined) root.resume?.();
-    else for (const each of roots.values()) each.resume?.();
-    return Effect.succeed(null);
-  }
-  if (request._tag === "SetRecording") return Effect.succeed([]);
-  if (request._tag === "Find") {
-    return Effect.succeed({ total: 0, matches: [] });
-  }
-  const root = roots.get(request.session);
-  if (root === undefined) {
-    return Effect.fail("No session " + request.session);
-  }
-  if (request._tag === "Show") {
-    const session = watch.inspector.sessions().find((known) => known.id === request.session);
-    if (session === undefined) {
-      return Effect.fail("No session " + request.session);
-    }
-    root.pause?.();
-    const paint = root.paint;
-    if (paint === undefined) {
-      return Effect.succeed({
-        fellBack: [],
-        fallbacks: [],
-        skipped: [],
-      });
-    }
-    return paint(stateAt(session, request.seq)).pipe(
-      Effect.mapError((error) => error.message),
-      Effect.catchCause((cause) => Effect.fail(String(cause))),
-      Effect.map(() => ({
-        fellBack: [],
-        fallbacks: [],
-        skipped: [],
-      })),
-    );
-  }
-  const instance = root.instance(request.instance);
-  if (instance === undefined) {
-    return Effect.fail("Instance " + request.instance + " is not mounted in " + request.session);
-  }
-  if (request._tag === "MessageSchema") {
-    return Effect.map(
-      messageSchema(instance.message, request.tag),
-      (value) => value as unknown as Schema.Json,
-    );
-  }
-  return Effect.gen(function* () {
-    const decode = Schema.decodeUnknownEffect(codecOf(instance.message));
-    const messages = yield* Effect.forEach(request.messages, (message, index) =>
-      Effect.mapError(
-        decode(message),
-        (error) => "Message " + index + " does not decode: " + error.message,
-      ),
-    );
-    const outcomes: Array<Control.Outcome> = [];
-    for (const message of messages) {
-      const outcome = yield* instance.dispatch(message);
-      outcomes.push(outcomeOf(outcome));
-      if (outcome._tag !== "Updated") break;
-    }
-    return { outcomes, paused: null };
-  });
+): Effect.Effect<Schema.Json, ControlError> => {
+  const fail = (message: string) => Effect.fail(new ControlError({ message }));
+
+  const instanceOf = (session: string, instance: number) => {
+    const root = state.roots.get(session);
+    if (root === undefined) return undefined;
+    return { root, instance: root.instance(instance) };
+  };
+
+  return Match.value(request).pipe(
+    Match.tagsExhaustive({
+      Show: (request) =>
+        Effect.gen(function* () {
+          const root = state.roots.get(request.session);
+          if (root === undefined) {
+            return yield* fail("Session " + request.session + " has no root on this host.");
+          }
+          if (root.paint === undefined) {
+            return yield* fail("This host cannot paint a historical state.");
+          }
+          const session = state.watch.inspector
+            .sessions()
+            .find((known) => known.id === request.session);
+          if (session === undefined)
+            return yield* fail("Session " + request.session + " is unknown.");
+          if (!session.entries().some((entry) => entry.seq === request.seq)) {
+            return yield* fail(
+              "#" + request.seq + " is not among the entries this host keeps to paint from.",
+            );
+          }
+
+          const previous = state.paused();
+          if (previous !== undefined && previous.session !== request.session) {
+            state.roots.get(previous.session)?.resume?.();
+          }
+          root.pause?.();
+          const painted = yield* root.paint(stateAt(session, request.seq)).pipe(
+            Effect.mapError((error) => new ControlError({ message: error.message })),
+            Effect.tapError(() => Effect.sync(() => root.resume?.())),
+            Effect.catchCause((cause) => fail(String(cause))),
+          );
+          state.setPaused({ session: request.session, seq: request.seq, painted });
+          notify(state);
+          return paintedJson(painted);
+        }),
+      Resume: (request) =>
+        Effect.gen(function* () {
+          const previous = state.paused();
+          const session = request.session ?? previous?.session;
+          if (previous !== undefined && previous.session !== session) {
+            state.roots.get(previous.session)?.resume?.();
+          }
+          if (session === undefined) {
+            for (const each of state.roots.values()) each.resume?.();
+          } else {
+            const root = state.roots.get(session);
+            if (root === undefined) {
+              return yield* fail("Session " + session + " has no root on this host.");
+            }
+            root.resume?.();
+          }
+          state.setPaused(undefined);
+          notify(state);
+          return null;
+        }),
+      SetRecording: () =>
+        fail("Recording rules are applied by the app's MessageLog, not by this host."),
+      Find: () => fail("Find needs a document; this host renders to a chat platform."),
+      MessageSchema: (request) =>
+        Effect.gen(function* () {
+          const found = instanceOf(request.session, request.instance);
+          if (found === undefined) {
+            return yield* fail("Session " + request.session + " has no root on this host.");
+          }
+          if (found.instance === undefined) {
+            return yield* fail(
+              "Instance " + request.instance + " is not mounted in " + request.session,
+            );
+          }
+          const value = yield* messageSchema(found.instance.message, request.tag).pipe(
+            Effect.mapError((message) => new ControlError({ message })),
+          );
+          return yield* Schema.decodeUnknownEffect(Schema.Json)(value).pipe(
+            Effect.mapError((error) => new ControlError({ message: error.message })),
+          );
+        }),
+      Dispatch: (request) =>
+        Effect.gen(function* () {
+          const found = instanceOf(request.session, request.instance);
+          if (found === undefined) {
+            return yield* fail("Session " + request.session + " has no root on this host.");
+          }
+          if (found.instance === undefined) {
+            return yield* fail(
+              "Instance " + request.instance + " is not mounted in " + request.session,
+            );
+          }
+          const decode = Schema.decodeUnknownEffect(codecOf(found.instance.message));
+          const messages = yield* Effect.forEach(request.messages, (message, index) =>
+            Effect.mapError(
+              decode(message),
+              (error) =>
+                new ControlError({
+                  message: "Message " + index + " does not decode: " + error.message,
+                }),
+            ),
+          );
+          const deadline = (yield* Clock.currentTimeMillis) + request.within;
+          const outcomes: Array<Control.Outcome> = [];
+          for (const message of messages) {
+            const left = deadline - (yield* Clock.currentTimeMillis);
+            if (left <= 0) break;
+            const outcome = yield* found.instance.dispatch(message).pipe(
+              Effect.map(outcomeOf),
+              Effect.timeoutOrElse({
+                duration: Duration.millis(left),
+                orElse: () => Effect.succeed(UnknownOutcome.make({})),
+              }),
+            );
+            outcomes.push(outcome);
+            if (!Schema.is(UpdatedOutcome)(outcome)) break;
+          }
+          const paused = state.paused();
+          return {
+            outcomes,
+            paused: paused?.session === request.session ? paused.seq : null,
+          };
+        }),
+    }),
+  );
 };
 
-const connect = (
-  server: string,
-  roots: ReadonlyMap<string, Controllable>,
-  watch: Watch.Watch,
-  changes: PubSub.PubSub<void>,
-): Effect.Effect<void, Socket.SocketError> =>
+const connect = (state: ControlState): Effect.Effect<void, Socket.SocketError> =>
   Effect.gen(function* () {
-    const socket = yield* Socket.makeWebSocket(Control.socketUrl(server, "/control"));
+    const socket = yield* Socket.makeWebSocket(Control.socketUrl(state.server, "/control"));
     const writer = yield* socket.writer;
     const pull = yield* Socket.readerString(socket);
-    const sendState = () =>
-      writer.write(
-        Control.encodeToServer({
-          _tag: "State",
-          sessions: Array.from(roots.keys()),
-          paused: null,
-          notRecording: [],
-          picks: [],
-        }),
+    const sendState = () => {
+      const paused = state.paused();
+      return writer.write(
+        Control.encodeToServer(
+          StateMessage.make({
+            sessions: Array.from(state.roots.keys()),
+            paused:
+              paused === undefined
+                ? null
+                : {
+                    session: paused.session,
+                    seq: paused.seq,
+                    ...paintedJson(paused.painted),
+                  },
+            notRecording: [],
+            picks: [],
+          }),
+        ),
       );
-    yield* Stream.fromPubSub(changes).pipe(
+    };
+    yield* Stream.fromPubSub(state.changes).pipe(
       Stream.runForEach(() => sendState()),
       Effect.forkScoped,
     );
@@ -176,21 +324,16 @@ const connect = (
           chunks,
           (chunk) => {
             const decoded = Control.decodeToPage(chunk);
-            if (decoded._tag === "None") return Effect.void;
+            if (Option.isNone(decoded)) return Effect.void;
             const message = decoded.value;
-            return handle(roots, watch, message.request).pipe(
+            return handle(state, message.request).pipe(
               Effect.match({
-                onFailure: (error) => ({ ok: false, value: error }),
+                onFailure: (error) => ({ ok: false, value: error.message }),
                 onSuccess: (value) => ({ ok: true, value }),
               }),
               Effect.flatMap((reply) =>
                 writer.write(
-                  Control.encodeToServer({
-                    _tag: "Reply",
-                    id: message.id,
-                    ok: reply.ok,
-                    value: reply.value,
-                  }),
+                  Control.encodeToServer(ReplyMessage.make({ id: message.id, ...reply })),
                 ),
               ),
             );
@@ -201,30 +344,54 @@ const connect = (
     );
   }).pipe(Effect.scoped, Effect.provide(Socket.layerWebSocketConstructorGlobal));
 
+export interface Options {
+  readonly server?: string | undefined;
+  readonly size?: number | undefined;
+}
+
 /**
  * Provides `Controllables` for Arona message roots and keeps a `/control`
  * connection to the DevTools server.
  */
-export const layer = (options: { readonly server: string }): Layer.Layer<Controllables> =>
+export const layer = (options: Options = {}): Layer.Layer<never> =>
   Layer.effect(
     Controllables,
     Effect.gen(function* () {
+      const server = options.server ?? Control.serverUrl();
       const roots = new Map<string, Controllable>();
+      let paused: PausedState | undefined;
       const changes = yield* PubSub.sliding<void>(1);
-      const watch = yield* Watch.make({ server: options.server, size: 1_000 });
+      const watch = yield* Watch.make({
+        server,
+        ...(options.size === undefined ? {} : { size: options.size }),
+      });
+      const state: ControlState = {
+        server,
+        roots,
+        watch,
+        changes,
+        paused: () => paused,
+        setPaused: (value) => {
+          paused = value;
+        },
+      };
       const controllables: ControllablesShape = {
+        enabled: true,
         register: (root) => {
           roots.set(root.session, root);
-          PubSub.publishUnsafe(changes, undefined);
+          notify(state);
           return () => {
+            if (roots.get(root.session) !== root) return;
             roots.delete(root.session);
-            PubSub.publishUnsafe(changes, undefined);
+            if (paused?.session === root.session) paused = undefined;
+            notify(state);
           };
         },
       };
-      yield* connect(options.server, roots, watch, changes).pipe(
-        Effect.retry(Schedule.exponential("200 millis")),
-        Effect.repeat(Schedule.spaced("1 second")),
+      yield* connect(state).pipe(
+        Effect.retry(
+          Schedule.min([Schedule.exponential("200 millis"), Schedule.spaced("5 seconds")]),
+        ),
         Effect.forkScoped,
       );
       return controllables;
