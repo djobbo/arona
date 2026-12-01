@@ -20,8 +20,9 @@
     "declaration": true,
     "paths": {
       "@arona/core": ["./packages/core/src/index.ts"],
-      "@arona/core/cli": ["./packages/core/src/cli/index.ts"],
       "@arona/core/node": ["./packages/core/src/session/node.ts"],
+      "@arona/core/vite": ["./packages/core/src/vite/index.ts"],
+      "@arona/devtools/node": ["./packages/devtools/src/node/index.ts"],
       "@arona/store-cloudflare": ["./packages/store-cloudflare/src/index.ts"],
       "@arona/store-cloudflare/migrations": ["./packages/store-cloudflare/src/migrations.ts"],
       "@arona/store-sqlite": ["./packages/store-sqlite/src/index.ts"],

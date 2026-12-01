@@ -348,6 +348,9 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.1)(jiti@2.7.0)(typescript@5.9.3)(yaml@2.9.1)
 
   examples/default:
     dependencies:

@@ -1,0 +1,45 @@
+import path from "node:path";
+import { describe, expect, it } from "vite-plus/test";
+import { aronaBuildConfig } from "./config";
+
+describe("aronaBuildConfig", () => {
+  const entry = path.resolve("src/index.ts");
+
+  it("builds a production node SSR bundle into dist", () => {
+    const config = aronaBuildConfig({ entry, mode: "production" });
+
+    expect(config.build?.ssr).toBe(entry);
+    expect(config.build?.outDir).toBe(path.resolve(process.cwd(), "dist"));
+    expect(config.build?.emptyOutDir).toBe(true);
+    expect(config.build?.sourcemap).toBe(false);
+    expect(config.build?.target).toBe("node22");
+    expect(config.ssr?.target).toBe("node");
+    expect(config.ssr?.external).toContain("@arona/core");
+    expect(config.ssr?.external).toContain("@arona/store-cloudflare/migrations");
+    expect(config.build?.rollupOptions?.output).toMatchObject({
+      entryFileNames: "index.js",
+      format: "esm",
+    });
+    expect(config.define).toEqual({ "process.env.NODE_ENV": '"production"' });
+  });
+
+  it("writes development builds to node_modules/.arona with sourcemaps", () => {
+    const config = aronaBuildConfig({ entry, mode: "development" });
+
+    expect(config.build?.outDir).toBe(path.resolve(process.cwd(), "node_modules/.arona"));
+    expect(config.build?.sourcemap).toBe(true);
+    expect(config.define).toEqual({ "process.env.NODE_ENV": '"development"' });
+  });
+
+  it("honours an explicit outDir relative to the project root", () => {
+    const root = path.resolve("tmp", "app");
+    const config = aronaBuildConfig({
+      entry: path.join(root, "src/index.ts"),
+      mode: "production",
+      root,
+      outDir: path.resolve("tmp", "out"),
+    });
+
+    expect(config.build?.outDir).toBe(path.resolve("tmp", "out"));
+  });
+});

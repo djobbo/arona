@@ -63,6 +63,23 @@ async function prepareTemplate(templatePath: string) {
   await fs.writeJson(join(templatePath, "tsconfig.json"), TEMPLATE_TSCONFIG, {
     spaces: "\t",
   });
+
+  // Examples carry repo-only aliases, so the config is generated rather than
+  // copied. Templates without a `vp build` script have no bot to run.
+  if (packageJson.scripts?.dev?.includes("vp build") === true) {
+    const devtools =
+      packageJson.dependencies?.["@arona/devtools"] === undefined
+        ? ""
+        : 'import { DevToolsVite } from "@arona/devtools/node";\n';
+    const plugins =
+      packageJson.dependencies?.["@arona/devtools"] === undefined
+        ? `Arona.plugin({ entry: "./src/index.ts" })`
+        : `Arona.plugin({ entry: "./src/index.ts" }), DevToolsVite.plugin({ dispatch: true })`;
+    await fs.writeFile(
+      join(templatePath, "vite.config.ts"),
+      `import Arona from "@arona/core/vite";\n${devtools}import { defineConfig } from "vite-plus";\n\nexport default defineConfig({\n  plugins: [${plugins}],\n});\n`,
+    );
+  }
 }
 
 async function copyTemplates() {

@@ -4,12 +4,30 @@ Development transport and control host for Arona.
 
 ## Run a bot with DevTools
 
-```sh
-arona-devtools dev ./src/index.ts
+Add the DevTools plugin beside the Arona plugin, then run the usual watch
+build. It starts the server, sets `ARONA_DEVTOOLS_URL` for the bot, and stops
+the server with the watcher:
+
+```ts
+import Arona from "@arona/core/vite";
+import { DevToolsVite } from "@arona/devtools/node";
+import { defineConfig } from "vite-plus";
+
+export default defineConfig({
+  plugins: [Arona.plugin({ entry: "./src/index.ts" }), DevToolsVite.plugin({ dispatch: true })],
+});
 ```
 
-This starts the DevTools server, sets `ARONA_DEVTOOLS_URL` for the bot, and
-runs `arona dev`. The bot entry must provide the layer:
+```sh
+vp build --watch --mode development
+```
+
+`DevToolsVite.plugin` mirrors `DevToolsVite.plugin` from
+`@effect/ui-devtools/node`: it accepts the `DevToolsServer` options (`port`,
+`size`, `keep`, `dispatch`, `fields`), keeps the server in a scoped fiber, and
+warns instead of failing when the port is taken.
+
+The bot entry must provide the layer:
 
 ```ts
 import { layerFromEnv } from "@arona/devtools";
@@ -38,7 +56,8 @@ under you. `Resume` repaints the live tree even when no live edit arrived while
 paused.
 
 Dispatch runs the app's real `update` and Commands, so it is enabled only by
-`arona-devtools dev`/`serve` (which start the server with dispatch on), and the
+`arona-devtools serve` and `DevToolsVite.plugin` (which start the server
+with dispatch on), and the
 server listens on loopback only.
 
 ## Server only
