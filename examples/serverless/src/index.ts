@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Layer, ManagedRuntime } from "effect";
-import { clientLayer, handle, restLayer } from "./handler.ts";
+import { handle, layer } from "./handler.ts";
 
 const readBody = async (request: import("node:http").IncomingMessage): Promise<Buffer> => {
   const chunks: Buffer[] = [];
@@ -45,7 +45,7 @@ const toFetchRequest = async (
 
 const program = Effect.gen(function* () {
   const port = yield* Config.Number("PORT").pipe(Config.withDefault(3000));
-  const runtime = ManagedRuntime.make(Layer.merge(clientLayer, restLayer));
+  const runtime = ManagedRuntime.make(layer);
 
   const server = createServer((request, response) => {
     const run = async () => {
