@@ -1,16 +1,20 @@
-import type * as Inspector from "@effect/ui-devtools/Inspector";
+import * as Control from "@effect/ui-devtools/Control";
+import * as Inspector from "@effect/ui-devtools/Inspector";
 import * as Presentation from "@effect/ui-devtools/Presentation";
 import * as Watch from "@effect/ui-devtools/Watch";
 import { OpenTui, OpenTuiCommand, OpenTuiHost, OpenTuiSubscription } from "@effect/ui-opentui";
-import { Subscription, UiSchema } from "effect/ui";
-import { Effect, Predicate, Schema, Stream } from "effect";
+import { Command, Subscription, UiSchema } from "effect/ui";
+import { Effect, Option, Predicate, Schema, Stream } from "effect";
 
 const WatchSchema = Schema.declare(
   (value: unknown): value is Watch.Watch =>
     Predicate.hasProperty(value, "inspector") && Predicate.hasProperty(value, "changes"),
 );
 
-const TuiProps = Schema.Struct({ watch: WatchSchema });
+const TuiProps = Schema.Struct({
+  watch: WatchSchema,
+  server: Schema.String,
+});
 
 const TuiModel = Schema.Struct({
   session: Schema.NullOr(Schema.String),
@@ -18,16 +22,28 @@ const TuiModel = Schema.Struct({
   filter: Schema.Literals(["messages", "commands", "all"]),
   revision: Schema.Int,
   follow: Schema.Boolean,
+  paused: Schema.Boolean,
+  dispatching: Schema.Boolean,
+  draft: Schema.String,
+  dispatchInstance: Schema.NullOr(Schema.Int),
+  status: Schema.NullOr(Schema.String),
 });
 
 type TuiModel = typeof TuiModel.Type;
 
-const TuiMessage = UiSchema.TaggedEnum({
+export const TuiMessage = UiSchema.TaggedEnum({
   ReceivedFrames: {},
   Moved: { delta: Schema.Int },
+  ToggledPause: {},
   ToggledFilter: {},
   Followed: {},
   Cleared: {},
+  OpenedDispatch: {},
+  UpdatedDraft: { value: Schema.String },
+  CancelledDispatch: {},
+  SentDispatch: {},
+  Dispatched: { status: Schema.String },
+  DispatchFailed: { status: Schema.String },
   Quit: {},
 });
 
@@ -53,6 +69,131 @@ const rowsOf = (
 const styleOf = (tone: Presentation.Tone | undefined) =>
   tone === "bad" ? { fg: "#f87171" } : tone === "open" ? { fg: "#fbbf24" } : {};
 
+class RpcError extends Schema.TaggedError<
+  RpcError,
+  { readonly message: string; readonly cause: Schema.Defect }
+>()("RpcError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
+const RpcEnvelope = Schema.Struct({
+  ok: Schema.Boolean,
+  value: Schema.optionalKey(Schema.Json),
+  error: Schema.optionalKey(Schema.String),
+});
+
+const DispatchResult = Schema.Struct({
+  outcomes: Schema.Array(Control.Outcome),
+  paused: Schema.NullOr(Schema.Int),
+});
+
+const messageOf = (entry: Presentation.Entry): Schema.Json | undefined => {
+  if (entry._tag === "Update") return entry.message;
+  if (entry._tag === "Failed") return entry.update?.message;
+  return undefined;
+};
+
+const RpcDispatch = Command.make(
+  "arona-devtools/RpcDispatch",
+  {
+    args: {
+      server: Schema.String,
+      session: Schema.String,
+      instance: Schema.Int,
+      message: Schema.Json,
+    },
+  },
+  ({ server, session, instance, message }): Effect.Effect<TuiMessage> =>
+    Effect.gen(function* () {
+      const response = yield* Effect.tryPromise({
+        try: () =>
+          fetch(server + "/rpc", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              _tag: "Dispatch",
+              session,
+              instance,
+              messages: [message],
+              within: 1_000,
+            }),
+          }),
+        catch: (cause) =>
+          new RpcError({
+            message: "Could not reach " + server,
+            cause,
+          }),
+      });
+      const json = yield* Effect.tryPromise({
+        try: () => response.json() as Promise<unknown>,
+        catch: (cause) => new RpcError({ message: "Invalid DevTools response", cause }),
+      });
+      const envelope = Schema.decodeUnknownOption(RpcEnvelope)(json);
+      if (Option.isNone(envelope)) {
+        return TuiMessage.DispatchFailed({ status: "Unexpected response" });
+      }
+      if (!envelope.value.ok) {
+        return TuiMessage.DispatchFailed({
+          status: envelope.value.error ?? "Dispatch failed",
+        });
+      }
+      const result = Schema.decodeUnknownOption(DispatchResult)(envelope.value.value);
+      if (Option.isNone(result)) {
+        return TuiMessage.DispatchFailed({
+          status: "Unexpected dispatch result",
+        });
+      }
+      const outcome = result.value.outcomes[0];
+      const status =
+        outcome === undefined
+          ? "No outcome"
+          : outcome._tag === "Updated"
+            ? "Updated #" + outcome.seq
+            : outcome._tag === "Failed"
+              ? "Failed #" + outcome.seq
+              : outcome._tag === "Ignored"
+                ? "Ignored: " + outcome.reason
+                : "Unknown";
+      return TuiMessage.Dispatched({ status });
+    }).pipe(
+      Effect.match({
+        onFailure: (error: RpcError) => TuiMessage.DispatchFailed({ status: error.message }),
+        onSuccess: (value) => value,
+      }),
+    ),
+);
+
+const detailOf = (
+  session: Inspector.Session,
+  entry: Presentation.Entry,
+): { readonly summary: string; readonly body: string } => {
+  const previous = session.previous(entry.seq);
+  const model = "model" in entry ? entry.model : undefined;
+  if (model === undefined) {
+    return {
+      summary: entry._tag,
+      body: JSON.stringify(entry, null, 2).slice(0, 2_000),
+    };
+  }
+  const changes = previous?.model === undefined ? [] : Inspector.diff(previous.model, model);
+  const summary =
+    previous?.model === undefined
+      ? "state"
+      : changes.length === 0
+        ? "no change"
+        : Presentation.statusOf(changes) +
+          " · " +
+          changes
+            .map((change) => change.path.join("."))
+            .slice(0, 6)
+            .join(", ");
+  return {
+    summary,
+    body: JSON.stringify(model, null, 2).slice(0, 2_000),
+  };
+};
+
 export const Tui = OpenTui.component({
   name: "AronaDevTools",
   props: TuiProps,
@@ -65,6 +206,11 @@ export const Tui = OpenTui.component({
     filter: "messages",
     revision: 0,
     follow: true,
+    paused: false,
+    dispatching: false,
+    draft: "",
+    dispatchInstance: null,
+    status: null,
   }),
   update: {
     ReceivedFrames: ($) => {
@@ -91,20 +237,95 @@ export const Tui = OpenTui.component({
         follow: false,
       });
     },
+    ToggledPause: ($) => {
+      if ($.model.paused) {
+        return $.evolve({ paused: false, follow: true, selected: null });
+      }
+      const session = sessionOf($.props.watch, $.model);
+      const rows = session === undefined ? [] : rowsOf(session, $.model.filter);
+      return $.evolve({
+        paused: true,
+        follow: false,
+        selected: $.model.selected ?? rows[0]?.seq ?? null,
+      });
+    },
     ToggledFilter: ($) =>
       $.evolve({
         filter: nextFilter($.model.filter),
         selected: null,
         follow: true,
+        paused: false,
       }),
-    Followed: ($) => $.evolve({ selected: null, follow: true }),
+    Followed: ($) => $.evolve({ selected: null, follow: true, paused: false }),
     Cleared: ($) => {
       sessionOf($.props.watch, $.model)?.clear();
       return $.evolve({
         revision: (revision) => revision + 1,
         selected: null,
+        paused: false,
       });
     },
+    OpenedDispatch: ($) => {
+      const session = sessionOf($.props.watch, $.model);
+      if (session === undefined) {
+        return $.evolve({ status: "No session" });
+      }
+      const rows = rowsOf(session, $.model.filter);
+      const selected = $.model.selected === null ? undefined : session.resolve($.model.selected);
+      const chosen =
+        selected !== undefined && selected._tag !== "Outside" && messageOf(selected) !== undefined
+          ? selected
+          : rows.find((entry) => messageOf(entry) !== undefined);
+      if (chosen === undefined) {
+        return $.evolve({ status: "Select an update to dispatch" });
+      }
+      const message = messageOf(chosen);
+      const instance = Presentation.instanceOf(chosen);
+      if (message === undefined || instance === undefined) {
+        return $.evolve({ status: "Select an update to dispatch" });
+      }
+      return $.evolve({
+        dispatching: true,
+        draft: JSON.stringify(message),
+        dispatchInstance: instance,
+        status: null,
+      });
+    },
+    UpdatedDraft: ($, { value }) => $.evolve({ draft: value }),
+    CancelledDispatch: ($) => $.evolve({ dispatching: false, draft: "", status: null }),
+    SentDispatch: ($) => {
+      const session = $.model.session;
+      const instance = $.model.dispatchInstance;
+      if (session === null || instance === null) {
+        return $.evolve({
+          dispatching: false,
+          status: "No instance selected",
+        });
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse($.model.draft);
+      } catch {
+        return $.evolve({ dispatching: false, status: "Invalid JSON" });
+      }
+      const message = Schema.decodeUnknownOption(Schema.Json)(parsed);
+      if (Option.isNone(message)) {
+        return $.evolve({ dispatching: false, status: "Message must be JSON" });
+      }
+      return $.evolve({
+        dispatching: false,
+        status: "Dispatching…",
+      }).run(
+        RpcDispatch.make({
+          server: $.props.server,
+          session,
+          instance,
+          message: message.value,
+        }),
+      );
+    },
+    Dispatched: ($, { status }) => $.evolve({ status }),
+    DispatchFailed: ($, { status }) => $.evolve({ status }),
     Quit: ($) => $.run(OpenTuiCommand.quit()),
   },
   subscriptions: ({ props }) => [
@@ -113,14 +334,17 @@ export const Tui = OpenTui.component({
       props.watch.changes.pipe(Stream.map(() => TuiMessage.ReceivedFrames())),
     ),
     OpenTuiSubscription.shortcuts([
-      { key: "up", message: TuiMessage.Moved({ delta: -1 }), whileTyping: true },
-      { key: "k", message: TuiMessage.Moved({ delta: -1 }), whileTyping: true },
-      { key: "down", message: TuiMessage.Moved({ delta: 1 }), whileTyping: true },
-      { key: "j", message: TuiMessage.Moved({ delta: 1 }), whileTyping: true },
-      { key: "f", message: TuiMessage.ToggledFilter(), whileTyping: true },
-      { key: "g", message: TuiMessage.Followed(), whileTyping: true },
-      { key: "c", message: TuiMessage.Cleared(), whileTyping: true },
-      { key: "q", message: TuiMessage.Quit(), whileTyping: true },
+      { key: "up", message: TuiMessage.Moved({ delta: -1 }) },
+      { key: "k", message: TuiMessage.Moved({ delta: -1 }) },
+      { key: "down", message: TuiMessage.Moved({ delta: 1 }) },
+      { key: "j", message: TuiMessage.Moved({ delta: 1 }) },
+      { key: "p", message: TuiMessage.ToggledPause() },
+      { key: "d", message: TuiMessage.OpenedDispatch() },
+      { key: "escape", message: TuiMessage.CancelledDispatch(), whileTyping: true },
+      { key: "f", message: TuiMessage.ToggledFilter() },
+      { key: "g", message: TuiMessage.Followed() },
+      { key: "c", message: TuiMessage.Cleared() },
+      { key: "q", message: TuiMessage.Quit() },
     ]),
   ],
   view: (h, model) => {
@@ -137,14 +361,14 @@ export const Tui = OpenTui.component({
         .title("Arona DevTools")
         .children(
           h.text("No sessions yet."),
-          h.text
-            .style({ fg: "#9ca3af" })
-            .children("Start `arona dev` with ARONA_DEVTOOLS_URL set."),
+          h.text.style({ fg: "#9ca3af" }).children("Start `arona-devtools dev` to inspect a bot."),
           h.text.style({ fg: "#9ca3af" }).children("q quit"),
         );
     }
     const rows = rowsOf(session, model.filter);
     const selected = model.selected === null ? undefined : session.resolve(model.selected);
+    const entry = selected === undefined || selected._tag === "Outside" ? undefined : selected;
+    const detail = entry === undefined ? undefined : detailOf(session, entry);
     return h.box
       .style({
         border: true,
@@ -164,7 +388,8 @@ export const Tui = OpenTui.component({
               " entries · " +
               model.filter +
               " · " +
-              (model.follow ? "following" : "paused"),
+              (model.paused ? "paused at #" + model.selected : "following") +
+              (model.status === null ? "" : " · " + model.status),
           ),
         h.scrollbox
           .style({
@@ -188,21 +413,34 @@ export const Tui = OpenTui.component({
                 );
             }),
           ),
-        selected === undefined
-          ? h.text
-              .style({ fg: "#9ca3af" })
-              .children("↑↓ select · f filter · c clear · g follow · q quit")
+        model.dispatching
+          ? h.input
+              .style({ width: 96 })
+              .value(model.draft)
+              .focused(true)
+              .on("input", ({ value }) => TuiMessage.UpdatedDraft({ value }))
+              .on("enter", TuiMessage.SentDispatch())
+          : false,
+        entry === undefined
+          ? selected === undefined
+            ? false
+            : h.text.style({ fg: "#9ca3af" }).children("#" + selected.seq + " · outside the buffer")
           : h.box
               .style({
                 border: true,
                 flexDirection: "column",
-                height: 10,
+                height: 12,
                 padding: 1,
               })
               .children(
-                h.text.style({ fg: "#9ca3af" }).children("#" + selected.seq + " " + selected._tag),
-                h.text(JSON.stringify(selected, null, 2).slice(0, 2_000)),
+                h.text
+                  .style({ fg: "#9ca3af" })
+                  .children("#" + entry.seq + " " + entry._tag + " · " + detail!.summary),
+                h.text(detail!.body),
               ),
+        h.text
+          .style({ fg: "#9ca3af" })
+          .children("↑↓ select · p pause · d dispatch · f filter · c clear · g follow · q quit"),
       );
   },
 });
@@ -212,7 +450,7 @@ export interface RunOptions {
   readonly size?: number | undefined;
 }
 
-/** Runs the read-only terminal view against a DevTools server. */
+/** Runs the terminal view against a DevTools server. */
 export const runTui = (options: RunOptions): Effect.Effect<void> =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -220,6 +458,6 @@ export const runTui = (options: RunOptions): Effect.Effect<void> =>
         server: options.server,
         size: options.size,
       });
-      yield* OpenTuiHost.run(Tui, { watch });
+      yield* OpenTuiHost.run(Tui, { watch, server: options.server });
     }),
   );

@@ -9,6 +9,7 @@ import {
   Schema,
   Scope,
 } from "effect";
+import { Controllables, toControllable } from "./control";
 import {
   BotMessageRoot,
   MessageRootClient,
@@ -128,6 +129,8 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
 
     const contextualClient = yield* Effect.serviceOption(MessageRootClient);
     const client = Option.getOrUndefined(contextualClient);
+    const contextualControllables = yield* Effect.serviceOption(Controllables);
+    const controllables = Option.getOrUndefined(contextualControllables);
     if (options.session !== undefined && isSessionBindable(host)) {
       host.setSession(options.session);
     }
@@ -185,6 +188,12 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
         snapshot: rendered.snapshot,
         ...(options.session === undefined ? {} : { session: options.session }),
       });
+
+      const unregister = controllables?.register(toControllable(rendered));
+      if (unregister !== undefined) {
+        yield* Scope.addFinalizer(scope, Effect.sync(unregister));
+      }
+
       client?.addRoot?.(root);
 
       if (options.renderOptions.unmountAfter !== undefined) {

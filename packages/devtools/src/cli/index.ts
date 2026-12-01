@@ -25,7 +25,7 @@ const entry = Argument.String("entry").pipe(
 const dev = Command.make("dev", { entry, port }, ({ entry, port }) =>
   Effect.scoped(
     Effect.gen(function* () {
-      yield* Layer.build(DevToolsServer.layer({ port }));
+      yield* Layer.build(DevToolsServer.layer({ port, dispatch: true }));
       process.env.ARONA_DEVTOOLS_URL = DevToolsServer.url({ port });
       yield* Effect.logInfo("Arona DevTools: " + DevToolsServer.url({ port }));
       yield* run(["dev", entry]);
@@ -35,7 +35,7 @@ const dev = Command.make("dev", { entry, port }, ({ entry, port }) =>
 ).pipe(Command.withDescription("Run the bot with the DevTools server and env set."));
 
 const serve = Command.make("serve", { port }, ({ port }) =>
-  Layer.build(DevToolsServer.layer({ port })).pipe(
+  Layer.build(DevToolsServer.layer({ port, dispatch: true })).pipe(
     Effect.andThen(Effect.logInfo("Arona DevTools: " + DevToolsServer.url({ port }))),
     Effect.andThen(Effect.logInfo("Arona DevTools MCP: " + DevToolsServer.url({ port }) + "/mcp")),
     Effect.andThen(Effect.never),

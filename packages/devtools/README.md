@@ -27,9 +27,30 @@ program.pipe(Effect.provide(Layer.merge(appLayer, layerFromEnv())));
 arona-devtools tui --server http://127.0.0.1:4774
 ```
 
-The terminal view follows the server's newest session: timeline, filters, entry
-detail, clear, follow, and quit. It is read-only. It needs Node 26.4+ with
-`--experimental-ffi`, or Bun 1.3.14+.
+The terminal view follows the server's newest session.
+
+| Key              | Does                                                               |
+| ---------------- | ------------------------------------------------------------------ |
+| `↑`/`↓`, `k`/`j` | Move through the timeline                                          |
+| `p`              | Pause and time travel at the selected entry; press again to follow |
+| `d`              | Draft a dispatch from the selected update's message                |
+| `Enter`          | Send the draft                                                     |
+| `Esc`            | Cancel the draft                                                   |
+| `f`              | Cycle the filter                                                   |
+| `c`              | Clear the session buffer                                           |
+| `g`              | Follow live entries                                                |
+| `q`              | Quit                                                               |
+
+Pause and time travel are client-side: the view shows the entry's Model and its
+diff from the previous state while live frames keep arriving. Dispatch goes to
+the app's control host through the DevTools server's `/rpc` route, decodes the
+message with the instance's Schema, and runs the real update and Commands.
+
+Dispatch runs the app's real `update` and Commands, so it is enabled only by
+`arona-devtools dev`/`serve` (which start the server with dispatch on) and the
+server listens on loopback only.
+
+The terminal view needs Node 26.4+ with `--experimental-ffi`, or Bun 1.3.14+.
 
 ## Server only
 

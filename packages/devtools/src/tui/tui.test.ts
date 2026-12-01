@@ -5,7 +5,7 @@ import { Effect, Layer, Stream } from "effect";
 import type * as MessageLog from "effect/ui/MessageLog";
 import { TestHost } from "effect/ui/testing";
 import { describe, expect, it } from "vite-plus/test";
-import { Tui } from "./index.ts";
+import { Tui, TuiMessage } from "./index.ts";
 
 const testLayer = Layer.merge(TestHost.layer(), TestOpenTuiEvents.layer);
 
@@ -72,7 +72,10 @@ const mount = Effect.gen(function* () {
     origin: () => at,
     changes: Stream.empty,
   };
-  const root = yield* TestHost.mount(Tui, { watch });
+  const root = yield* TestHost.mount(Tui, {
+    watch,
+    server: "http://127.0.0.1:1",
+  });
   yield* TestHost.settle;
   return { inspector, root };
 });
@@ -101,6 +104,44 @@ describe("Arona DevTools TUI", () => {
     expect(result.oldest?.selected).toBe(4);
     expect(result.newer?.selected).toBe(3);
     expect(result.back?.selected).toBe(4);
+  });
+
+  it("pauses, moves through history, and drafts a dispatch", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const { root } = yield* mount;
+        yield* TestOpenTuiEvents.pressKey("p");
+        yield* TestHost.settle;
+        const paused = root.model();
+        yield* TestOpenTuiEvents.pressKey("down");
+        yield* TestHost.settle;
+        const moved = root.model();
+        yield* TestOpenTuiEvents.pressKey("p");
+        yield* TestHost.settle;
+        const resumed = root.model();
+        yield* TestOpenTuiEvents.pressKey("d");
+        yield* TestHost.settle;
+        const opened = root.model();
+        root.send(TuiMessage.SentDispatch());
+        yield* TestHost.settle;
+        const sent = root.model();
+        yield* TestOpenTuiEvents.pressKey("escape");
+        yield* TestHost.settle;
+        const cancelled = root.model();
+        return { paused, moved, resumed, opened, sent, cancelled };
+      }).pipe(Effect.provide(testLayer), Effect.scoped),
+    );
+
+    expect(result.paused?.paused).toBe(true);
+    expect(result.paused?.selected).toBe(4);
+    expect(result.moved?.selected).toBe(3);
+    expect(result.resumed?.paused).toBe(false);
+    expect(result.opened?.dispatching).toBe(true);
+    expect(result.opened?.dispatchInstance).toBe(1);
+    expect(result.opened?.draft).toContain("abcd");
+    expect(result.sent?.dispatching).toBe(false);
+    expect(result.sent?.status).toContain("Could not reach");
+    expect(result.cancelled?.dispatching).toBe(false);
   });
 
   it("changes the filter and clears the session buffer", async () => {
