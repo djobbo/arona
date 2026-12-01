@@ -1,5 +1,5 @@
 import { Cause, Effect, Exit, Option } from "effect";
-import { withSessionLease } from "./lease";
+import { withLease, withSessionLease } from "./lease";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -249,6 +249,21 @@ describe("MessageSessionStore", () => {
         expect(Option.isSome(claimed) && claimed.value).toBe(true);
       }),
     ));
+
+  it("reads the lease store from context", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* MessageSessionStore;
+        const id = makeSessionId();
+        yield* store.create(session(id));
+        const claimed = yield* withLease({
+          sessionId: id,
+          leaseTtlMs: 1_000,
+          use: () => Effect.succeed("leased"),
+        });
+        return Option.getOrUndefined(claimed);
+      }).pipe(Effect.provide(layerMemory)),
+    ).then((value) => expect(value).toBe("leased")));
 
   it("supports the lifecycle in memory", async () => {
     await inMemory(

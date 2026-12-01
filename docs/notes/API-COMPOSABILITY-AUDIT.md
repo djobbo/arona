@@ -40,7 +40,7 @@ semantic commits.
 
 - [x] Both Discord clients hide an optional `MessageSessionStore` through
       `sessionStoreFromContext`. Expose explicit resumable and ephemeral layers.
-- [ ] `withSessionLease` takes a store value. Require `MessageSessionStore` and
+- [x] `withSessionLease` takes a store value. Require `MessageSessionStore` and
       keep a `withLeaseOn(store, ...)` form for tests.
 - [ ] Store layers hide the `clock` supported by their raw factories:
       `layerMemory`, `layerFile`, `layerFileNode`, `layerSqlite`,

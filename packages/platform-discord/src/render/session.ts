@@ -3,7 +3,7 @@ import {
   mountBotMessage,
   SessionConflict,
   SessionStoreError,
-  withSessionLease,
+  withLeaseOn,
   type AnyComponent,
   type MessageSession,
   type MessageSessionStoreShape,
@@ -216,8 +216,7 @@ const recoverConflict = (context: LeaseContext, sessionId: string, error: Sessio
 const runInteraction = (context: LeaseContext) =>
   Effect.gen(function* () {
     const sessionId = (yield* Ref.get(context.cursor)).id;
-    const claimed = yield* withSessionLease({
-      store: context.store,
+    const claimed = yield* withLeaseOn(context.store, {
       sessionId,
       leaseTtlMs: context.leaseTtlMs,
       use: (lease) =>
