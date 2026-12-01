@@ -12,7 +12,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TEMPLATES = {
   default: "Default template with basic setup",
   simple: "Small message-component example",
+  counter: "Counter component with gateway setup",
   "rick-and-morty": "Rick and Morty example with API integration",
+  serverless: "HTTP interactions with a resumable message store",
+  slack: "Slack bot with Block Kit messages",
+  alchemy: "Cloudflare Worker deployed with Alchemy",
 };
 
 const PACKAGE_MANAGERS = {

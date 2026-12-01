@@ -1,13 +1,16 @@
 import {
+  MessageRootClient,
+  MessageSessionStore,
   parseInteractionId,
   type AnyComponent,
   type InteractionIdParts,
+  type MessageRootClientShape,
   type MessageSession,
   type MessageSessionStoreShape,
   type SessionStoreError,
 } from "@arona/core";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
-import { Clock, Effect, Option, type Layer } from "effect";
+import { Clock, Context, Effect, Option, type Layer } from "effect";
 import { DiscordInteractionKind, discordInteractionKind, type DiscordInteraction } from "../model";
 import { mountSessionMessageWith } from "../render/session";
 import type { DiscordMessageRoot } from "../host/root";
@@ -47,14 +50,14 @@ export interface ResumableComponentOptions {
 }
 
 /** What the HTTP handler needs from a gateway or Worker client. */
-export interface InteractionsClient {
+export interface InteractionsClientShape {
   readonly sessions?: MessageSessionStoreShape | undefined;
   readonly build?: string | undefined;
   handleInteraction(
     interaction: DiscordInteraction,
     options?: { readonly fresh?: boolean },
   ): Effect.Effect<void>;
-  readonly releaseSessionRoots: Effect.Effect<void>;
+  readonly closeRoots: Effect.Effect<void>;
   addRoot(root: DiscordMessageRoot): void;
   removeInteractionListener(uuid: string): void;
   registerComponent?(
@@ -63,6 +66,12 @@ export interface InteractionsClient {
     options?: ResumableComponentOptions,
   ): void;
 }
+
+/** The client service consumed by the HTTP interactions handler. */
+export class InteractionsClient extends Context.Service<
+  InteractionsClient,
+  InteractionsClientShape
+>()("@arona/platform-discord/InteractionsClient") {}
 
 /** The client capabilities a command handler can rely on. */
 export interface CommandClient {
@@ -95,14 +104,23 @@ export interface RegisteredCommand<Json = unknown> {
 }
 
 export interface DiscordClientOptions {
-  readonly sessions?: MessageSessionStoreShape | undefined;
-  /** Pass `Config.option(...)` directly; `None` disables build checks. */
-  readonly build: Option.Option<string>;
-  readonly wire?: DiscordWire | undefined;
+  /** Pass `Config.option(...)` directly. Defaults to the `BuildId` reference. */
+  readonly build?: Option.Option<string> | undefined;
   /** Commands installed when the client is created. */
   readonly commands?: ReadonlyArray<RegisteredCommand> | undefined;
 }
 
+export { BuildId } from "../build";
+
+/** The Discord application identity shared by clients and command registration. */
+export const DiscordApplication = Context.Reference<{
+  readonly clientId?: string | undefined;
+  readonly devGuildId?: Option.Option<string> | undefined;
+}>("@arona/platform-discord/DiscordApplication", {
+  defaultValue: () => ({}),
+});
+
+/** The transport-neutral Discord client surface. */
 export interface DiscordClientShape extends CommandClient {
   readonly commands: ReadonlyArray<RegisteredCommand>;
   registerComponent(
@@ -112,7 +130,6 @@ export interface DiscordClientShape extends CommandClient {
   ): void;
   addRoot(root: MessageRootLike): void;
   removeInteractionListener(uuid: string): void;
-  readonly releaseSessionRoots: Effect.Effect<void>;
   readonly closeRoots: Effect.Effect<void>;
   handleInteraction(
     interaction: DiscordInteraction,
@@ -138,9 +155,15 @@ const interactionType = (interaction: DiscordInteraction): string =>
 /**
  * Builds the transport-neutral Discord client core: command list, session
  * registry, rendered-response roots and interaction routing.
+ *
+ * `sessions` comes from the client layer's context; passing one enables
+ * resumable messages.
  */
 export const makeDiscordClient = (
-  options: DiscordClientOptions = { build: Option.none() },
+  options: DiscordClientOptions & { readonly wire?: DiscordWire | undefined } = {
+    build: Option.none(),
+  },
+  sessions?: MessageSessionStoreShape,
 ): DiscordClientShape => {
   const commands = options.commands ?? [];
   const commandsByName = new Map(commands.map((command) => [command.name, command]));
@@ -152,8 +175,7 @@ export const makeDiscordClient = (
     string,
     { readonly component: AnyComponent; readonly options: ResumableComponentOptions }
   >();
-  const sessions = options.sessions;
-  const build = Option.getOrUndefined(options.build) ?? "";
+  const build = Option.getOrUndefined(options.build ?? Option.none()) ?? "";
   const wire = options.wire ?? jsonWire;
 
   const registerComponent = (
@@ -196,15 +218,11 @@ export const makeDiscordClient = (
     }
   };
 
-  const releaseSessionRoots: Effect.Effect<void> = Effect.suspend(() => {
-    const roots = [...sessionRoots.values()];
-    for (const root of roots) unindex(root);
-    sessionRoots.clear();
-    return Effect.forEach(roots, (root) => root.close, {
-      discard: true,
-      concurrency: CLOSE_CONCURRENCY,
-    });
-  });
+  const rootClient: MessageRootClientShape = {
+    addRoot,
+    removeInteractionListener,
+    registerComponent,
+  };
 
   const closeRoots: Effect.Effect<void> = Effect.suspend(() => {
     const roots = [...interactionRoots.values()];
@@ -246,7 +264,6 @@ export const makeDiscordClient = (
         registered.component,
         props,
         {
-          store: sessions,
           session,
           componentKey: session.component,
           resume: message,
@@ -254,7 +271,7 @@ export const makeDiscordClient = (
           ...(session.ephemeral ? { ephemeral: true } : {}),
           ...(registered.options.layer === undefined ? {} : { layer: registered.options.layer }),
         },
-      );
+      ).pipe(Effect.provideService(MessageSessionStore, sessions));
       return root;
     });
 
@@ -407,6 +424,7 @@ export const makeDiscordClient = (
         },
       },
     ).pipe(
+      Effect.provideService(MessageRootClient, rootClient),
       Effect.catchCause((cause) => Effect.logError("Discord interaction handling failed", cause)),
     );
   };
@@ -419,7 +437,6 @@ export const makeDiscordClient = (
     registerComponent,
     addRoot,
     removeInteractionListener,
-    releaseSessionRoots,
     closeRoots,
     handleInteraction,
   };

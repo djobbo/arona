@@ -1,9 +1,11 @@
 import {
   makeSessionId,
+  MessageRootClient,
+  MessageSessionStore,
   mountBotMessage,
   SessionConflict,
   SessionStoreError,
-  withSessionLease,
+  withLeaseOn,
   type AnyComponent,
   type MessageSession,
   type MessageSessionStoreShape,
@@ -19,38 +21,19 @@ import {
   Semaphore,
   type Layer as LayerType,
 } from "effect";
-import { create as createHost, type DiscordHost, layerFor as hostLayerFor } from "../host";
+import { createWithWire as createHost, DiscordHost } from "../host";
 import type { DiscordInteraction, DiscordMessage } from "../model";
 import type { DiscordMessageRoot } from "../host/root";
 import { type DiscordMessageTarget, makeDiscordMessageTarget, MessageTarget } from "../host/target";
+import { BuildId } from "../build";
 import type { InteractionRef, MessageRenderOptions } from "../types";
 import type { DiscordWire } from "../wire";
-
-interface RootClient {
-  addRoot(root: DiscordMessageRoot): unknown;
-  removeInteractionListener(uuid: string): unknown;
-  registerComponent?(key: string, component: AnyComponent): unknown;
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-const isRootClient = (value: unknown): value is RootClient =>
-  isRecord(value) && "addRoot" in value && "removeInteractionListener" in value;
-
-const clientOf = (ref: InteractionRef): RootClient | undefined => {
-  if (!isRecord(ref)) return undefined;
-  const client = ref["client"];
-  return isRootClient(client) ? client : undefined;
-};
 
 /** Rendering options shared by the gateway and Worker profiles. */
 export interface MountWireOptions extends MessageRenderOptions {
   readonly layer?: LayerType.Layer<any, never, never> | undefined;
   /** Models from `Root.snapshot` to resume from. */
   readonly state?: Renderer.State | undefined;
-  /** Serializer/modal adapter. */
-  readonly wire?: DiscordWire | undefined;
 }
 
 const layerOf = <R>(
@@ -58,7 +41,9 @@ const layerOf = <R>(
   host: DiscordHost,
   extra: LayerType.Layer<R, never, never> | undefined,
 ): LayerType.Layer<any, never, never> => {
-  const base = hostLayerFor(host).pipe(Layer.provideMerge(MessageTarget.fromTarget(target)));
+  const base = DiscordHost.layerFor(host).pipe(
+    Layer.provideMerge(MessageTarget.fromTarget(target)),
+  );
   return extra === undefined ? base : Layer.merge(base, extra);
 };
 
@@ -83,7 +68,7 @@ export const mountMessageWith = <
   options: MountWireOptions = {},
 ) => {
   const target = makeDiscordMessageTarget(ref, options);
-  const host = createHost(target, { wire });
+  const host = createHost(target, wire);
   const layer = layerOf(target, host, options.layer);
 
   return mountBotMessage<
@@ -104,14 +89,12 @@ export const mountMessageWith = <
         Effect.asVoid,
         Effect.catchCause((cause) => Effect.logError("Discord interaction dispatch failed", cause)),
       ),
-    client: clientOf(ref),
     renderOptions: options,
     ...(options.state === undefined ? {} : { state: options.state }),
   });
 };
 
 export interface SessionMountOptions extends MountWireOptions {
-  readonly store: MessageSessionStoreShape;
   /** Key the client uses to resolve the component again after a restart. */
   readonly componentKey: string;
   /** Resume an existing record. Without it a new record is created. */
@@ -136,6 +119,7 @@ const createSession = <Props>(
   options: SessionMountOptions,
   props: Props,
   now: number,
+  build: string,
 ): MessageSession => {
   if (options.session !== undefined) return options.session;
   return {
@@ -143,7 +127,7 @@ const createSession = <Props>(
     version: 0,
     status: "pending",
     component: options.componentKey,
-    build: options.build ?? "",
+    build,
     props: options.sessionProps ?? props,
     state: undefined,
     ephemeral: options.ephemeral ?? false,
@@ -216,8 +200,7 @@ const recoverConflict = (context: LeaseContext, sessionId: string, error: Sessio
 const runInteraction = (context: LeaseContext) =>
   Effect.gen(function* () {
     const sessionId = (yield* Ref.get(context.cursor)).id;
-    const claimed = yield* withSessionLease({
-      store: context.store,
+    const claimed = yield* withLeaseOn(context.store, {
       sessionId,
       leaseTtlMs: context.leaseTtlMs,
       use: (lease) =>
@@ -286,20 +269,22 @@ export const mountSessionMessageWith = <
   options: SessionMountOptions,
 ) =>
   Effect.gen(function* () {
-    const store = options.store;
+    const store = yield* MessageSessionStore;
     const now = yield* Clock.currentTimeMillis;
-    const session = createSession(options, props, now);
+    const build = options.build ?? Option.getOrUndefined(yield* BuildId) ?? "";
+    const session = createSession(options, props, now, build);
 
     if (options.session === undefined) {
       yield* store.create(session);
     }
 
     const target = makeDiscordMessageTarget(ref, options);
-    const host = createHost(target, { wire });
+    const host = createHost(target, wire);
     host.setSession({ id: session.id, version: session.version });
 
     const layer = layerOf(target, host, options.layer);
-    const client = clientOf(ref);
+    const contextualClient = yield* Effect.serviceOption(MessageRootClient);
+    const client = Option.getOrUndefined(contextualClient);
     client?.registerComponent?.(options.componentKey, component);
 
     const cursor = yield* Ref.make(session);
@@ -329,11 +314,20 @@ export const mountSessionMessageWith = <
       container: host.container,
       layer,
       onInteraction: interaction,
-      client,
       renderOptions: options,
       ...(session.state === undefined ? {} : { state: session.state }),
       session: { id: session.id, version: session.version },
-    });
+    }).pipe(
+      Effect.onError(() =>
+        store
+          .close(session.id)
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not close a failed session mount", cause),
+            ),
+          ),
+      ),
+    );
 
     yield* lock.withPermits(1)(
       Effect.gen(function* () {

@@ -1,6 +1,7 @@
 import { Clock, Duration, Effect, Exit, Option, Ref } from "effect";
 import { SecureRandom } from "effect/crypto";
 import {
+  MessageSessionStore,
   SessionAlreadyExists,
   SessionClosed,
   SessionConflict,
@@ -31,20 +32,22 @@ type LeaseFailure =
  * `lost` flag. `update` also checks the owner inside the store, in the same
  * transaction as the version.
  */
-export const withSessionLease = <A, E, R>(options: {
-  readonly store: MessageSessionStoreShape;
-  readonly sessionId: string;
-  readonly leaseTtlMs: number;
-  readonly use: (lease: {
-    readonly owner: string;
-    /** `true` after a renewal reported that this owner no longer holds the lease. */
-    readonly lost: Effect.Effect<boolean>;
-    readonly update: MessageSessionStoreShape["update"];
-  }) => Effect.Effect<A, E, R>;
-}): Effect.Effect<Option.Option<A>, E | LeaseFailure, R> =>
+export const withLeaseOn = <A, E, R>(
+  store: MessageSessionStoreShape,
+  options: {
+    readonly sessionId: string;
+    readonly leaseTtlMs: number;
+    readonly use: (lease: {
+      readonly owner: string;
+      /** `true` after a renewal reported that this owner no longer holds the lease. */
+      readonly lost: Effect.Effect<boolean>;
+      readonly update: MessageSessionStoreShape["update"];
+    }) => Effect.Effect<A, E, R>;
+  },
+): Effect.Effect<Option.Option<A>, E | LeaseFailure, R> =>
   Effect.gen(function* () {
     const owner = SecureRandom.uuidV4Unsafe();
-    const acquired = yield* options.store.acquire(options.sessionId, owner, options.leaseTtlMs);
+    const acquired = yield* store.acquire(options.sessionId, owner, options.leaseTtlMs);
     if (!acquired) return Option.none<A>();
 
     const leaseLost = yield* Ref.make(false);
@@ -55,7 +58,7 @@ export const withSessionLease = <A, E, R>(options: {
           let renewedAt = yield* Clock.currentTimeMillis;
           while (true) {
             const renewal = yield* Effect.exit(
-              options.store.renew(options.sessionId, owner, options.leaseTtlMs),
+              store.renew(options.sessionId, owner, options.leaseTtlMs),
             );
             const now = yield* Clock.currentTimeMillis;
 
@@ -82,15 +85,48 @@ export const withSessionLease = <A, E, R>(options: {
           owner,
           lost: Ref.get(leaseLost),
           update: (id, expectedVersion, update, leaseOwner) =>
-            options.store.update(id, expectedVersion, update, leaseOwner ?? owner),
+            store.update(id, expectedVersion, update, leaseOwner ?? owner),
         });
       }),
     ).pipe(
       Effect.ensuring(
-        options.store
+        store
           .release(options.sessionId, owner)
           .pipe(Effect.catchCause((cause) => Effect.logWarning("Session lease release", cause))),
       ),
     );
     return Option.some(value);
+  });
+
+/** Holds a session's writer lease, reading `MessageSessionStore` from context. */
+export const withLease = <A, E, R>(options: {
+  readonly sessionId: string;
+  readonly leaseTtlMs: number;
+  readonly use: (lease: {
+    readonly owner: string;
+    readonly lost: Effect.Effect<boolean>;
+    readonly update: MessageSessionStoreShape["update"];
+  }) => Effect.Effect<A, E, R>;
+}): Effect.Effect<Option.Option<A>, E | LeaseFailure, R | MessageSessionStore> =>
+  Effect.gen(function* () {
+    const store = yield* MessageSessionStore;
+    return yield* withLeaseOn(store, options);
+  });
+
+/** Explicit-store form kept for callers that already hold a store value. */
+export const withSessionLease = <A, E, R>(options: {
+  readonly store: MessageSessionStoreShape;
+  readonly sessionId: string;
+  readonly leaseTtlMs: number;
+  readonly use: (lease: {
+    readonly owner: string;
+    /** `true` after a renewal reported that this owner no longer holds the lease. */
+    readonly lost: Effect.Effect<boolean>;
+    readonly update: MessageSessionStoreShape["update"];
+  }) => Effect.Effect<A, E, R>;
+}): Effect.Effect<Option.Option<A>, E | LeaseFailure, R> =>
+  withLeaseOn(options.store, {
+    sessionId: options.sessionId,
+    leaseTtlMs: options.leaseTtlMs,
+    use: options.use,
   });

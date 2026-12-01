@@ -1,9 +1,10 @@
+import { makeMemoryStore, MessageSessionStore } from "@arona/core";
+import { BuildId } from "../client/core";
 import { createServer } from "node:http";
-import { Effect, Option, Redacted } from "effect";
+import { Effect, Layer, Option, Redacted } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import type { MessageRootLike } from "../client/core";
 import { DiscordGatewayClient } from "./client";
-
 const command = {
   name: "ping",
   json: { name: "ping", description: "Ping", type: 1 },
@@ -29,7 +30,7 @@ describe("DiscordGatewayClient", () => {
         yield* client.destroy;
       }).pipe(
         Effect.provide(
-          DiscordGatewayClient.layer({
+          DiscordGatewayClient.layerEphemeral({
             ...options,
             commands: [
               command,
@@ -67,7 +68,7 @@ describe("DiscordGatewayClient", () => {
           return guild.name;
         }).pipe(
           Effect.provide(
-            DiscordGatewayClient.layer({
+            DiscordGatewayClient.layerEphemeral({
               ...options,
               apiBase: `http://127.0.0.1:${address.port}`,
             }),
@@ -97,6 +98,67 @@ describe("DiscordGatewayClient", () => {
         client.removeInteractionListener("root-1");
         expect(client.addRoot).toBeDefined();
         yield* client.destroy;
-      }).pipe(Effect.provide(DiscordGatewayClient.layer(options))),
+      }).pipe(Effect.provide(DiscordGatewayClient.layerEphemeral(options))),
     ));
+
+  it("takes the session store from the context when no option is given", async () => {
+    const store = await Effect.runPromise(makeMemoryStore());
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const client = yield* DiscordGatewayClient;
+        expect(client.sessions).toBe(store);
+        yield* client.destroy;
+      }).pipe(
+        Effect.provide(
+          DiscordGatewayClient.layer(options).pipe(
+            Layer.provide(Layer.succeed(MessageSessionStore, store)),
+          ),
+        ),
+      ),
+    );
+  });
+
+  it("reads the build id from context", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const client = yield* DiscordGatewayClient;
+        expect(client.build).toBe("build-1");
+        yield* client.destroy;
+      }).pipe(
+        Effect.provide(
+          DiscordGatewayClient.layerEphemeral({ ...options, build: undefined }).pipe(
+            Layer.provide(Layer.succeed(BuildId, Option.some("build-1"))),
+          ),
+        ),
+      ),
+    ));
+
+  it("starts without a session store when the context has none", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const client = yield* DiscordGatewayClient;
+        expect(client.sessions).toBeUndefined();
+        yield* client.destroy;
+      }).pipe(Effect.provide(DiscordGatewayClient.layerEphemeral(options))),
+    ));
+
+  it("closes message roots when the layer scope ends", async () => {
+    let closed = false;
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const client = yield* DiscordGatewayClient;
+        client.addRoot({
+          uuid: "root-scope",
+          close: Effect.sync(() => {
+            closed = true;
+          }),
+          interactionListener: () => Effect.void,
+        } satisfies MessageRootLike);
+      }).pipe(Effect.scoped, Effect.provide(DiscordGatewayClient.layerEphemeral(options))),
+    );
+
+    expect(closed).toBe(true);
+  });
 });

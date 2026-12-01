@@ -1,4 +1,4 @@
-import { mountMessage } from "@arona/platform-slack";
+import { SlackWebClient, mountMessage } from "@arona/platform-slack";
 import { FakeSlackClient, fakeAction, messageRef } from "@arona/platform-slack/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
@@ -27,7 +27,9 @@ const actionIds = (block: unknown) => actionElements(block).map((element) => ele
 describe("slack example", () => {
   it("posts a counter and updates it on button clicks", async () => {
     const client = new FakeSlackClient();
-    const { root } = await Effect.runPromise(mountMessage(messageRef(), App, {}, { client }));
+    const { root } = await Effect.runPromise(
+      mountMessage(messageRef(), App, {}).pipe(Effect.provideService(SlackWebClient, client)),
+    );
 
     expect(client.sent).toHaveLength(1);
     expect(sectionText(client.sent[0]?.blocks[0])).toContain("Count: *0*");

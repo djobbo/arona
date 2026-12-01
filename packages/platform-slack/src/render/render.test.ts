@@ -5,6 +5,7 @@ import { Actions, Blocks, Button, Divider, Markdown, Section, Text } from "../co
 import { mountMessage, mountMessageScoped } from "./index";
 import type { SlackMessageRoot } from "../host/root";
 import { FakeSlackClient, fakeAction, messageRef } from "../testing";
+import { SlackWebClient } from "../client";
 import * as Slack from "../vocabulary";
 
 const CounterMessage = UiSchema.TaggedEnum({ ClickedIncrement: {} });
@@ -46,12 +47,31 @@ const waitFor = (check: () => boolean) =>
     return yield* Effect.die(new Error("Timed out waiting for a Slack update"));
   });
 
+const withClient = <A, E, R>(effect: Effect.Effect<A, E, R>, client: FakeSlackClient) =>
+  effect.pipe(Effect.provideService(SlackWebClient, client));
+
 describe("mountMessage", () => {
+  it("reads the SlackWebClient service from context", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const client = new FakeSlackClient();
+        const { message } = yield* mountMessage(messageRef(), Counter, {}).pipe(
+          Effect.provideService(SlackWebClient, client),
+        );
+
+        expect(message.ts).toBe("ts-1");
+        expect(client.sent).toHaveLength(1);
+      }),
+    ));
+
   it("posts Block Kit blocks and updates the message on interaction", () =>
     Effect.runPromise(
       Effect.gen(function* () {
         const client = new FakeSlackClient();
-        const { message, root } = yield* mountMessage(messageRef(), Counter, {}, { client });
+        const { message, root } = yield* withClient(
+          mountMessage(messageRef(), Counter, {}),
+          client,
+        );
 
         expect(message.channel).toBe("C123");
         expect(message.ts).toBe("ts-1");
@@ -103,7 +123,7 @@ describe("mountMessage", () => {
         });
 
         const client = new FakeSlackClient();
-        yield* mountMessage(messageRef(), App, {}, { client });
+        yield* withClient(mountMessage(messageRef(), App, {}), client);
 
         expect(client.sent[0]?.blocks[0]).toEqual({
           type: "section",
@@ -117,7 +137,10 @@ describe("mountMessage", () => {
     Effect.runPromise(
       Effect.gen(function* () {
         const client = new FakeSlackClient();
-        yield* mountMessage(messageRef(), Counter, {}, { client, replyInThread: false });
+        yield* withClient(
+          mountMessage(messageRef(), Counter, {}, { replyInThread: false }),
+          client,
+        );
 
         expect(client.sent[0]?.thread_ts).toBeUndefined();
       }),
@@ -131,7 +154,10 @@ describe("mountMessage", () => {
 
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const { root } = yield* mountMessageScoped(messageRef(), Counter, {}, { client });
+            const { root } = yield* withClient(
+              mountMessageScoped(messageRef(), Counter, {}),
+              client,
+            );
             handle = root;
             expect(root.closed).toBe(false);
           }),
@@ -145,7 +171,7 @@ describe("mountMessage", () => {
     Effect.runPromise(
       Effect.gen(function* () {
         const client = new FakeSlackClient();
-        const { root } = yield* mountMessage(messageRef(), Counter, {}, { client });
+        const { root } = yield* withClient(mountMessage(messageRef(), Counter, {}), client);
 
         expect(root.closed).toBe(false);
         yield* root.close;
@@ -158,7 +184,7 @@ describe("mountMessage", () => {
     Effect.runPromise(
       Effect.gen(function* () {
         const error = yield* Effect.flip(mountMessage(messageRef(), Counter, {}));
-        expect(String(error)).toMatch(/AronaSlackClient/);
+        expect(String(error)).toMatch(/SlackWebClient/);
       }),
     ));
 });

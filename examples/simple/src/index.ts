@@ -6,7 +6,7 @@ import {
   renderMessage,
 } from "@arona/platform-discord";
 import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect, Option, Stream } from "effect";
+import { Config, Effect, Stream } from "effect";
 import { App } from "./app";
 
 const program = Effect.gen(function* () {
@@ -39,11 +39,10 @@ const program = Effect.gen(function* () {
     return yield* Effect.never;
   }).pipe(
     Effect.provide(
-      DiscordGatewayClient.layer({
+      DiscordGatewayClient.layerEphemeral({
         token: config.token,
         clientId: config.clientId,
         devGuildId: config.devGuildId,
-        build: Option.none(),
         intents: [Intent.Guilds, Intent.GuildMessages, Intent.MessageContent],
       }),
     ),

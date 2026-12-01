@@ -2,7 +2,6 @@ import type { SlackActionMiddlewareArgs, SlackEventMiddlewareArgs } from "@slack
 import type { Duration, Effect } from "effect";
 import type { KnownBlock } from "@slack/types";
 import type { ChatPostMessageResponse, ChatUpdateResponse } from "@slack/web-api";
-import type { AronaSlackClientShape } from "./client";
 
 /** A Slack message event as received from Bolt. */
 export type SlackMessageEvent = SlackEventMiddlewareArgs<"message">["message"];
@@ -12,8 +11,6 @@ export interface SlackMessageRef {
   readonly channel: string;
   readonly ts: string;
   readonly thread_ts?: string;
-  /** Set by {@link AronaSlackClient} on every incoming message. */
-  readonly arona?: { readonly client: AronaSlackClientShape };
 }
 
 /** The payload a Slack button handler receives. */
@@ -30,7 +27,7 @@ export interface SlackMessage {
 }
 
 /** The minimal Web API surface the Slack target uses. */
-export interface SlackWebClient {
+export interface SlackWebClientShape {
   readonly chat: {
     postMessage(request: SlackPostMessageRequest): Effect.Effect<ChatPostMessageResponse, unknown>;
     update(request: SlackUpdateRequest): Effect.Effect<ChatUpdateResponse, unknown>;

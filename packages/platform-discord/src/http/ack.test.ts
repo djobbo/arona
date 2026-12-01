@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
-import type { InteractionsClient } from "../client/core";
+import type { InteractionsClientShape } from "../client/core";
 import { DiscordRestError, type DiscordRestShape } from "../rest";
 import {
   DeferStep,
@@ -149,9 +149,9 @@ describe("interaction acknowledgment", () => {
   });
 });
 
-const client: InteractionsClient = {
+const client: InteractionsClientShape = {
   handleInteraction: () => Effect.void,
-  releaseSessionRoots: Effect.void,
+  closeRoots: Effect.void,
   addRoot: () => undefined,
   removeInteractionListener: () => undefined,
 };

@@ -6,7 +6,7 @@ description: Durable Arona session stores for Cloudflare, including Alchemy wiri
 `@arona/store-cloudflare` provides two `MessageSessionStore` implementations for
 Workers:
 
-- `layerD1(env.DB)` — the authoritative store. D1's single primary and SQL CAS
+- `D1.layer(env.DB, { migrate: false })` — the authoritative store. D1's single primary and SQL CAS
   keep concurrent interactions correct.
 - `layerKv(env.KV)` — eventually consistent and **not atomic**. It checks the
   version before writing, so it is fine for one writer or a low-concurrency
@@ -89,8 +89,8 @@ export default Alchemy.Stack(
 ```
 
 The helper reads `DB`, `KV`, and the Discord env at Worker start. If you need
-a custom store or a preconfigured client, pass `client: ({ db, kv, env }) => new
-DiscordWorkerClient(...)` instead of `commands`.
+a custom store or a preconfigured client, pass a `clientLayer` that reads
+`CloudflareBindings` instead of `commands`.
 
 ## Worker profile
 
@@ -116,7 +116,7 @@ yield *
     applicationId,
     guildId: Option.none(), // or Option.some(guildId)
     commands: [counter.json],
-  }).pipe(Effect.provide(DiscordRest.layer({ token })));
+  }).pipe(Effect.provide(DiscordRest.layerFetch({ token })));
 ```
 
 Worker limitations:
@@ -137,7 +137,7 @@ import {
   DiscordWorkerClient,
   SlashCommand,
 } from "@arona/platform-discord/worker";
-import { d1SessionStore } from "@arona/store-cloudflare";
+import { D1 } from "@arona/store-cloudflare";
 import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import type { ApiEnv } from "../alchemy.run.ts";
 import { Counter } from "./counter";
@@ -145,7 +145,6 @@ import { Counter } from "./counter";
 export default {
   async fetch(request: Request, env: ApiEnv, ctx: ExecutionContext) {
     const clientLayer = DiscordWorkerClient.layer({
-      sessions: d1SessionStore(env.DB),
       build: Option.fromNullishOr(env.BUILD_ID),
       commands: [
         SlashCommand.make("counter", {
@@ -153,9 +152,9 @@ export default {
           component: Counter,
         }),
       ],
-    });
+    }).pipe(Layer.provide(D1.layer(env.DB, { migrate: false })));
     const runtime = ManagedRuntime.make(
-      Layer.merge(DiscordRest.layer({ token: env.DISCORD_APP_TOKEN }), clientLayer),
+      Layer.merge(DiscordRest.layerFetch({ token: env.DISCORD_APP_TOKEN }), clientLayer),
     );
 
     try {

@@ -3,7 +3,7 @@ import * as Ix from "dfx/Helpers/interactions";
 import * as dfx from "dfx/types";
 import { MessageFlags } from "dfx/types";
 import { Effect, Option, Ref } from "effect";
-import type { InteractionsClient } from "../client/core";
+import type { InteractionsClientShape } from "../client/core";
 import { DiscordMessageError } from "../errors";
 import {
   DiscordInteractionKind,
@@ -365,7 +365,7 @@ const restError = (operation: string, cause: unknown): DiscordMessageError =>
 
 export interface RestInteractionOptions {
   readonly raw: RawDiscordInteraction;
-  readonly client: InteractionsClient;
+  readonly client: InteractionsClientShape;
   readonly rest: DiscordRestShape;
   readonly mode: InteractionMode;
   readonly respond: (response: DiscordInteractionResponse) => Effect.Effect<void>;
@@ -457,7 +457,7 @@ const modalBody = (modal: unknown): unknown => {
 export class RestInteraction implements DiscordInteraction {
   readonly kind: DiscordInteractionKindValue;
   readonly #raw: RawDiscordInteraction;
-  readonly #client: InteractionsClient;
+  readonly #client: InteractionsClientShape;
   readonly #rest: DiscordRestShape;
   readonly #mode: InteractionMode;
   readonly #respond: (response: DiscordInteractionResponse) => Effect.Effect<void>;
@@ -520,7 +520,7 @@ export class RestInteraction implements DiscordInteraction {
     return this.#raw.token;
   }
 
-  get client(): InteractionsClient {
+  get client(): InteractionsClientShape {
     return this.#client;
   }
 

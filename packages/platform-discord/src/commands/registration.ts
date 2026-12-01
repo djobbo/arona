@@ -1,11 +1,17 @@
 import { Effect, Option } from "effect";
-import { type DiscordRestError, DiscordRest } from "../rest";
+import { DiscordApplication } from "../client/core";
+import {
+  type DiscordRestError,
+  DiscordRest,
+  DiscordRestError as DiscordRestFailure,
+} from "../rest";
 import type { SlashCommandJson } from "./slash-command";
 
 export interface RegisterWorkerCommandsOptions {
-  readonly applicationId: string;
-  /** Register in one guild instead of globally. Pass `Config.option(...)` directly. */
-  readonly guildId: Option.Option<string>;
+  /** Defaults to `DiscordApplication.clientId`. */
+  readonly applicationId?: string | undefined;
+  /** Defaults to `DiscordApplication.devGuildId`; `None` registers globally. */
+  readonly guildId?: Option.Option<string> | undefined;
   readonly commands: ReadonlyArray<SlashCommandJson>;
 }
 
@@ -20,13 +26,22 @@ export const registerWorkerCommands = (
 ): Effect.Effect<void, DiscordRestError, DiscordRest> =>
   Effect.gen(function* () {
     const rest = yield* DiscordRest;
+    const application = yield* DiscordApplication;
+    const applicationId = options.applicationId ?? application.clientId;
+    if (applicationId === undefined) {
+      return yield* new DiscordRestFailure({
+        operation: "registerWorkerCommands",
+        message: "registerWorkerCommands requires applicationId or DiscordApplication.clientId",
+        cause: new Error("Missing Discord application id"),
+      });
+    }
     const body = [...options.commands];
-    const guildId = Option.getOrUndefined(options.guildId);
+    const guildId = Option.getOrUndefined(
+      options.guildId ?? application.devGuildId ?? Option.none(),
+    );
     if (guildId === undefined) {
-      yield* rest.bulkSetApplicationCommands(options.applicationId, body).pipe(Effect.asVoid);
+      yield* rest.bulkSetApplicationCommands(applicationId, body).pipe(Effect.asVoid);
     } else {
-      yield* rest
-        .bulkSetGuildApplicationCommands(options.applicationId, guildId, body)
-        .pipe(Effect.asVoid);
+      yield* rest.bulkSetGuildApplicationCommands(applicationId, guildId, body).pipe(Effect.asVoid);
     }
   });

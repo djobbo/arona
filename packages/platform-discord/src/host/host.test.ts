@@ -1,8 +1,7 @@
 import { Renderer } from "@effect/ui";
 import { Data, Effect, Layer } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { DiscordHost, layer as hostLayer } from "./index";
-import { nodeWire } from "../wire/node";
+import { DiscordHost } from "./index";
 import { makeDiscordMessageTarget, MessageTarget } from "./target";
 import { FakeChannel, asDiscordInteraction } from "../testing";
 import { Host } from "../vocabulary";
@@ -36,7 +35,7 @@ const fakeInteraction = (customId: string) => {
 describe("DiscordHost", () => {
   it("emits a snapshot on every commit", () => {
     const onCommit = vi.fn();
-    const host = new DiscordHost({ wire: nodeWire, prefix: "test", onCommit });
+    const host = new DiscordHost({ prefix: "test", onCommit });
     const text = host.createElement("text");
     host.setText(host.createText("hello"), "hello");
     // `createText` is not parented until inserted, as the renderer does.
@@ -53,7 +52,7 @@ describe("DiscordHost", () => {
   });
 
   it("remembers the interaction that opened a new modal", () => {
-    const host = new DiscordHost({ wire: nodeWire, prefix: "test" });
+    const host = new DiscordHost({ prefix: "test" });
     const modal = host.createElement("modal");
     host.setAttr(modal, "title", "Edit");
     const content = host.createElement("text");
@@ -70,7 +69,7 @@ describe("DiscordHost", () => {
   });
 
   it("routes an interaction to the rendered handler and acknowledges it", async () => {
-    const host = new DiscordHost({ wire: nodeWire, prefix: "test" });
+    const host = new DiscordHost({ prefix: "test" });
     const button = host.createElement("button");
     const message = InteractionMessage.Clicked();
     const dispatch = vi.fn(() => true);
@@ -90,7 +89,7 @@ describe("DiscordHost", () => {
   });
 
   it("ignores interactions with no rendered handler", async () => {
-    const host = new DiscordHost({ wire: nodeWire, prefix: "test" });
+    const host = new DiscordHost({ prefix: "test" });
     host.commit();
     const interaction = fakeInteraction("missing");
     expect(
@@ -101,7 +100,7 @@ describe("DiscordHost", () => {
 
   it("assigns deterministic session interaction ids in document order", () => {
     const render = (version: number) => {
-      const host = new DiscordHost({ wire: nodeWire, prefix: "random-prefix" });
+      const host = new DiscordHost({ prefix: "random-prefix" });
       host.setSession({ id: "session", version });
       const first = host.createElement("button");
       const second = host.createElement("button");
@@ -127,7 +126,7 @@ describe("DiscordHost", () => {
   });
 
   it("keeps an author's custom id as the interaction id key", () => {
-    const host = new DiscordHost({ wire: nodeWire, prefix: "random-prefix" });
+    const host = new DiscordHost({ prefix: "random-prefix" });
     host.setSession({ id: "session", version: 0 });
     const button = host.createElement("button");
     host.setAttr(button, "label", "Explicit");
@@ -138,7 +137,7 @@ describe("DiscordHost", () => {
   });
 
   it("recomputes ordinals after a node leaves the tree", () => {
-    const host = new DiscordHost({ wire: nodeWire, prefix: "random-prefix" });
+    const host = new DiscordHost({ prefix: "random-prefix" });
     host.setSession({ id: "session", version: 1 });
     const first = host.createElement("button");
     const second = host.createElement("button");
@@ -158,9 +157,7 @@ describe("DiscordHost", () => {
 describe("Discord layers", () => {
   it("provides Host and Renderer from MessageTarget", async () => {
     const target = makeDiscordMessageTarget(new FakeChannel().asRef());
-    const layers = hostLayer({ wire: nodeWire }).pipe(
-      Layer.provideMerge(MessageTarget.fromTarget(target)),
-    );
+    const layers = DiscordHost.layer({}).pipe(Layer.provideMerge(MessageTarget.fromTarget(target)));
 
     const services = await Effect.runPromise(
       Effect.gen(function* () {

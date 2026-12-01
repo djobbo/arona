@@ -52,10 +52,15 @@ export type {
   ModalSubmitValues,
 } from "./types";
 export type { DiscordClientOptions, DiscordClientShape, RegisteredCommand } from "./client/core";
+export { InteractionsClient } from "./client/core";
+export { DiscordApplication } from "./client/core";
+export { BuildId } from "./build";
+export { MessageRootClient } from "@arona/core";
+export type { MessageRootClientShape } from "@arona/core";
 export type { DiscordWire } from "./wire";
 
 export { DiscordRest, DiscordRestError, DiscordRestTimeout } from "./rest";
 export type { DiscordRestOptions, DiscordRestShape } from "./rest";
 
-export { createInteractionsHandler, verifyDiscordSignature } from "./http";
+export { createInteractionsHandler, Interactions, verifyDiscordSignature } from "./http";
 export type { DiscordInteractionsHandlerOptions } from "./http";

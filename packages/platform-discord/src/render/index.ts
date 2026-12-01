@@ -33,7 +33,7 @@ export const mountMessage = <
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: MountMessageOptions = {},
-) => mountMessageWith(options.wire ?? nodeWire, ref, component, props, options);
+) => mountMessageWith(nodeWire, ref, component, props, options);
 
 /**
  * Mounts a message backed by a `MessageSessionStore`.
@@ -56,7 +56,7 @@ export const mountSessionMessage = <
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: SessionMountOptions,
-) => mountSessionMessageWith(options.wire ?? nodeWire, ref, component, props, options);
+) => mountSessionMessageWith(nodeWire, ref, component, props, options);
 
 /**
  * Scoped Effect form of `mountMessage`: the message root is closed when the
@@ -77,7 +77,7 @@ export const mountMessageScoped = <
   options: MountMessageOptions = {},
 ) => Effect.acquireRelease(mountMessage(ref, component, props, options), ({ root }) => root.close);
 
-/** Renders a component into a Discord message and yields the message. */
+/** Renders a component into a Discord message and yields the message and root. */
 export const renderMessage = <
   Name extends string,
   Props,
@@ -92,8 +92,11 @@ export const renderMessage = <
   props: Props,
   options: MountMessageOptions = {},
 ): Effect.Effect<
-  DiscordMessage,
+  {
+    readonly message: DiscordMessage;
+    readonly root: import("../host/root").DiscordMessageRoot;
+  },
   | import("../errors").DiscordMessageError
   | import("@arona/core").MessageMountError
   | import("@arona/core").MessageTargetError
-> => mountMessage(ref, component, props, options).pipe(Effect.map(({ message }) => message));
+> => mountMessage(ref, component, props, options);

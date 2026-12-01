@@ -90,31 +90,45 @@ const sqlValues = (values: ReadonlyArray<unknown>): Array<SqlValue> => values.ma
 
 const isMemory = (filename: string): boolean => filename === ":memory:" || filename.trim() === "";
 
-const rowToSession = (row: Row): MessageSession => {
-  const message =
-    row.message_id === null
-      ? undefined
-      : {
-          id: row.message_id,
-          ...(row.channel_id === null ? {} : { channelId: row.channel_id }),
-          ...(row.guild_id === null ? {} : { guildId: row.guild_id }),
-        };
-  return Schema.decodeSync(MessageSessionSchema)({
-    id: row.id,
-    version: row.version,
-    status: row.status,
-    component: row.component,
-    build: row.build,
-    props: JSON.parse(row.props),
-    state: row.state === null || row.state === "" ? undefined : JSON.parse(row.state),
-    ...(message === undefined ? {} : { message }),
-    ephemeral: row.ephemeral === 1,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    ...(row.expires_at === null ? {} : { expiresAt: row.expires_at }),
-    ...(row.last_interaction_id === null ? {} : { lastInteractionId: row.last_interaction_id }),
+const rowToSession = (row: Row): Effect.Effect<MessageSession, SessionStoreError> =>
+  Effect.gen(function* () {
+    const message =
+      row.message_id === null
+        ? undefined
+        : {
+            id: row.message_id,
+            ...(row.channel_id === null ? {} : { channelId: row.channel_id }),
+            ...(row.guild_id === null ? {} : { guildId: row.guild_id }),
+          };
+    const props = yield* Effect.try({
+      try: () => JSON.parse(row.props),
+      catch: (cause) => fail(`SQLite props failed to parse: ${row.id}`, cause),
+    });
+    const state =
+      row.state === null || row.state === ""
+        ? undefined
+        : yield* Effect.try({
+            try: () => JSON.parse(row.state as string),
+            catch: (cause) => fail(`SQLite state failed to parse: ${row.id}`, cause),
+          });
+    return yield* Schema.decodeEffect(MessageSessionSchema)({
+      id: row.id,
+      version: row.version,
+      status: row.status,
+      component: row.component,
+      build: row.build,
+      props,
+      state,
+      ...(message === undefined ? {} : { message }),
+      ephemeral: row.ephemeral === 1,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      ...(row.expires_at === null ? {} : { expiresAt: row.expires_at }),
+      ...(row.last_interaction_id === null ? {} : { lastInteractionId: row.last_interaction_id }),
+    }).pipe(
+      Effect.mapError((cause) => fail(`SQLite session row failed to decode: ${row.id}`, cause)),
+    );
   });
-};
 
 const nowMillis = (): number => DateTime.toEpochMillis(DateTime.nowUnsafe());
 
@@ -201,7 +215,11 @@ const getRow = (
   id: string,
 ): Effect.Effect<Option.Option<MessageSession>, SessionStoreError> =>
   first<Row>(db, `SELECT ${COLUMNS} FROM ${TABLE} WHERE id = ?`, [id]).pipe(
-    Effect.map((row) => Option.fromNullishOr(row === undefined ? undefined : rowToSession(row))),
+    Effect.flatMap((row) =>
+      row === undefined
+        ? Effect.succeed(Option.none<MessageSession>())
+        : rowToSession(row).pipe(Effect.asSome),
+    ),
   );
 
 const conflictOrMissing = (
@@ -225,17 +243,50 @@ const conflictOrMissing = (
  * File paths get their parent directories created. `:memory:` stays in process.
  * File databases use WAL so another process can read the file while the bot is running.
  */
-export const openSqlite = (filename: string): DatabaseSync => {
-  if (!isMemory(filename)) mkdirSync(path.dirname(path.resolve(filename)), { recursive: true });
-  const db = new DatabaseSync(filename);
-  db.exec("PRAGMA busy_timeout = 5000");
-  if (!isMemory(filename)) db.exec("PRAGMA journal_mode = WAL");
-  return db;
+export const openSqlite = (
+  filename: string,
+  options: { readonly busyTimeoutMs?: number | undefined } = {},
+): DatabaseSync => {
+  const target = filename.trim() === "" ? ":memory:" : filename;
+  const memory = isMemory(target);
+  if (!memory) mkdirSync(path.dirname(path.resolve(target)), { recursive: true });
+  const db = new DatabaseSync(target);
+  try {
+    const requested = options.busyTimeoutMs ?? 5_000;
+    const busyTimeoutMs =
+      Number.isFinite(requested) && requested > 0 ? Math.trunc(requested) : 5_000;
+    db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
+    if (!memory) db.exec("PRAGMA journal_mode = WAL");
+    return db;
+  } catch (cause) {
+    db.close();
+    throw cause;
+  }
 };
 
 /** Applies the store schema. Safe to run on every startup. */
 export const migrateSqlite = (db: DatabaseSync): Effect.Effect<void, SessionStoreError> =>
-  Effect.forEach(DDL, (statement) => exec(db, statement), { discard: true });
+  Effect.gen(function* () {
+    yield* Effect.forEach(DDL, (statement) => exec(db, statement), { discard: true });
+    const columns = yield* Effect.try({
+      try: () =>
+        db.prepare(`PRAGMA table_info(${TABLE})`).all() as unknown as ReadonlyArray<{
+          readonly name: string;
+        }>,
+      catch: (cause) => fail(`SQLite table info failed: ${TABLE}`, cause),
+    });
+    const names = new Set(columns.map((column) => column.name));
+    if (!names.has("lease_owner")) {
+      yield* exec(db, `ALTER TABLE ${TABLE} ADD COLUMN lease_owner TEXT`);
+    }
+    if (!names.has("lease_until")) {
+      yield* exec(db, `ALTER TABLE ${TABLE} ADD COLUMN lease_until INTEGER`);
+    }
+  });
+
+/** Namespace aliases for the raw SQLite operations. */
+export const open = openSqlite;
+export const migrate = migrateSqlite;
 
 /** The SQLite-backed session store for an open database. */
 export const sqliteSessionStore = (
@@ -407,14 +458,17 @@ export const sqliteSessionStore = (
            LIMIT ?`,
         [clock(), after, limit],
       ).pipe(
-        Effect.map((rows) => {
-          const sessions = rows.map(rowToSession);
-          const last = sessions[sessions.length - 1];
-          return {
-            sessions,
-            ...(sessions.length === limit && last !== undefined ? { cursor: last.id } : {}),
-          };
-        }),
+        Effect.flatMap((rows) =>
+          Effect.forEach(rows, rowToSession, { concurrency: 1 }).pipe(
+            Effect.map((sessions) => {
+              const last = sessions[sessions.length - 1];
+              return {
+                sessions,
+                ...(sessions.length === limit && last !== undefined ? { cursor: last.id } : {}),
+              };
+            }),
+          ),
+        ),
       );
     }),
 
@@ -468,11 +522,66 @@ export const sqliteSessionStore = (
 /** A Layer for an already-open SQLite database. */
 export const layerSqlite = (
   db: DatabaseSync,
-  options: { readonly migrate?: boolean } = {},
+  options: { readonly migrate?: boolean; readonly clock?: (() => number) | undefined } = {},
 ): Layer.Layer<MessageSessionStore, SessionStoreError> =>
   Layer.effect(
     MessageSessionStore,
     options.migrate === true
-      ? migrateSqlite(db).pipe(Effect.as(sqliteSessionStore(db)))
-      : Effect.succeed(sqliteSessionStore(db)),
+      ? migrateSqlite(db).pipe(Effect.as(sqliteSessionStore(db, options.clock ?? nowMillis)))
+      : Effect.succeed(sqliteSessionStore(db, options.clock ?? nowMillis)),
   );
+
+/**
+ * Opens, migrates and owns a SQLite database for the lifetime of a scope.
+ *
+ * Provider layers close the database when the scope ends. Pass this layer to a
+ * platform client and it picks the store up from the context, so resumable
+ * messages need no separate `openSqlite`/`migrateSqlite`/`sqliteSessionStore`
+ * wiring. Migrations run by default; pass `{ migrate: false }` to skip them.
+ */
+export const layerSqliteFile = (
+  filename: string,
+  options: {
+    readonly migrate?: boolean;
+    readonly clock?: (() => number) | undefined;
+    readonly busyTimeoutMs?: number | undefined;
+  } = {},
+): Layer.Layer<MessageSessionStore, SessionStoreError> =>
+  Layer.effect(
+    MessageSessionStore,
+    Effect.acquireRelease(
+      Effect.try({
+        try: () => openSqlite(filename, options),
+        catch: (cause) => fail(`SQLite open failed: ${filename}`, cause),
+      }),
+      (db) =>
+        Effect.sync(() => {
+          try {
+            db.close();
+          } catch {
+            // A close failure must not mask the layer's own teardown.
+          }
+        }),
+    ).pipe(
+      Effect.flatMap((db) =>
+        (options.migrate === false ? Effect.void : migrateSqlite(db)).pipe(
+          Effect.as(sqliteSessionStore(db, options.clock ?? nowMillis)),
+        ),
+      ),
+    ),
+  );
+
+/** The canonical resource-owning SQLite layer. */
+export const layer = (options: {
+  readonly filename: string;
+  readonly migrate?: boolean;
+  readonly clock?: (() => number) | undefined;
+  readonly busyTimeoutMs?: number | undefined;
+}): Layer.Layer<MessageSessionStore, SessionStoreError> =>
+  layerSqliteFile(options.filename, options);
+
+/** A layer for a database whose lifetime the caller owns. */
+export const layerFrom = layerSqlite;
+
+/** Raw store construction for tests and advanced wiring. */
+export const make = sqliteSessionStore;

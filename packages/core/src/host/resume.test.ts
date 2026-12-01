@@ -20,6 +20,51 @@ const Counter = Component.define({
 });
 
 describe("message state snapshots", () => {
+  it("rejects explicit keys in the auto-key namespace", () => {
+    const host = new BotHost({
+      name: "test",
+      prefix: "p",
+      interactiveTags: new Set(["button"]),
+    });
+    const button = host.createElement("button");
+    host.insertBefore(host.container, button, undefined);
+    host.setAttr(button, "customId", "a0");
+    host.setSession({ id: "session", version: 0 });
+
+    expect(host.prepareInteractionIds()).toContain("reserved");
+  });
+
+  it("rejects duplicate interaction keys", () => {
+    const host = new BotHost({
+      name: "test",
+      prefix: "p",
+      interactiveTags: new Set(["button"]),
+    });
+    for (const customId of ["same", "same"]) {
+      const button = host.createElement("button");
+      host.insertBefore(host.container, button, undefined);
+      host.setAttr(button, "customId", customId);
+    }
+    host.setSession({ id: "session", version: 0 });
+
+    expect(host.prepareInteractionIds()).toContain("Duplicate");
+  });
+
+  it("rejects duplicate ids without a session", () => {
+    const host = new BotHost({
+      name: "test",
+      prefix: "p",
+      interactiveTags: new Set(["button"]),
+    });
+    for (const customId of ["same", "same"]) {
+      const button = host.createElement("button");
+      host.insertBefore(host.container, button, undefined);
+      host.setAttr(button, "customId", customId);
+    }
+
+    expect(host.prepareInteractionIds()).toContain("Duplicate");
+  });
+
   it("resumes a tree from a snapshot in a fresh mount", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {

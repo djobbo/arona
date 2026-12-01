@@ -1,9 +1,18 @@
 import { Renderer } from "@effect/ui";
-import { Cause, Deferred, Effect, Exit, type Layer as LayerType, Schema, Scope } from "effect";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Option,
+  type Layer as LayerType,
+  Schema,
+  Scope,
+} from "effect";
 import {
   BotMessageRoot,
+  MessageRootClient,
   type MessageRenderOptions,
-  type MessageRootClient,
   type RootSession,
 } from "./index";
 import type { MessageTarget } from "./target";
@@ -20,25 +29,65 @@ export class MessageMountError extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
-export interface MountBotMessageOptions<Host, Message, Snapshot, Interaction, Props, R = never> {
+export interface MountBotMessageOptions<
+  Host,
+  Message,
+  Snapshot,
+  Interaction,
+  Props,
+  R = never,
+  E = never,
+> {
   readonly component: AnyComponent;
   readonly props: Props;
   readonly host: Host;
   readonly target: MessageTarget<Message, Snapshot>;
   readonly container: unknown;
   /** Renderer, host and application layers for this message. */
-  readonly layer: LayerType.Layer<R, never, never>;
+  readonly layer: LayerType.Layer<any, E, R>;
   readonly onInteraction: (
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
   ) => Effect.Effect<void>;
-  readonly client: MessageRootClient | undefined;
   readonly renderOptions: MessageRenderOptions;
   /** Models from `Root.snapshot` to resume instead of calling `init`. */
   readonly state?: Renderer.State | undefined;
-  /** Binds the root to a resumable message session. */
+  /** Binds the root and host to a resumable message session. */
   readonly session?: RootSession | undefined;
 }
+
+/**
+ * Scoped form of `mountBotMessage`: the root closes when the surrounding Scope
+ * closes.
+ */
+export const mountBotMessageScoped = <
+  Host,
+  Message,
+  Snapshot,
+  Interaction,
+  Props,
+  R = never,
+  E = never,
+>(
+  options: MountBotMessageOptions<Host, Message, Snapshot, Interaction, Props, R, E>,
+): Effect.Effect<
+  {
+    readonly message: Message;
+    readonly root: BotMessageRoot<Host, Message, Snapshot, Interaction>;
+  },
+  MessageTargetError | MessageMountError | E,
+  R | Scope.Scope
+> => Effect.acquireRelease(mountBotMessage(options), ({ root }) => root.close);
+
+interface SessionBindable {
+  setSession(session: RootSession): void;
+}
+
+const isSessionBindable = (value: unknown): value is SessionBindable =>
+  typeof value === "object" &&
+  value !== null &&
+  "setSession" in value &&
+  typeof (value as { setSession?: unknown }).setSession === "function";
 
 const textField = (value: unknown, field: string): string | undefined => {
   if (typeof value !== "object" || value === null) return undefined;
@@ -58,24 +107,30 @@ const componentNameOf = (component: unknown): string => textField(component, "na
  * closable root. Closing the root closes the Scope, which releases the
  * renderer, query cache, target fiber and every Layer built for the message.
  */
-export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R = never>(
-  options: MountBotMessageOptions<Host, Message, Snapshot, Interaction, Props, R>,
+export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R = never, E = never>(
+  options: MountBotMessageOptions<Host, Message, Snapshot, Interaction, Props, R, E>,
 ): Effect.Effect<
   {
     readonly message: Message;
     readonly root: BotMessageRoot<Host, Message, Snapshot, Interaction>;
   },
-  MessageTargetError | MessageMountError,
+  MessageTargetError | MessageMountError | E,
   R
 > =>
   Effect.gen(function* () {
-    const { target, host, container, layer, onInteraction, client } = options;
+    const { target, host, container, layer, onInteraction } = options;
     const platform = platformOf(host);
     const component = componentNameOf(options.component);
     const attributes = {
       "messaging.system": platform,
       "arona.component": component,
     };
+
+    const contextualClient = yield* Effect.serviceOption(MessageRootClient);
+    const client = Option.getOrUndefined(contextualClient);
+    if (options.session !== undefined && isSessionBindable(host)) {
+      host.setSession(options.session);
+    }
 
     const scope = yield* Scope.make();
 
@@ -119,7 +174,7 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
 
       yield* count(TelemetryMetrics.messagesMounted, 1, attributes);
 
-      const root = new BotMessageRoot<Host, Message, Snapshot, Interaction>({
+      const root = BotMessageRoot.make<Host, Message, Snapshot, Interaction>({
         scope,
         host,
         target,

@@ -1,15 +1,14 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import { d1SessionStore, type D1DatabaseLike, type KVNamespaceLike } from "@arona/store-cloudflare";
+import { D1, type D1DatabaseLike, type KVNamespaceLike } from "@arona/store-cloudflare";
 import {
   createInteractionsHandler,
   DiscordWorkerClient,
   DiscordRest,
   type WorkerCommand,
 } from "@arona/platform-discord/worker";
-import { Effect, Layer, Option, Redacted } from "effect";
+import { Context, Effect, Layer, Option, Redacted } from "effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-
 /** The env values the Worker reads at runtime. */
 export interface DiscordCloudflareRuntimeEnv {
   readonly DB: D1DatabaseLike;
@@ -26,11 +25,19 @@ export interface DiscordCloudflareBindings {
   readonly BUILD_ID?: string | undefined;
 }
 
-export interface DiscordCloudflareClientContext {
-  readonly db: D1DatabaseLike;
-  readonly kv?: KVNamespaceLike | undefined;
-  readonly env: DiscordCloudflareRuntimeEnv;
+/** The bound Cloudflare resources available to a custom client layer. */
+export interface CloudflareBindingValues {
+  readonly DB: D1DatabaseLike;
+  readonly KV?: KVNamespaceLike | undefined;
+  readonly DISCORD_APP_TOKEN: Redacted.Redacted<string>;
+  readonly DISCORD_PUBLIC_KEY: string;
+  readonly BUILD_ID?: string | undefined;
 }
+
+export class CloudflareBindings extends Context.Service<
+  CloudflareBindings,
+  CloudflareBindingValues
+>()("@arona/platform-discord-alchemy/CloudflareBindings") {}
 
 export interface DiscordCloudflareWorkerOptions {
   /** Usually `import.meta.url` from the file exporting this Worker. */
@@ -43,9 +50,13 @@ export interface DiscordCloudflareWorkerOptions {
   /** Defaults to a D1-backed `DiscordWorkerClient` with these commands. */
   readonly commands?: ReadonlyArray<WorkerCommand>;
   /** Override how the client is built from the bound D1/KV resources. */
-  readonly client?: (
-    context: DiscordCloudflareClientContext,
-  ) => import("@arona/platform-discord/worker").DiscordClientShape;
+  readonly clientLayer?:
+    | Layer.Layer<
+        import("@arona/platform-discord/worker").DiscordWorkerClient,
+        never,
+        CloudflareBindings
+      >
+    | undefined;
   readonly env: DiscordCloudflareBindings;
   readonly compatibility?:
     | {
@@ -125,17 +136,19 @@ const workerEnv = (options: DiscordCloudflareWorkerOptions) => ({
 const clientLayer = (
   options: DiscordCloudflareWorkerOptions,
   runtime: DiscordCloudflareRuntimeEnv,
-) =>
-  options.client === undefined
-    ? DiscordWorkerClient.layer({
-        sessions: d1SessionStore(runtime.DB),
-        build: Option.fromNullishOr(runtime.BUILD_ID),
-        commands: options.commands ?? [],
-      })
-    : Layer.succeed(
-        DiscordWorkerClient,
-        options.client({ db: runtime.DB, kv: runtime.KV, env: runtime }),
-      );
+) => {
+  const bindings = Layer.succeed(CloudflareBindings, {
+    ...runtime,
+    DISCORD_APP_TOKEN: Redacted.make(runtime.DISCORD_APP_TOKEN),
+  });
+  if (options.clientLayer !== undefined) {
+    return options.clientLayer.pipe(Layer.provide(bindings), Layer.orDie);
+  }
+  return DiscordWorkerClient.layer({
+    build: Option.fromNullishOr(runtime.BUILD_ID),
+    commands: options.commands ?? [],
+  }).pipe(Layer.provide(D1.layer(runtime.DB, { migrate: false })), Layer.orDie);
+};
 
 const fetchHandler = (
   handler: ReturnType<typeof createInteractionsHandler>,
@@ -156,16 +169,17 @@ const fetchHandler = (
 const workerModule = (
   runtime: DiscordCloudflareRuntimeEnv,
   workerLayer: Layer.Layer<any, never, never>,
-) =>
-  Effect.gen(function* () {
+) => ({
+  fetch: Effect.gen(function* () {
     const rest = yield* DiscordRest;
     const client = yield* DiscordWorkerClient;
     const handler = createInteractionsHandler({
       client,
       publicKey: runtime.DISCORD_PUBLIC_KEY,
     });
-    return { fetch: fetchHandler(handler, rest) };
-  }).pipe(Effect.provide(workerLayer));
+    return yield* fetchHandler(handler, rest);
+  }).pipe(Effect.provide(workerLayer), Effect.scoped),
+});
 
 export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
   Cloudflare.Worker(
@@ -177,6 +191,12 @@ export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
     },
     Effect.gen(function* () {
       const runtime = requireEnv(yield* Cloudflare.WorkerEnvironment);
-      return yield* workerModule(runtime, clientLayer(options, runtime));
-    }).pipe(Effect.provide(DiscordRest.layer({ token: options.env.DISCORD_APP_TOKEN }))),
+      return workerModule(
+        runtime,
+        Layer.merge(
+          clientLayer(options, runtime),
+          DiscordRest.layerFetch({ token: options.env.DISCORD_APP_TOKEN }),
+        ),
+      );
+    }),
   );

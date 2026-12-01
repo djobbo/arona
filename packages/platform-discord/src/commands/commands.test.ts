@@ -75,9 +75,10 @@ describe("reload command helpers", () => {
   it("does not fetch a guild name without a dev guild", async () => {
     await expect(
       Effect.runPromise(
-        fetchGuildName({ devGuildId: Option.none() }).pipe(
-          Effect.provide(DiscordRest.layer({ token: Redacted.make("t") })),
-        ),
+        Effect.gen(function* () {
+          const rest = yield* DiscordRest;
+          return yield* fetchGuildName({ devGuildId: Option.none(), rest });
+        }).pipe(Effect.provide(DiscordRest.layerFetch({ token: Redacted.make("t") }))),
       ),
     ).resolves.toBeUndefined();
   });
@@ -178,7 +179,7 @@ describe("SlashCommand", () => {
   });
 
   it("creates a resumable session when the client has a store", async () => {
-    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
+    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
 
     const CommandView = Discord.component({
       name: "SessionCommandView",
@@ -198,11 +199,13 @@ describe("SlashCommand", () => {
       },
       component: CommandView,
     });
-    const client = makeDiscordClient({
-      sessions: store,
-      commands: [command],
-      build: Option.none(),
-    });
+    const client = makeDiscordClient(
+      {
+        commands: [command],
+        build: Option.none(),
+      },
+      store,
+    );
 
     const channel = new FakeChannel();
     await Effect.runPromise(
@@ -229,7 +232,7 @@ describe("SlashCommand", () => {
   });
 
   it("resumes a command message after the client restarts", async () => {
-    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
+    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
 
     const Clicked = UiSchema.TaggedEnum({ Clicked: {} });
     const View = Discord.component({
@@ -259,7 +262,7 @@ describe("SlashCommand", () => {
     });
 
     const makeClient = () =>
-      makeDiscordClient({ sessions: store, commands: [command], build: Option.none() });
+      makeDiscordClient({ commands: [command], build: Option.none() }, store);
 
     const first = makeClient();
     const channel = new FakeChannel();
@@ -315,7 +318,7 @@ describe("SlashCommand", () => {
   });
 
   it("provides the command layer when a session resumes", async () => {
-    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
+    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
 
     class Greeting extends Context.Service<Greeting, { readonly value: string }>()(
       "commands.test/Greeting",
@@ -363,14 +366,16 @@ describe("SlashCommand", () => {
         }),
     });
 
-    const command = SlashCommand.make("label", {
-      description: "Load a label",
-      component: View,
-      layer: LoadGreeting.layer.pipe(Layer.provide(Layer.succeed(Greeting, { value: "hello" }))),
-    });
+    const command = SlashCommand.provide(
+      SlashCommand.make("label", {
+        description: "Load a label",
+        component: View,
+      }),
+      LoadGreeting.layer.pipe(Layer.provide(Layer.succeed(Greeting, { value: "hello" }))),
+    );
 
     const makeClient = () =>
-      makeDiscordClient({ sessions: store, commands: [command], build: Option.none() });
+      makeDiscordClient({ commands: [command], build: Option.none() }, store);
 
     const first = makeClient();
     const channel = new FakeChannel();

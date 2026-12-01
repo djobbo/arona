@@ -71,31 +71,43 @@ const fail = (message: string, cause: unknown): SessionStoreError =>
 const changesOf = (result: D1ResultLike): number =>
   result.meta?.changes ?? result.meta?.rows_written ?? 0;
 
-const rowToSession = (row: Row): MessageSession => {
-  const message =
-    row.message_id === null
-      ? undefined
-      : {
-          id: row.message_id,
-          ...(row.channel_id === null ? {} : { channelId: row.channel_id }),
-          ...(row.guild_id === null ? {} : { guildId: row.guild_id }),
-        };
-  return Schema.decodeSync(MessageSessionSchema)({
-    id: row.id,
-    version: row.version,
-    status: row.status,
-    component: row.component,
-    build: row.build,
-    props: JSON.parse(row.props),
-    state: row.state === null || row.state === "" ? undefined : JSON.parse(row.state),
-    ...(message === undefined ? {} : { message }),
-    ephemeral: row.ephemeral === 1,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    ...(row.expires_at === null ? {} : { expiresAt: row.expires_at }),
-    ...(row.last_interaction_id === null ? {} : { lastInteractionId: row.last_interaction_id }),
+const rowToSession = (row: Row): Effect.Effect<MessageSession, SessionStoreError> =>
+  Effect.gen(function* () {
+    const message =
+      row.message_id === null
+        ? undefined
+        : {
+            id: row.message_id,
+            ...(row.channel_id === null ? {} : { channelId: row.channel_id }),
+            ...(row.guild_id === null ? {} : { guildId: row.guild_id }),
+          };
+    const props = yield* Effect.try({
+      try: () => JSON.parse(row.props),
+      catch: (cause) => fail(`D1 props failed to parse: ${row.id}`, cause),
+    });
+    const state =
+      row.state === null || row.state === ""
+        ? undefined
+        : yield* Effect.try({
+            try: () => JSON.parse(row.state as string),
+            catch: (cause) => fail(`D1 state failed to parse: ${row.id}`, cause),
+          });
+    return yield* Schema.decodeEffect(MessageSessionSchema)({
+      id: row.id,
+      version: row.version,
+      status: row.status,
+      component: row.component,
+      build: row.build,
+      props,
+      state,
+      ...(message === undefined ? {} : { message }),
+      ephemeral: row.ephemeral === 1,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      ...(row.expires_at === null ? {} : { expiresAt: row.expires_at }),
+      ...(row.last_interaction_id === null ? {} : { lastInteractionId: row.last_interaction_id }),
+    }).pipe(Effect.mapError((cause) => fail(`D1 session row failed to decode: ${row.id}`, cause)));
   });
-};
 
 const nowMillis = (): number => DateTime.toEpochMillis(DateTime.nowUnsafe());
 
@@ -189,7 +201,11 @@ const getRow = (
   id: string,
 ): Effect.Effect<Option.Option<MessageSession>, SessionStoreError> =>
   first<Row>(db, `SELECT ${COLUMNS} FROM ${TABLE} WHERE id = ?`, [id]).pipe(
-    Effect.map((row) => Option.fromNullishOr(row === null ? undefined : rowToSession(row))),
+    Effect.flatMap((row) =>
+      row === null
+        ? Effect.succeed(Option.none<MessageSession>())
+        : rowToSession(row).pipe(Effect.asSome),
+    ),
   );
 
 const conflictOrMissing = (
@@ -209,8 +225,18 @@ const conflictOrMissing = (
 
 /** Applies the store schema. Alchemy can apply this at deploy instead. */
 export const migrateD1 = (db: D1DatabaseLike): Effect.Effect<void, SessionStoreError> =>
-  Effect.forEach(DDL, (statement) => run(db, statement).pipe(Effect.asVoid), {
-    discard: true,
+  Effect.gen(function* () {
+    yield* Effect.forEach(DDL, (statement) => run(db, statement).pipe(Effect.asVoid), {
+      discard: true,
+    });
+    const columns = yield* all<{ readonly name: string }>(db, `PRAGMA table_info(${TABLE})`);
+    const names = new Set(columns.map((column) => column.name));
+    if (!names.has("lease_owner")) {
+      yield* run(db, `ALTER TABLE ${TABLE} ADD COLUMN lease_owner TEXT`).pipe(Effect.asVoid);
+    }
+    if (!names.has("lease_until")) {
+      yield* run(db, `ALTER TABLE ${TABLE} ADD COLUMN lease_until INTEGER`).pipe(Effect.asVoid);
+    }
   });
 
 /** The D1-backed session store for an existing database. */
@@ -386,14 +412,17 @@ export const d1SessionStore = (
            LIMIT ?`,
         [clock(), after, limit],
       ).pipe(
-        Effect.map((rows) => {
-          const sessions = rows.map(rowToSession);
-          const last = sessions[sessions.length - 1];
-          return {
-            sessions,
-            ...(sessions.length === limit && last !== undefined ? { cursor: last.id } : {}),
-          };
-        }),
+        Effect.flatMap((rows) =>
+          Effect.forEach(rows, rowToSession, { concurrency: 1 }).pipe(
+            Effect.map((sessions) => {
+              const last = sessions[sessions.length - 1];
+              return {
+                sessions,
+                ...(sessions.length === limit && last !== undefined ? { cursor: last.id } : {}),
+              };
+            }),
+          ),
+        ),
       );
     }),
 
@@ -447,11 +476,17 @@ export const d1SessionStore = (
 /** A Layer for the D1-backed store. */
 export const layerD1 = (
   db: D1DatabaseLike,
-  options: { readonly migrate?: boolean } = {},
-): Layer.Layer<MessageSessionStore, SessionStoreError> =>
-  Layer.effect(
+  options: { readonly migrate?: boolean; readonly clock?: (() => number) | undefined } = {},
+): Layer.Layer<MessageSessionStore, SessionStoreError> => {
+  const store = () => d1SessionStore(db, options.clock ?? nowMillis);
+  return Layer.effect(
     MessageSessionStore,
-    options.migrate === true
-      ? migrateD1(db).pipe(Effect.as(d1SessionStore(db)))
-      : Effect.succeed(d1SessionStore(db)),
+    options.migrate === false ? Effect.succeed(store()) : migrateD1(db).pipe(Effect.as(store())),
   );
+};
+
+/** The canonical D1 namespace layer. */
+export const layer = layerD1;
+
+/** A caller-owned D1 binding layer. */
+export const layerFrom = layerD1;

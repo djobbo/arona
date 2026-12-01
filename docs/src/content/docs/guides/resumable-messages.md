@@ -37,20 +37,22 @@ The store is a Layer. `layerFile` is portable and requires Effect's
 `FileSystem`/`Path` services; `layerFileNode` wires Node's implementations:
 
 ```ts
-import { MessageSessionStore, layerMemory } from "@arona/core";
+import { layerMemory } from "@arona/core";
 import { layerFileNode } from "@arona/core/node";
-import { layerSqlite, openSqlite } from "@arona/store-sqlite";
-import { Effect } from "effect";
+import { layerSqliteFile } from "@arona/store-sqlite";
 
 // Tests and a single gateway process.
-const memory = layerMemory;
+const memory = layerMemory();
 
 // Local development, one writer process.
 const files = layerFileNode("./.arona/sessions");
 
-// One Node process, SQL compare-and-swap. Same schema as the D1 store.
-const sqlite = layerSqlite(openSqlite("./.arona/sessions.sqlite"), { migrate: true });
+// One Node process, SQL compare-and-swap. Opens, migrates and closes the file.
+const sqlite = layerSqliteFile("./.arona/sessions.sqlite");
 ```
+
+A client layer reads `MessageSessionStore` from the context when it is present,
+so providing the store layer to the client is all it takes to enable resume.
 
 Every implementation provides `create`, `get`, `update` (version CAS),
 `setState`, `attachMessage`, `findByMessage`, `close`, `sweep`, and
@@ -77,10 +79,10 @@ const resumeAll = Effect.gen(function* () {
 
 ```ts
 import { mountSessionMessage } from "@arona/platform-discord";
+import { layerFileNode } from "@arona/core/node";
 import { Effect } from "effect";
 
-const sessions =
-  yield * MessageSessionStore.pipe(Effect.provide(layerFileNode("./.arona/sessions")));
+const sessions = layerFileNode("./.arona/sessions");
 
 const { root, session } =
   yield *
@@ -89,11 +91,10 @@ const { root, session } =
     Counter,
     {},
     {
-      store: sessions,
       componentKey: "counter",
       sessionProps: {}, // must be serialisable for a durable store
     },
-  );
+  ).pipe(Effect.provide(sessions));
 
 // Later, after a restart, pass the loaded record and the existing message:
 yield *
@@ -102,13 +103,12 @@ yield *
     Counter,
     {},
     {
-      store: sessions,
       componentKey: "counter",
       session,
       resume: interaction.message,
       skipInitial: true,
     },
-  );
+  ).pipe(Effect.provide(sessions));
 ```
 
 The first mount sends the message and stores its initial state at version `0`.
@@ -132,16 +132,19 @@ const clientLayer = DiscordGatewayClient.layer({
   clientId: config.clientId,
   intents: [Intent.Guilds],
   devGuildId: Option.none(),
-  sessions,
   build: config.build,
-});
+}).pipe(Layer.provide(layerSqliteFile("./.arona/sessions.sqlite")));
 
 // Inside your effect:
 const client = yield * DiscordGatewayClient;
 client.registerComponent("counter", Counter);
 ```
 
-With a store on the client:
+`DiscordGatewayClient.layer` requires a `MessageSessionStore`. Use
+`DiscordGatewayClient.layerEphemeral` when the bot does not need resume.
+Two clients that need different stores should be built from separate layers.
+
+With a store in the layer context:
 
 - slash commands built with `SlashCommand.make` use `mountSessionMessage`;
   their stored props are `{ params }`, and the current interaction is restored
@@ -194,14 +197,16 @@ Endpoint URL. It verifies the Ed25519 signature, answers `PING`, and feeds the
 shared core and session store through `DiscordWorkerClient`:
 
 ```ts
-import { createInteractionsHandler } from "@arona/platform-discord";
+import { createInteractionsHandler, DiscordRest } from "@arona/platform-discord";
 import { DiscordWorkerClient } from "@arona/platform-discord/worker";
 
-const clientLayer = DiscordWorkerClient.layer({
-  sessions,
-  build: config.build,
-  commands: [],
-});
+const clientLayer = Layer.merge(
+  DiscordWorkerClient.layer({
+    build: config.build,
+    commands: [],
+  }).pipe(Layer.provide(sqlite)),
+  DiscordRest.layerFetch({ token: config.token }),
+);
 
 const handler = (request: Request) =>
   Effect.gen(function* () {

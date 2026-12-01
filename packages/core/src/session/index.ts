@@ -47,10 +47,10 @@ export {
 } from "./advance";
 
 /** A per-process store, useful for tests and a single gateway. */
-export const layerMemory: Layer.Layer<MessageSessionStore> = Layer.effect(
-  MessageSessionStore,
-  memoryStore(),
-);
+export const layerMemory = (
+  options: { readonly clock?: (() => number) | undefined } = {},
+): Layer.Layer<MessageSessionStore> =>
+  Layer.effect(MessageSessionStore, memoryStore(options.clock ?? nowMillis));
 
 /** A memory store with an injected clock, for deterministic tests. */
 export const makeMemoryStore = (
@@ -60,8 +60,9 @@ export const makeMemoryStore = (
 /** A directory of JSON session files. */
 export const layerFile = (
   directory: string,
+  options: { readonly clock?: (() => number) | undefined } = {},
 ): Layer.Layer<MessageSessionStore, SessionStoreError, FileSystemService | PathService> =>
-  Layer.effect(MessageSessionStore, fileStore(directory));
+  Layer.effect(MessageSessionStore, fileStore(directory, options.clock ?? nowMillis));
 
 /** A file store with an injected clock, for deterministic tests. */
 export const makeFileStore = (

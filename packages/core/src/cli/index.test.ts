@@ -28,7 +28,7 @@ describe("arona CLI", () => {
             Effect.succeed({
               process: null,
               stop: Effect.void,
-              wait: Effect.never,
+              wait: Effect.void,
             }),
           );
           const exit = yield* Effect.exit(run(["dev", "src/index.ts"], { dev }));

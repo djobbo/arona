@@ -1,6 +1,6 @@
 import { layerMemory, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
 import { UiSchema } from "@effect/ui";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import {
   ActionRow,
@@ -25,8 +25,9 @@ import {
 } from "../testing";
 import type { WorkerInteractionRef } from "../types";
 import * as Discord from "../vocabulary";
-import { type DiscordClientShape, makeDiscordClient } from "../client/core";
+import { type DiscordClientShape, makeDiscordClient, type MessageRootLike } from "../client/core";
 import { SlashCommand } from "../commands/slash-command";
+import { DiscordWorkerClient } from "./index";
 
 const CounterMessage = UiSchema.TaggedEnum({ Clicked: {} });
 
@@ -58,7 +59,7 @@ const textOf = (payload: unknown): string | undefined =>
   findComponent(payload, (component) => component.type === 10)?.content as string | undefined;
 
 const memoryStore = (): Promise<MessageSessionStoreShape> =>
-  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
+  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
 
 const fakeMessage = (edits: unknown[]) => ({
   id: "message",
@@ -209,7 +210,7 @@ describe("Worker profile", () => {
 
   it("resumes a session in the Worker client after a restart", async () => {
     const store = await memoryStore();
-    const client = makeDiscordClient({ sessions: store, build: Option.some("test") });
+    const client = makeDiscordClient({ build: Option.some("test") }, store);
     client.registerComponent("WorkerCounter", Counter as AnyComponent);
 
     const channel = new FakeChannel();
@@ -222,14 +223,14 @@ describe("Worker profile", () => {
         } satisfies WorkerInteractionRef,
         Counter,
         {},
-        { store, componentKey: "WorkerCounter", sessionProps: {} },
-      ),
+        { componentKey: "WorkerCounter", sessionProps: {} },
+      ).pipe(Effect.provideService(MessageSessionStore, store)),
     );
     const customId = findButtonCustomId(channel.sent[0]);
     await Effect.runPromise(first.root.close);
-    await Effect.runPromise(client.releaseSessionRoots);
+    await Effect.runPromise(client.closeRoots);
 
-    const restarted = makeDiscordClient({ sessions: store, build: Option.some("test") });
+    const restarted = makeDiscordClient({ build: Option.some("test") }, store);
     restarted.registerComponent("WorkerCounter", Counter as AnyComponent);
     const edits: unknown[] = [];
     await Effect.runPromise(
@@ -238,14 +239,50 @@ describe("Worker profile", () => {
     expect(textOf(edits[0])).toBe("# Count: 1");
   });
 
+  it("takes the session store from the context", async () => {
+    const store = await memoryStore();
+    const client = await Effect.runPromise(
+      Effect.service(DiscordWorkerClient).pipe(
+        Effect.provide(
+          DiscordWorkerClient.layer().pipe(
+            Layer.provide(Layer.succeed(MessageSessionStore, store)),
+          ),
+        ),
+      ),
+    );
+
+    expect(client.sessions).toBe(store);
+  });
+
+  it("closes message roots when the layer scope ends", async () => {
+    let closed = false;
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const client = yield* DiscordWorkerClient;
+        client.addRoot({
+          uuid: "root-scope",
+          close: Effect.sync(() => {
+            closed = true;
+          }),
+          interactionListener: () => Effect.void,
+        } satisfies MessageRootLike);
+      }).pipe(Effect.scoped, Effect.provide(DiscordWorkerClient.layerEphemeral())),
+    );
+
+    expect(closed).toBe(true);
+  });
+
   it("mounts a component from a plain Worker command descriptor", async () => {
     const store = await memoryStore();
     const command = SlashCommand.make("counter", { description: "Count", component: Counter });
-    const client = makeDiscordClient({
-      sessions: store,
-      commands: [command],
-      build: Option.none(),
-    });
+    const client = makeDiscordClient(
+      {
+        commands: [command],
+        build: Option.none(),
+      },
+      store,
+    );
     expect(client.commands[0]?.json).toMatchObject({ name: "counter" });
 
     const channel = new FakeChannel();
@@ -273,5 +310,12 @@ describe("Worker profile", () => {
 
     const active = (await Effect.runPromise(store.listActive({ limit: 10 }))).sessions;
     expect(active[0]?.component).toBe("counter");
+
+    const customId = findButtonCustomId(channel.sent[0]);
+    const edits: unknown[] = [];
+    await Effect.runPromise(
+      client.handleInteraction(fakeInteraction(client, customId, fakeMessage(edits))),
+    );
+    expect(textOf(channel.edits[0])).toBe("# Count: 1");
   });
 });

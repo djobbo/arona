@@ -22,7 +22,7 @@ describe("templatePackageJson", () => {
       "@arona/core": LOCAL_PACKAGE_VERSION,
       "@arona/platform-discord": LOCAL_PACKAGE_VERSION,
       effect: "4.1.6",
-      "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@fb618d45fb6d",
+      "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746",
     });
     expect(result.devDependencies).toEqual({
       typescript: "^5.8.3",

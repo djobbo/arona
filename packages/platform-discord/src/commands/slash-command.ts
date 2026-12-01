@@ -1,4 +1,5 @@
 import type { Component } from "@effect/ui";
+import { MessageSessionStore } from "@arona/core";
 import { Effect, Layer, Schema } from "effect";
 import { mountMessageWith, mountSessionMessageWith } from "../render/session";
 import type { CommandClient, RegisteredCommand } from "../client/core";
@@ -495,6 +496,7 @@ export interface ImplementedSlashCommand<
 > extends RegisteredCommand<SlashCommandJson> {
   readonly name: Name;
   readonly contract: SlashCommandContract<Name, Params>;
+  readonly component: Component.Any;
 }
 
 class InvalidCommandParams extends Schema.TaggedError<
@@ -554,12 +556,11 @@ export const bind = <Name extends string, Params>(
       if (client.sessions !== undefined) {
         client.registerComponent(contract.name, Host, { decodeProps });
         yield* mountSessionMessageWith(client.wire, interaction, Host, props, {
-          store: client.sessions,
           componentKey: contract.name,
           sessionProps: { params },
           build: client.build,
           ...(options.layer === undefined ? {} : { layer: options.layer }),
-        }).pipe(Effect.asVoid);
+        }).pipe(Effect.provideService(MessageSessionStore, client.sessions), Effect.asVoid);
         return;
       }
 
@@ -575,6 +576,7 @@ export const bind = <Name extends string, Params>(
   return {
     name: contract.name,
     contract,
+    component: options.component,
     json: contract.toJSON(),
     session: {
       key: contract.name,
@@ -585,6 +587,13 @@ export const bind = <Name extends string, Params>(
     handler,
   };
 };
+
+/** Composes an application layer onto a command. */
+export const provide = <Name extends string, Params>(
+  command: ImplementedSlashCommand<Name, Params>,
+  layer: Layer.Layer<any, never, never>,
+): ImplementedSlashCommand<Name, Params> =>
+  bind(command.contract, { component: command.component, layer });
 
 /**
  * Declares a complete Discord slash command.
@@ -602,35 +611,31 @@ export function make<
   ComponentType extends Component.Any,
 >(
   name: Name,
-  config: SlashCommandConfig<Options> &
-    BindSlashCommandOptions & {
-      readonly options: Options;
-      readonly component: ComponentType;
-    } & (Schema.Struct.Type<Options> extends Component.Props<ComponentType>
+  config: SlashCommandConfig<Options> & {
+    readonly options: Options;
+    readonly component: ComponentType;
+  } & (Schema.Struct.Type<Options> extends Component.Props<ComponentType>
       ? unknown
       : { readonly component: never }),
 ): ImplementedSlashCommand<Name, Schema.Struct.Type<Options>>;
 export function make<const Name extends string, ComponentType extends Component.Any>(
   name: Name,
-  config: SlashCommandConfig<{}> &
-    BindSlashCommandOptions & {
-      readonly component: ComponentType;
-    } & ({} extends Component.Props<ComponentType> ? unknown : { readonly component: never }),
+  config: SlashCommandConfig<{}> & {
+    readonly component: ComponentType;
+  } & ({} extends Component.Props<ComponentType> ? unknown : { readonly component: never }),
 ): ImplementedSlashCommand<Name, {}>;
 export function make(
   name: string,
-  config: SlashCommandConfig & BindSlashCommandOptions,
+  config: SlashCommandConfig & { readonly component: Component.Any },
 ): ImplementedSlashCommand<string, object> {
-  const { component, layer, ...contractConfig } = config;
-  return bind(declare(name, contractConfig), {
-    component,
-    ...(layer === undefined ? {} : { layer }),
-  });
+  const { component, ...contractConfig } = config;
+  return bind(declare(name, contractConfig), { component });
 }
 
 /** The contract and implementation API for Discord slash commands. */
 export const SlashCommand = {
   make,
+  provide,
   string,
   integer,
   number,

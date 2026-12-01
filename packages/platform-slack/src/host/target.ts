@@ -7,8 +7,9 @@ import type {
   SlackBlock,
   SlackMessage,
   SlackMessageRef,
-  SlackWebClient,
+  SlackWebClientShape,
 } from "../types";
+import { SlackWebClient } from "../client";
 
 /** The Slack message target for one rendered message. */
 export type SlackMessageTarget = BotMessageTarget<SlackMessage, ReadonlyArray<SlackBlock>>;
@@ -20,7 +21,7 @@ export type SlackMessageTarget = BotMessageTarget<SlackMessage, ReadonlyArray<Sl
  * Slack is still handling one are coalesced.
  */
 export const makeSlackMessageTarget = (
-  client: SlackWebClient,
+  client: SlackWebClientShape,
   ref: SlackMessageRef,
   options: MessageRenderOptions = {},
 ): SlackMessageTarget => {
@@ -107,11 +108,19 @@ export class MessageTarget extends Context.Service<MessageTarget, SlackMessageTa
   "@arona/platform-slack/MessageTarget",
 ) {
   static readonly layer = (
-    client: SlackWebClient,
     ref: SlackMessageRef,
     options: MessageRenderOptions = {},
-  ): Layer.Layer<MessageTarget> =>
-    MessageTarget.fromTarget(makeSlackMessageTarget(client, ref, options));
+  ): Layer.Layer<MessageTarget, never, SlackWebClient> =>
+    Layer.effect(
+      MessageTarget,
+      Effect.gen(function* () {
+        const client = yield* SlackWebClient;
+        return yield* Effect.acquireRelease(
+          Effect.sync(() => makeSlackMessageTarget(client, ref, options)),
+          (target) => Effect.sync(() => target.close()),
+        );
+      }),
+    );
 
   static readonly fromTarget = (target: SlackMessageTarget): Layer.Layer<MessageTarget> =>
     Layer.succeed(MessageTarget, target);

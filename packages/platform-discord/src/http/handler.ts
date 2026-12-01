@@ -1,7 +1,7 @@
 import * as dfx from "dfx/types";
 import { MessageFlags } from "dfx/types";
-import { Cause, Effect, Exit, Ref } from "effect";
-import type { InteractionsClient } from "../client/core";
+import { Cause, Context, Effect, Exit, Layer, Ref, Semaphore } from "effect";
+import { InteractionsClient, type InteractionsClientShape } from "../client/core";
 import { DiscordRest, type DiscordRestShape } from "../rest";
 import { RestInteraction } from "./interaction";
 import {
@@ -24,7 +24,7 @@ const DEFAULT_MAX_INTERACTION_BODY_BYTES = 1_048_576;
 
 /** The public HTTP handler options. */
 export interface DiscordInteractionsHandlerOptions {
-  readonly client: InteractionsClient;
+  readonly client: InteractionsClientShape;
   /** The application's Ed25519 public key, hex. */
   readonly publicKey: string;
   /**
@@ -131,7 +131,7 @@ const deferredResponse = (
     });
     const work = options.client.handleInteraction(interaction, { fresh: true }).pipe(
       Effect.ensuring(
-        options.client.releaseSessionRoots.pipe(
+        options.client.closeRoots.pipe(
           Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
         ),
       ),
@@ -168,7 +168,7 @@ const inlineResponse = (
         .handleInteraction(interaction, { fresh: true })
         .pipe(
           Effect.ensuring(
-            options.client.releaseSessionRoots.pipe(
+            options.client.closeRoots.pipe(
               Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
             ),
           ),
@@ -291,3 +291,30 @@ export const createInteractionsHandler =
       if (raw instanceof Response) return raw;
       return yield* routeInteraction(options, rest, raw, requestErrorHandler(options));
     });
+
+/** The HTTP interactions handler as a service. */
+export interface InteractionsShape {
+  handle(request: Request): Effect.Effect<Response>;
+}
+
+export class Interactions extends Context.Service<Interactions, InteractionsShape>()(
+  "@arona/platform-discord/Interactions",
+) {
+  /** Builds the handler from the client and REST services. */
+  static readonly layer = (
+    options: Omit<DiscordInteractionsHandlerOptions, "client">,
+  ): Layer.Layer<Interactions, never, InteractionsClient | DiscordRest> =>
+    Layer.effect(
+      Interactions,
+      Effect.gen(function* () {
+        const client = yield* InteractionsClient;
+        const rest = yield* DiscordRest;
+        const handler = createInteractionsHandler({ ...options, client });
+        const lock = Semaphore.makeUnsafe(1);
+        return Interactions.of({
+          handle: (request) =>
+            lock.withPermits(1)(handler(request).pipe(Effect.provideService(DiscordRest, rest))),
+        });
+      }),
+    );
+}

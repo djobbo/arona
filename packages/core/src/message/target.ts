@@ -1,4 +1,4 @@
-import { Cause, Deferred, Effect, Exit, Schema } from "effect";
+import { Cause, Deferred, Effect, Exit, Schema, type Scope } from "effect";
 import { targetMachine, transition, type TargetState } from "../state-machine";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry";
 
@@ -15,7 +15,10 @@ export class MessageTargetError extends Schema.TaggedError<
 export interface MessageTarget<Message, Snapshot> {
   /** The first platform message, once it has been created. */
   readonly ready: Effect.Effect<Message, MessageTargetError>;
-  /** Drains queued snapshots until the target closes. */
+  /**
+   * Drains queued snapshots while the target is open. The effect stays alive
+   * after `close()` so the owning mount scope controls when it ends.
+   */
   readonly run: Effect.Effect<never>;
   /** Enqueues the newest snapshot. Safe to call from a host commit. */
   queue(snapshot: Snapshot): void;
@@ -24,6 +27,16 @@ export interface MessageTarget<Message, Snapshot> {
   /** Stops future sends and fails `ready` if no message was created yet. */
   close(): void;
 }
+
+/** Scopes a target so `close()` runs when the surrounding scope closes. */
+export const acquireMessageTarget = <Message, Snapshot>(
+  target: MessageTarget<Message, Snapshot>,
+): Effect.Effect<MessageTarget<Message, Snapshot>, never, Scope.Scope> =>
+  Effect.acquireRelease(Effect.succeed(target), (current) =>
+    Effect.sync(() => {
+      current.close();
+    }),
+  );
 
 /** The shared target surface used by renderers and tests. */
 export interface BotMessageTarget<Message, Snapshot> extends MessageTarget<Message, Snapshot> {

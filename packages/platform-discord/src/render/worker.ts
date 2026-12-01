@@ -30,7 +30,7 @@ export const mountJsonMessage = <
   props: Props,
   options: MountJsonMessageOptions = {},
 ): ReturnType<typeof mountMessageWith> =>
-  mountMessageWith(options.wire ?? jsonWire, ref, component, props, options);
+  mountMessageWith(jsonWire, ref, component, props, options);
 
 /** Worker form of `mountSessionMessage`. */
 export const mountJsonSessionMessage = <
@@ -47,4 +47,4 @@ export const mountJsonSessionMessage = <
   props: Props,
   options: WorkerSessionMountOptions,
 ): ReturnType<typeof mountSessionMessageWith> =>
-  mountSessionMessageWith(options.wire ?? jsonWire, ref, component, props, options);
+  mountSessionMessageWith(jsonWire, ref, component, props, options);

@@ -48,7 +48,7 @@ const Counter = Discord.component({
 });
 
 const memoryStore = (): Promise<MessageSessionStoreShape> =>
-  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
+  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
 
 const textOf = (payload: unknown): string | undefined =>
   findComponent(payload, (component) => component.type === 10)?.content as string | undefined;
@@ -58,6 +58,11 @@ const recordOf = async (store: MessageSessionStoreShape, id: string): Promise<Me
   if (Option.isNone(found)) throw new Error(`Missing session ${id}`);
   return found.value;
 };
+
+const withStore = <A, E>(
+  effect: Effect.Effect<A, E, MessageSessionStore>,
+  store: MessageSessionStoreShape,
+) => effect.pipe(Effect.provideService(MessageSessionStore, store));
 
 const fakeMessage = (edits: unknown[]) => ({
   id: "message",
@@ -100,11 +105,14 @@ describe("resumable messages", () => {
     const store = await memoryStore();
     const channel = new FakeChannel();
     const { message, root, session } = await Effect.runPromise(
-      mountSessionMessage(
-        channel.asRef(),
-        Counter,
-        {},
-        { store, componentKey: "SessionCounter", sessionProps: {} },
+      withStore(
+        mountSessionMessage(
+          channel.asRef(),
+          Counter,
+          {},
+          { componentKey: "SessionCounter", sessionProps: {} },
+        ),
+        store,
       ),
     );
 
@@ -128,19 +136,41 @@ describe("resumable messages", () => {
     await Effect.runPromise(root.close);
   });
 
+  it("reads the store from context when no store option is given", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* MessageSessionStore;
+        const channel = new FakeChannel();
+        const mounted = yield* mountSessionMessage(
+          channel.asRef(),
+          Counter,
+          {},
+          { componentKey: "SessionCounter", sessionProps: {} },
+        );
+        const record = yield* store.get(mounted.session.id);
+        return { channel, record: Option.getOrUndefined(record) };
+      }).pipe(Effect.provide(layerMemory())),
+    );
+
+    expect(result.record?.message?.id).toBe("message");
+    expect(findButtonCustomId(result.channel.sent[0])).toBe(`ar1.${result.record?.id}.0.a0`);
+  });
+
   it("resumes a message in a fresh mount and continues from its state", async () => {
     const store = await memoryStore();
     const channel = new FakeChannel();
     const first = await Effect.runPromise(
-      mountSessionMessage(
-        channel.asRef(),
-        Counter,
-        {},
-        {
-          store,
-          componentKey: "SessionCounter",
-          sessionProps: {},
-        },
+      withStore(
+        mountSessionMessage(
+          channel.asRef(),
+          Counter,
+          {},
+          {
+            componentKey: "SessionCounter",
+            sessionProps: {},
+          },
+        ),
+        store,
       ),
     );
 
@@ -152,17 +182,19 @@ describe("resumable messages", () => {
 
     const edits: unknown[] = [];
     const resumed = await Effect.runPromise(
-      mountSessionMessage(
-        channel.asRef(),
-        Counter,
-        {},
-        {
-          store,
-          componentKey: "SessionCounter",
-          session: record,
-          resume: asDiscordMessage(fakeMessage(edits)),
-          skipInitial: true,
-        },
+      withStore(
+        mountSessionMessage(
+          channel.asRef(),
+          Counter,
+          {},
+          {
+            componentKey: "SessionCounter",
+            session: record,
+            resume: asDiscordMessage(fakeMessage(edits)),
+            skipInitial: true,
+          },
+        ),
+        store,
       ),
     );
 
@@ -180,22 +212,24 @@ describe("resumable messages", () => {
     const store = await memoryStore();
     const channel = new FakeChannel();
     const initial = await Effect.runPromise(
-      mountSessionMessage(
-        channel.asRef(),
-        Counter,
-        {},
-        {
-          store,
-          componentKey: "SessionCounter",
-          sessionProps: {},
-        },
+      withStore(
+        mountSessionMessage(
+          channel.asRef(),
+          Counter,
+          {},
+          {
+            componentKey: "SessionCounter",
+            sessionProps: {},
+          },
+        ),
+        store,
       ),
     );
     const initialId = findButtonCustomId(channel.sent[0]);
     await Effect.runPromise(initial.root.close);
 
     const makeClient = () => {
-      const client = makeDiscordClient({ sessions: store, build: Option.none() });
+      const client = makeDiscordClient({ build: Option.none() }, store);
       client.registerComponent("SessionCounter", Counter as AnyComponent);
       return client;
     };

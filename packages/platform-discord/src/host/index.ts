@@ -8,6 +8,7 @@ import * as Layer from "effect/Layer";
 import type { DiscordMessageError } from "../errors";
 import { type DiscordNode } from "../node";
 import type { MessageSnapshot, ModalRequest } from "../types";
+import { nodeWire } from "../wire/node";
 import { type DiscordMessageTarget, MessageTarget } from "./target";
 import { Host } from "../vocabulary";
 import type { DiscordWire } from "../wire";
@@ -40,8 +41,6 @@ const interactiveTags = new Set([
 export interface DiscordHostOptions {
   /** Prefix for generated ids. Tests can pass a deterministic value. */
   readonly prefix?: string | undefined;
-  /** Serializer/modal adapter for the target runtime. */
-  readonly wire: DiscordWire;
   readonly onCommit?: ((snapshot: MessageSnapshot) => void) | undefined;
   /** A tree that cannot be serialized. The message is the failure reason. */
   readonly onCommitError?: ((message: string) => void) | undefined;
@@ -87,7 +86,7 @@ export class DiscordHost extends BaseBotHost {
   interaction: DiscordInteraction | null = null;
   modalShownFor: DiscordInteraction | null = null;
 
-  constructor(options: DiscordHostOptions) {
+  constructor(options: DiscordHostOptions, wire: DiscordWire = nodeWire) {
     super({
       name: "discord",
       ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
@@ -95,7 +94,7 @@ export class DiscordHost extends BaseBotHost {
     });
     this.#onCommit = options.onCommit;
     this.#onCommitError = options.onCommitError;
-    this.#wire = options.wire;
+    this.#wire = wire;
   }
 
   #indexInteractiveNodes(): void {
@@ -287,10 +286,7 @@ export class DiscordHost extends BaseBotHost {
   }
 }
 
-export interface DiscordHostLayerOptions {
-  readonly prefix?: string | undefined;
-  readonly wire: DiscordWire;
-}
+export type DiscordHostLayerOptions = Omit<DiscordHostOptions, "onCommit" | "onCommitError">;
 
 /** Creates a host wired to a message target. */
 export function create(
@@ -299,7 +295,6 @@ export function create(
 ): DiscordHost {
   return new DiscordHost({
     ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
-    wire: options.wire,
     onCommit: (snapshot) => target.queue(snapshot),
     onCommitError: (message) =>
       target.fail(
@@ -311,12 +306,24 @@ export function create(
   });
 }
 
-export function layer(
-  options: DiscordHostLayerOptions,
-): Layer.Layer<Host | Renderer.Renderer, never, MessageTarget> {
-  return DiscordHost.layer(options);
-}
-
-export function layerFor(host: DiscordHost): Layer.Layer<Host | Renderer.Renderer> {
-  return DiscordHost.layerFor(host);
+/** Creates a host for a specific wire; used by the Worker renderer. */
+export function createWithWire(
+  target: DiscordMessageTarget,
+  wire: DiscordWire,
+  options: DiscordHostLayerOptions = {},
+): DiscordHost {
+  return new DiscordHost(
+    {
+      ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
+      onCommit: (snapshot) => target.queue(snapshot),
+      onCommitError: (message) =>
+        target.fail(
+          new MessageTargetError({
+            message,
+            cause: new Error(message),
+          }),
+        ),
+    },
+    wire,
+  );
 }

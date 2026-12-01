@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
-import { type DiscordMessageTarget, makeDiscordMessageTarget } from "./target";
+import { type DiscordMessageTarget, MessageTarget, makeDiscordMessageTarget } from "./target";
 import type { MessageSnapshot, WorkerInteractionRef } from "../types";
 
 const snapshot: MessageSnapshot = { components: [], files: [] };
@@ -48,6 +48,13 @@ const withTarget = <A, E>(target: DiscordMessageTarget, effect: Effect.Effect<A,
   );
 
 describe("DiscordMessageTarget", () => {
+  it("closes the target when the layer scope ends", async () => {
+    const { ref } = interaction();
+    const target = await run(MessageTarget.pipe(Effect.provide(MessageTarget.layer(ref))));
+
+    expect(target.state).toBe("closed");
+  });
+
   it("edits an ephemeral interaction reply with editReply", () =>
     run(
       Effect.gen(function* () {

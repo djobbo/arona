@@ -33,7 +33,6 @@ export const TelemetrySpans = {
   messageInteraction: "arona.message.interaction",
   interaction: "arona.interaction",
   command: "arona.command",
-  commandAutocomplete: "arona.command.autocomplete",
   commandsReload: "arona.commands.reload",
   clientLogin: "arona.client.login",
   clientStart: "arona.client.start",
@@ -49,10 +48,8 @@ export const TelemetryMetrics = {
   messagesSent: "arona.messages.sent",
   messagesClosed: "arona.messages.closed",
   messageErrors: "arona.messages.errors",
-  renders: "arona.renders",
   interactions: "arona.interactions",
   commandsExecuted: "arona.commands.executed",
-  commandsRegistered: "arona.commands.registered",
   commandsReloaded: "arona.commands.reloaded",
   commandErrors: "arona.commands.errors",
 } as const;
@@ -123,8 +120,8 @@ export interface TelemetryConfig {
   readonly shutdownTimeout?: number | undefined;
 }
 
-/** The Layer produced by {@link layer}. */
-export type TelemetryLayer = Layer.Layer<never, never, never>;
+/** The services a telemetry layer can provide. */
+export type TelemetryLayer = Layer.Layer<Tracer.Tracer | OtlpExporter.Flusher, never, never>;
 
 const metricDescriptions: Readonly<Record<string, string>> = {
   [TelemetryMetrics.operations]: "Completed traced operations",
@@ -134,10 +131,8 @@ const metricDescriptions: Readonly<Record<string, string>> = {
   [TelemetryMetrics.messagesSent]: "Messages created or edited on a platform",
   [TelemetryMetrics.messagesClosed]: "Messages closed by their root",
   [TelemetryMetrics.messageErrors]: "Message sends that failed",
-  [TelemetryMetrics.renders]: "Host commits that serialized a snapshot",
   [TelemetryMetrics.interactions]: "Platform interactions routed to a handler",
   [TelemetryMetrics.commandsExecuted]: "Slash commands executed",
-  [TelemetryMetrics.commandsRegistered]: "Application commands registered",
   [TelemetryMetrics.commandsReloaded]: "Successful application command reloads",
   [TelemetryMetrics.commandErrors]: "Failed command executions",
 };
@@ -326,6 +321,7 @@ const processEnvConfig = Config.all({
   ARONA_SERVICE_NAME: optionalEnv("ARONA_SERVICE_NAME"),
   OTEL_SERVICE_VERSION: optionalEnv("OTEL_SERVICE_VERSION"),
   OTEL_EXPORTER_OTLP_HEADERS: optionalEnv("OTEL_EXPORTER_OTLP_HEADERS"),
+  OTEL_RESOURCE_ATTRIBUTES: optionalEnv("OTEL_RESOURCE_ATTRIBUTES"),
   ARONA_TELEMETRY_TRACES: optionalEnv("ARONA_TELEMETRY_TRACES"),
   OTEL_METRICS_EXPORTER: optionalEnv("OTEL_METRICS_EXPORTER"),
   ARONA_TELEMETRY_METRICS: optionalEnv("ARONA_TELEMETRY_METRICS"),
@@ -373,6 +369,7 @@ export const configFromEnv = (
     readBoolean(env.ARONA_TELEMETRY_CONSOLE) === true ||
     exporterList(env.OTEL_TRACES_EXPORTER)?.includes("console") === true;
   const enabled = !sdkDisabled && (explicitlyEnabled ?? (hasEndpoint || consoleEnabled));
+  const attributes = parseHeaders(env.OTEL_RESOURCE_ATTRIBUTES);
 
   return {
     enabled,
@@ -383,6 +380,7 @@ export const configFromEnv = (
     ...(logsEndpoint === undefined ? {} : { logsEndpoint }),
     serviceName: env.OTEL_SERVICE_NAME ?? env.ARONA_SERVICE_NAME ?? "arona",
     ...(env.OTEL_SERVICE_VERSION === undefined ? {} : { serviceVersion: env.OTEL_SERVICE_VERSION }),
+    ...(attributes === undefined ? {} : { attributes }),
     ...(parseHeaders(env.OTEL_EXPORTER_OTLP_HEADERS) === undefined
       ? {}
       : { headers: parseHeaders(env.OTEL_EXPORTER_OTLP_HEADERS) }),
@@ -450,14 +448,14 @@ class ConsoleSpan extends Tracer.NativeSpan {
  *
  * Spans are indented by nesting depth and include duration and attributes.
  */
-export const consoleTracerLayer: TelemetryLayer = asTelemetryLayer(
-  Layer.succeed(
-    Tracer.Tracer,
+export const consoleTracerLayer = Layer.effect(
+  Tracer.Tracer,
+  Effect.succeed(
     Tracer.make({
       span: (options) => new ConsoleSpan(options),
     }),
   ),
-);
+) as Layer.Layer<Tracer.Tracer>;
 
 /** The default OTLP/HTTP collector endpoint, used when telemetry is explicitly enabled. */
 export const defaultEndpoint = "http://localhost:4318";
@@ -556,8 +554,13 @@ const logsExporter = (
 };
 
 export const layer = (config: TelemetryConfig): TelemetryLayer => {
-  const enabled = config.enabled ?? config.console === true;
-  if (!enabled) return Layer.empty;
+  const hasEndpoint =
+    config.endpoint !== undefined ||
+    config.tracesEndpoint !== undefined ||
+    config.metricsEndpoint !== undefined ||
+    config.logsEndpoint !== undefined;
+  const enabled = config.enabled ?? (config.console === true || hasEndpoint);
+  if (!enabled) return Layer.empty as TelemetryLayer;
 
   const shared = sharedFromConfig(config);
   const exporters = [traceExporter, metricsExporter, logsExporter]
@@ -576,8 +579,18 @@ export const layer = (config: TelemetryConfig): TelemetryLayer => {
   );
 };
 
-/** Flushes buffered telemetry. Requires the exporter layer. */
-export const flush: Effect.Effect<void, never, OtlpExporter.Flusher> = Effect.flatMap(
+/** Flushes buffered telemetry when a flusher is present. */
+export const flush: Effect.Effect<void> = Effect.serviceOption(OtlpExporter.Flusher).pipe(
+  Effect.flatMap(
+    Option.match({
+      onNone: () => Effect.void,
+      onSome: (flusher) => flusher.flush,
+    }),
+  ),
+);
+
+/** Flushes buffered telemetry; requires an exporter layer. */
+export const flushRequired: Effect.Effect<void, never, OtlpExporter.Flusher> = Effect.flatMap(
   OtlpExporter.Flusher,
   (flusher) => flusher.flush,
 );
@@ -600,5 +613,6 @@ export const Telemetry = {
   count,
   histogram,
   flush,
+  flushRequired,
   describeError,
 } as const;
