@@ -52,6 +52,7 @@ export type {
   ModalSubmitValues,
 } from "./types";
 export type { DiscordClientOptions, DiscordClientShape, RegisteredCommand } from "./client/core";
+export { BuildId } from "./build";
 export { MessageRootClient } from "@arona/core";
 export type { MessageRootClientShape } from "@arona/core";
 export type { DiscordWire } from "./wire";

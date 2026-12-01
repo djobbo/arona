@@ -25,6 +25,7 @@ import { create as createHost, DiscordHost } from "../host";
 import type { DiscordInteraction, DiscordMessage } from "../model";
 import type { DiscordMessageRoot } from "../host/root";
 import { type DiscordMessageTarget, makeDiscordMessageTarget, MessageTarget } from "../host/target";
+import { BuildId } from "../build";
 import type { InteractionRef, MessageRenderOptions } from "../types";
 import type { DiscordWire } from "../wire";
 
@@ -118,6 +119,7 @@ const createSession = <Props>(
   options: SessionMountOptions,
   props: Props,
   now: number,
+  build: string,
 ): MessageSession => {
   if (options.session !== undefined) return options.session;
   return {
@@ -125,7 +127,7 @@ const createSession = <Props>(
     version: 0,
     status: "pending",
     component: options.componentKey,
-    build: options.build ?? "",
+    build,
     props: options.sessionProps ?? props,
     state: undefined,
     ephemeral: options.ephemeral ?? false,
@@ -269,7 +271,8 @@ export const mountSessionMessageWith = <
   Effect.gen(function* () {
     const store = yield* MessageSessionStore;
     const now = yield* Clock.currentTimeMillis;
-    const session = createSession(options, props, now);
+    const build = options.build ?? Option.getOrUndefined(yield* BuildId) ?? "";
+    const session = createSession(options, props, now, build);
 
     if (options.session === undefined) {
       yield* store.create(session);

@@ -11,11 +11,11 @@ export { mountJsonMessage, mountJsonSessionMessage } from "../render/worker";
 export type { MountJsonMessageOptions, WorkerSessionMountOptions } from "../render/worker";
 export * as Commands from "../commands/reload-commands";
 export * as Interactions from "../http";
-export * as Render from "../render";
+export * as Render from "../render/worker";
 export * as Rest from "../rest";
 
 import { MessageRootClient, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
-import { Context, Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer } from "effect";
 import {
   BuildId,
   type DiscordClientOptions,
@@ -63,13 +63,13 @@ export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, Di
 
   /** A resumable client; provide a `MessageSessionStore` layer. */
   static readonly layer = (
-    options: DiscordWorkerClientOptions = { build: Option.none() },
+    options: DiscordWorkerClientOptions = {},
   ): Layer.Layer<DiscordWorkerClient | MessageRootClient, never, MessageSessionStore> =>
     DiscordWorkerClient.build(options, MessageSessionStore);
 
   /** A client without a session store; messages cannot resume. */
   static readonly layerEphemeral = (
-    options: DiscordWorkerClientOptions = { build: Option.none() },
+    options: DiscordWorkerClientOptions = {},
   ): Layer.Layer<DiscordWorkerClient | MessageRootClient> =>
     DiscordWorkerClient.build(options, Effect.undefined);
 }
