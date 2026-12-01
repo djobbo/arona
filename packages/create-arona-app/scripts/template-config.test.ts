@@ -5,7 +5,7 @@ describe("templatePackageJson", () => {
   it("resolves catalogs and workspace packages for a standalone app", () => {
     const result = templatePackageJson({
       name: "example",
-      scripts: { dev: "arona dev ./src/index.ts", test: "vp test" },
+      scripts: { dev: "vp build --watch --mode development", test: "vp test" },
       dependencies: {
         "@arona/core": "workspace:*",
         "@arona/platform-discord": "workspace:*",
@@ -26,7 +26,7 @@ describe("templatePackageJson", () => {
       typescript: "^5.8.3",
       "@types/node": "^26.6.10",
     });
-    expect(result.scripts).toEqual({ dev: "arona dev ./src/index.ts" });
+    expect(result.scripts).toEqual({ dev: "vp build --watch --mode development" });
   });
 
   it("keeps concrete specs and can rename the project", () => {

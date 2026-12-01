@@ -7,32 +7,24 @@
     "type": "git",
     "url": "git+https://github.com/djobbo/arona.git"
   },
-  "bin": {
-    "arona": "bin/cli.js"
-  },
   "files": [
-    "dist",
-    "bin"
+    "dist"
   ],
   "type": "module",
-  "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "require": "./dist/index.cjs",
       "import": "./dist/index.js"
-    },
-    "./cli": {
-      "types": "./dist/cli.d.ts",
-      "require": "./dist/cli.cjs",
-      "import": "./dist/cli.js"
     },
     "./node": {
       "types": "./dist/node.d.ts",
-      "require": "./dist/node.cjs",
       "import": "./dist/node.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "import": "./dist/vite.js"
     }
   },
   "scripts": {

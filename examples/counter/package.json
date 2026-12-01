@@ -4,8 +4,8 @@
   "description": "The smallest Arona Discord bot: one slash command with a counter button",
   "type": "module",
   "scripts": {
-    "dev": "arona dev ./src/index.ts",
-    "build": "arona build ./src/index.ts",
+    "dev": "vp build --watch --mode development",
+    "build": "vp build",
     "check:types": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
@@ -15,6 +15,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
   }
 }

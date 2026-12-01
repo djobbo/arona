@@ -1,0 +1,77 @@
+import path from "node:path";
+import dotenv from "dotenv";
+import { Effect } from "effect";
+import type { Plugin } from "vite";
+import { aronaBuildConfig } from "./config";
+import { createBotSupervisor, type BotSupervisor } from "./supervisor";
+
+export interface AronaOptions {
+  /** Bot entry relative to the Vite root. */
+  readonly entry: string;
+  /** Absolute or root-relative output directory. */
+  readonly outDir?: string | undefined;
+  /** Arguments forwarded to the bot process in watch mode. */
+  readonly argv?: ReadonlyArray<string> | undefined;
+  /** Extra environment for the bot process in watch mode. */
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+}
+
+/**
+ * Wraps a bot entry as a Node SSR build and, in watch mode, keeps the built
+ * bot running. Use it with `vp build` and `vp build --watch --mode development`.
+ *
+ * Configure the entry here rather than on the command line so `vite.config.ts`
+ * is the single place a bot is described.
+ */
+export const plugin = (options: AronaOptions): Plugin => {
+  let watching = false;
+  let mode = "production";
+  let outputFile = "";
+  let supervisor: BotSupervisor | undefined;
+
+  const currentSupervisor = (): BotSupervisor => {
+    if (supervisor === undefined) {
+      supervisor = createBotSupervisor({
+        outputFile,
+        argv: options.argv,
+        env: { ...options.env, NODE_ENV: mode },
+      });
+    }
+    return supervisor;
+  };
+
+  return {
+    name: "arona",
+    apply: "build",
+    config(userConfig, env) {
+      const root = path.resolve(userConfig.root ?? process.cwd());
+      dotenv.config({ path: path.resolve(root, ".env") });
+      return aronaBuildConfig({
+        entry: path.resolve(root, options.entry),
+        mode: env.mode,
+        outDir: options.outDir,
+        root,
+      });
+    },
+    configResolved(config) {
+      watching = Boolean(config.build.watch);
+      mode = config.mode;
+      outputFile = path.resolve(config.root, config.build.outDir, "index.js");
+    },
+    buildStart() {
+      if (watching) currentSupervisor();
+    },
+    closeBundle() {
+      if (watching) currentSupervisor().restart();
+    },
+    closeWatcher() {
+      if (supervisor === undefined) return;
+      Effect.runFork(supervisor.stop);
+    },
+  };
+};
+
+/** The `@arona/core/vite` namespace. */
+const Arona = { plugin } as const;
+
+export default Arona;

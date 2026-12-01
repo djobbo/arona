@@ -1,5 +1,6 @@
 import { strict } from "@effect/tsgo/oxlint-presets";
 import { defineConfig } from "vite-plus";
+import { configDefaults } from "vite-plus/test/config";
 
 export default defineConfig({
   fmt: {},
@@ -20,5 +21,8 @@ export default defineConfig({
     },
     options: { typeAware: true, typeCheck: true },
     ignorePatterns: ["**/dist/**", "**/templates/**", "docs/**", "**/.astro/**", "**/.agents/**"],
+  },
+  test: {
+    exclude: [...configDefaults.exclude, "**/.agents/**"],
   },
 });

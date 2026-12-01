@@ -8,11 +8,8 @@ export default defineConfig({
       worker: "src/worker/index.ts",
       gateway: "src/gateway/index.ts",
     },
-    outExtensions: ({ format }) => ({
-      js: format === "es" ? ".js" : ".cjs",
-      dts: format === "es" ? ".d.ts" : ".d.cts",
-    }),
-    format: ["esm", "cjs"],
+    outExtensions: () => ({ js: ".js", dts: ".d.ts" }),
+    format: ["esm"],
     dts: true,
   },
   test: {

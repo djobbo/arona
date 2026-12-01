@@ -9,13 +9,13 @@
   },
   "type": "module",
   "scripts": {
-    "ci:install": "pnpm install --frozen-lockfile",
-    "build": "vp run -r build",
-    "dev": "vp run -r --parallel dev",
-    "test": "vp run --filter '@arona/*' build && vp run -r test",
-    "bench:store": "pnpm --filter @arona/core bench",
+    "ci:install": "vp install --frozen-lockfile",
+    "build": "vpr -r build",
+    "dev": "vpr -r --parallel dev",
+    "test": "vpr --filter '@arona/*' build && vp test",
+    "bench:store": "vpr --filter @arona/core bench",
     "check": "effect-tsgo vp check",
-    "check:types": "vp run -r check:types",
+    "check:types": "vpr -r check:types",
     "check:lint": "effect-tsgo vp lint",
     "check:deadcode": "fallow dead-code",
     "check:complexity": "fallow health",
@@ -23,9 +23,8 @@
     "fix:deadcode": "fallow fix",
     "lint": "effect-tsgo vp lint --fix",
     "fmt": "vp fmt",
-    "docs:dev": "vp run --filter docs dev",
-    "docs:build": "vp run --filter docs build",
-    "publish:dev": "vpx scripts/publish-dev.ts"
+    "docs:dev": "vpr --filter docs dev",
+    "docs:build": "vpr --filter docs build"
   },
   "devDependencies": {
     "@effect/ai-openai": "catalog:",
@@ -35,6 +34,7 @@
     "@types/node": "catalog:",
     "effect": "catalog:",
     "fallow": "^3.50.0",
+    "pkg-pr-new": "0.0.95",
     "traits": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
