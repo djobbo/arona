@@ -317,7 +317,17 @@ export const mountSessionMessageWith = <
       renderOptions: options,
       ...(session.state === undefined ? {} : { state: session.state }),
       session: { id: session.id, version: session.version },
-    });
+    }).pipe(
+      Effect.onError(() =>
+        store
+          .close(session.id)
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not close a failed session mount", cause),
+            ),
+          ),
+      ),
+    );
 
     yield* lock.withPermits(1)(
       Effect.gen(function* () {
