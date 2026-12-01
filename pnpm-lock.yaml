@@ -259,6 +259,9 @@ importers:
       fallow:
         specifier: ^3.50.0
         version: 3.51.0
+      pkg-pr-new:
+        specifier: 0.0.95
+        version: 0.0.95
       traits:
         specifier: 'catalog:'
         version: 0.5.17(@cloudflare/workers-types@5.20261129.1)(@effect/platform-node@4.1.6(effect@https://pkg.pr.new/Effect-TS/effect/effect@83ea661b2(patch_hash=de82e1540b6f8507345e33d82ed8a92dc3c68358aa5df7c1956a41f9bc8bf9a8))(redis@6.4.0))(@effect/sql-d1@4.1.7(effect@https://pkg.pr.new/Effect-TS/effect/effect@83ea661b2(patch_hash=de82e1540b6f8507345e33d82ed8a92dc3c68358aa5df7c1956a41f9bc8bf9a8)))(@libsql/client@0.18.0)(effect@https://pkg.pr.new/Effect-TS/effect/effect@83ea661b2(patch_hash=de82e1540b6f8507345e33d82ed8a92dc3c68358aa5df7c1956a41f9bc8bf9a8))(zod@4.6.7)
@@ -4229,6 +4232,10 @@ packages:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
 
+  pkg-pr-new@0.0.95:
+    resolution: {integrity: sha512-rpuo5k4FIEHW7A84KBGE4iNTbBxX1+ehtKSKOeRXWuxdIEQCOhSg1X8Wop0Hpn+/YYH1AoKTkHg7RZqsdsZ2zQ==}
+    hasBin: true
+
   pngjs@7.0.0:
     resolution: {integrity: sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow==}
     engines: {node: '>=14.19.0'}
@@ -7843,6 +7850,8 @@ snapshots:
   picomatch@2.3.2: {}
 
   picomatch@4.0.7: {}
+
+  pkg-pr-new@0.0.95: {}
 
   pngjs@7.0.0: {}
 
