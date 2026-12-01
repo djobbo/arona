@@ -468,13 +468,13 @@ export const sqliteSessionStore = (
 /** A Layer for an already-open SQLite database. */
 export const layerSqlite = (
   db: DatabaseSync,
-  options: { readonly migrate?: boolean } = {},
+  options: { readonly migrate?: boolean; readonly clock?: (() => number) | undefined } = {},
 ): Layer.Layer<MessageSessionStore, SessionStoreError> =>
   Layer.effect(
     MessageSessionStore,
     options.migrate === true
-      ? migrateSqlite(db).pipe(Effect.as(sqliteSessionStore(db)))
-      : Effect.succeed(sqliteSessionStore(db)),
+      ? migrateSqlite(db).pipe(Effect.as(sqliteSessionStore(db, options.clock ?? nowMillis)))
+      : Effect.succeed(sqliteSessionStore(db, options.clock ?? nowMillis)),
   );
 
 /**
@@ -487,7 +487,7 @@ export const layerSqlite = (
  */
 export const layerSqliteFile = (
   filename: string,
-  options: { readonly migrate?: boolean } = {},
+  options: { readonly migrate?: boolean; readonly clock?: (() => number) | undefined } = {},
 ): Layer.Layer<MessageSessionStore, SessionStoreError> =>
   Layer.effect(
     MessageSessionStore,
@@ -496,12 +496,33 @@ export const layerSqliteFile = (
         try: () => openSqlite(filename),
         catch: (cause) => fail(`SQLite open failed: ${filename}`, cause),
       }),
-      (db) => Effect.sync(() => db.close()),
+      (db) =>
+        Effect.sync(() => {
+          try {
+            db.close();
+          } catch {
+            // A close failure must not mask the layer's own teardown.
+          }
+        }),
     ).pipe(
       Effect.flatMap((db) =>
         (options.migrate === false ? Effect.void : migrateSqlite(db)).pipe(
-          Effect.as(sqliteSessionStore(db)),
+          Effect.as(sqliteSessionStore(db, options.clock ?? nowMillis)),
         ),
       ),
     ),
   );
+
+/** The canonical resource-owning SQLite layer. */
+export const layer = (options: {
+  readonly filename: string;
+  readonly migrate?: boolean;
+  readonly clock?: (() => number) | undefined;
+}): Layer.Layer<MessageSessionStore, SessionStoreError> =>
+  layerSqliteFile(options.filename, options);
+
+/** A layer for a database whose lifetime the caller owns. */
+export const layerFrom = layerSqlite;
+
+/** Raw store construction for tests and advanced wiring. */
+export const make = sqliteSessionStore;

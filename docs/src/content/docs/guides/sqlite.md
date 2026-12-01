@@ -12,22 +12,22 @@ The package needs Node 22.18 or newer, which is the runtime Arona already requir
 
 ## Provide a store
 
-`layerSqliteFile` opens the database, applies the schema, provides the store,
+`SqliteStore.layer` opens the database, applies the schema, provides the store,
 and closes the database when the layer scope ends. It is the one call most
 apps need:
 
 ```ts
-import { layerSqliteFile } from "@arona/store-sqlite";
+import * as SqliteStore from "@arona/store-sqlite";
 
-const sessions = layerSqliteFile(".arona/sessions.sqlite");
+const sessions = SqliteStore.layer({ filename: ".arona/sessions.sqlite" });
 ```
 
-Pass it to `DiscordGatewayClient.layer`; the client reads the store from the
-context and enables resumable messages automatically:
+Pass it to `DiscordGatewayClient.layer`; the client requires the store and
+enables resumable messages automatically:
 
 ```ts
 import { DiscordGatewayClient } from "@arona/platform-discord";
-import { layerSqliteFile } from "@arona/store-sqlite";
+import * as SqliteStore from "@arona/store-sqlite";
 import { Layer } from "effect";
 
 const clientLayer = DiscordGatewayClient.layer({
@@ -36,26 +36,26 @@ const clientLayer = DiscordGatewayClient.layer({
   intents,
   devGuildId,
   build,
-}).pipe(Layer.provide(layerSqliteFile(".arona/sessions.sqlite")));
+}).pipe(Layer.provide(SqliteStore.layer({ filename: ".arona/sessions.sqlite" })));
 ```
 
 The Rick and Morty example does this and reads the path from
 `ARONA_SQLITE_PATH`, defaulting to `.arona/sessions.sqlite`. Migrations run on
 every open; pass `{ migrate: false }` to skip them.
 
-`openSqlite`, `migrateSqlite`, `sqliteSessionStore`, and `layerSqlite` remain
-available when you want to own the database lifetime yourself:
+`openSqlite`, `migrateSqlite`, `sqliteSessionStore`, and `SqliteStore.layerFrom`
+remain available when you want to own the database lifetime yourself:
 
 ```ts
-import { migrateSqlite, openSqlite, sqliteSessionStore } from "@arona/store-sqlite";
+import * as SqliteStore from "@arona/store-sqlite";
 
-const db = openSqlite(".arona/sessions.sqlite");
-yield * migrateSqlite(db);
-const sessions = sqliteSessionStore(db);
+const db = SqliteStore.open(".arona/sessions.sqlite");
+yield * SqliteStore.migrate(db);
+const sessions = SqliteStore.make(db);
 ```
 
 `openSqlite` creates parent directories, sets a busy timeout, and enables WAL
-for file databases. `layerSqlite(db, { migrate: true })` provides
+for file databases. `SqliteStore.layerFrom(db, { migrate: true })` provides
 `MessageSessionStore` for an already-open database and does not close it.
 
 ## Schema
