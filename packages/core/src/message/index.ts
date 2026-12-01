@@ -29,6 +29,9 @@ export class MessageRootClient extends Context.Service<MessageRootClient, Messag
   "@arona/core/MessageRootClient",
 ) {}
 
+/** Compatibility alias for the structural client shape. */
+export type MessageRootClientLike = MessageRootClientShape;
+
 export interface BotMessageRootOptions<Host, Message, Snapshot, Interaction> {
   /** The Scope that owns the renderer, target and timer fibers. */
   readonly scope: Scope.Closeable;

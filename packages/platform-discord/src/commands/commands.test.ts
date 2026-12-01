@@ -366,11 +366,13 @@ describe("SlashCommand", () => {
         }),
     });
 
-    const command = SlashCommand.make("label", {
-      description: "Load a label",
-      component: View,
-      layer: LoadGreeting.layer.pipe(Layer.provide(Layer.succeed(Greeting, { value: "hello" }))),
-    });
+    const command = SlashCommand.provide(
+      SlashCommand.make("label", {
+        description: "Load a label",
+        component: View,
+      }),
+      LoadGreeting.layer.pipe(Layer.provide(Layer.succeed(Greeting, { value: "hello" }))),
+    );
 
     const makeClient = () =>
       makeDiscordClient({ commands: [command], build: Option.none() }, store);

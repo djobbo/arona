@@ -611,30 +611,25 @@ export function make<
   ComponentType extends Component.Any,
 >(
   name: Name,
-  config: SlashCommandConfig<Options> &
-    BindSlashCommandOptions & {
-      readonly options: Options;
-      readonly component: ComponentType;
-    } & (Schema.Struct.Type<Options> extends Component.Props<ComponentType>
+  config: SlashCommandConfig<Options> & {
+    readonly options: Options;
+    readonly component: ComponentType;
+  } & (Schema.Struct.Type<Options> extends Component.Props<ComponentType>
       ? unknown
       : { readonly component: never }),
 ): ImplementedSlashCommand<Name, Schema.Struct.Type<Options>>;
 export function make<const Name extends string, ComponentType extends Component.Any>(
   name: Name,
-  config: SlashCommandConfig<{}> &
-    BindSlashCommandOptions & {
-      readonly component: ComponentType;
-    } & ({} extends Component.Props<ComponentType> ? unknown : { readonly component: never }),
+  config: SlashCommandConfig<{}> & {
+    readonly component: ComponentType;
+  } & ({} extends Component.Props<ComponentType> ? unknown : { readonly component: never }),
 ): ImplementedSlashCommand<Name, {}>;
 export function make(
   name: string,
-  config: SlashCommandConfig & BindSlashCommandOptions,
+  config: SlashCommandConfig & { readonly component: Component.Any },
 ): ImplementedSlashCommand<string, object> {
-  const { component, layer, ...contractConfig } = config;
-  return bind(declare(name, contractConfig), {
-    component,
-    ...(layer === undefined ? {} : { layer }),
-  });
+  const { component, ...contractConfig } = config;
+  return bind(declare(name, contractConfig), { component });
 }
 
 /** The contract and implementation API for Discord slash commands. */
