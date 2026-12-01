@@ -181,8 +181,6 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
               }),
           }).pipe(Effect.ignoreCause);
         });
-        yield* Effect.addFinalizer(() => stopApp);
-
         const interactionRoots = new Map<string, SlackMessageRootLike>();
         const byActionId = new Map<string, SlackMessageRootLike>();
         const idsByRoot = new Map<string, ReadonlyArray<string>>();
@@ -210,6 +208,7 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
           ),
         );
         yield* Effect.addFinalizer(() => runtime.disposeEffect);
+        yield* Effect.addFinalizer(() => stopApp);
         const runBolt = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
           runtime.runPromise(effect);
 
