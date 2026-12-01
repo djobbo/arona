@@ -5,11 +5,8 @@ export default defineConfig({
     entry: {
       index: "src/index.ts",
     },
-    outExtensions: ({ format }) => ({
-      js: format === "es" ? ".js" : ".cjs",
-      dts: format === "es" ? ".d.ts" : ".d.cts",
-    }),
-    format: ["esm", "cjs"],
+    outExtensions: () => ({ js: ".js", dts: ".d.ts" }),
+    format: ["esm"],
     dts: true,
   },
   test: {

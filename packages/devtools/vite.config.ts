@@ -7,11 +7,8 @@ export default defineConfig({
       server: "src/server.ts",
       cli: "src/cli/index.ts",
     },
-    outExtensions: ({ format }) => ({
-      js: format === "es" ? ".js" : ".cjs",
-      dts: format === "es" ? ".d.ts" : ".d.cts",
-    }),
-    format: ["esm", "cjs"],
+    outExtensions: () => ({ js: ".js", dts: ".d.ts" }),
+    format: ["esm"],
     dts: true,
   },
   test: {

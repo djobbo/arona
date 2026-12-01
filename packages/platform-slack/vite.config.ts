@@ -3,10 +3,8 @@ import { defineConfig } from "vite-plus";
 export default defineConfig({
   pack: {
     entry: { index: "src/index.ts", testing: "src/testing/index.ts" },
-    outExtensions: ({ format }) => ({
-      js: format === "es" ? ".js" : ".cjs",
-      dts: format === "es" ? ".d.ts" : ".d.cts",
-    }),
+    outExtensions: () => ({ js: ".js", dts: ".d.ts" }),
+    format: ["esm"],
     dts: true,
   },
   test: {

@@ -15,23 +15,19 @@
     "bin"
   ],
   "type": "module",
-  "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "require": "./dist/index.cjs",
       "import": "./dist/index.js"
     },
     "./server": {
       "types": "./dist/server.d.ts",
-      "require": "./dist/server.cjs",
       "import": "./dist/server.js"
     },
     "./cli": {
       "types": "./dist/cli.d.ts",
-      "require": "./dist/cli.cjs",
       "import": "./dist/cli.js"
     }
   },

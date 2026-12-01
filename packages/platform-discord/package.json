@@ -11,28 +11,23 @@
     "dist"
   ],
   "type": "module",
-  "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "require": "./dist/index.cjs",
       "import": "./dist/index.js"
     },
     "./testing": {
       "types": "./dist/testing.d.ts",
-      "require": "./dist/testing.cjs",
       "import": "./dist/testing.js"
     },
     "./worker": {
       "types": "./dist/worker.d.ts",
-      "require": "./dist/worker.cjs",
       "import": "./dist/worker.js"
     },
     "./gateway": {
       "types": "./dist/gateway.d.ts",
-      "require": "./dist/gateway.cjs",
       "import": "./dist/gateway.js"
     }
   },
