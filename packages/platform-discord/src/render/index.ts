@@ -33,7 +33,7 @@ export const mountMessage = <
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: MountMessageOptions = {},
-) => mountMessageWith(options.wire ?? nodeWire, ref, component, props, options);
+) => mountMessageWith(nodeWire, ref, component, props, options);
 
 /**
  * Mounts a message backed by a `MessageSessionStore`.
@@ -56,7 +56,7 @@ export const mountSessionMessage = <
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: SessionMountOptions,
-) => mountSessionMessageWith(options.wire ?? nodeWire, ref, component, props, options);
+) => mountSessionMessageWith(nodeWire, ref, component, props, options);
 
 /**
  * Scoped Effect form of `mountMessage`: the message root is closed when the

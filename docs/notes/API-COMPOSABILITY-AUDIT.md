@@ -55,9 +55,10 @@ semantic commits.
       Promote it to a service provided by the Slack client layer.
 - [x] `mountMessage` / `renderMessage` find the root client by duck-typing
       `ref.client`. Introduce a `MessageRootClient` service.
-- [ ] `wire`, `build`, `devGuildId`, and `clientId` leak into public options.
-      Use profile-specific layers, a `BuildId` reference, and an application service
-      or config layer.
+- [x] `wire` and `build` leak into public options. Use profile-specific layers
+      and a `BuildId` reference.
+- [ ] `clientId` and `devGuildId` are repeated across client and command
+      configuration. Introduce an application service or config layer.
 - [x] The Alchemy `Worker` recipe accepts a raw `client` factory. Replace it with
       a client layer and a `CloudflareBindings` service.
 - [ ] Examples resolve `Config` at module scope with `Effect.runSync`. Move

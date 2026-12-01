@@ -98,7 +98,6 @@ export interface RegisteredCommand<Json = unknown> {
 export interface DiscordClientOptions {
   /** Pass `Config.option(...)` directly. Defaults to the `BuildId` reference. */
   readonly build?: Option.Option<string> | undefined;
-  readonly wire?: DiscordWire | undefined;
   /** Commands installed when the client is created. */
   readonly commands?: ReadonlyArray<RegisteredCommand> | undefined;
 }
@@ -149,7 +148,9 @@ const interactionType = (interaction: DiscordInteraction): string =>
  * resumable messages.
  */
 export const makeDiscordClient = (
-  options: DiscordClientOptions = { build: Option.none() },
+  options: DiscordClientOptions & { readonly wire?: DiscordWire | undefined } = {
+    build: Option.none(),
+  },
   sessions?: MessageSessionStoreShape,
 ): DiscordClientShape => {
   const commands = options.commands ?? [];

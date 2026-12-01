@@ -46,8 +46,6 @@ export interface MountWireOptions extends MessageRenderOptions {
   readonly layer?: LayerType.Layer<any, never, never> | undefined;
   /** Models from `Root.snapshot` to resume from. */
   readonly state?: Renderer.State | undefined;
-  /** Serializer/modal adapter. */
-  readonly wire?: DiscordWire | undefined;
 }
 
 const layerOf = <R>(

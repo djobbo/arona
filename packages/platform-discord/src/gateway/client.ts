@@ -105,10 +105,7 @@ export class DiscordGatewayClient extends Context.Service<
         const rest = yield* DiscordRest;
         const resolvedSessions = yield* sessions;
         const build = options.build ?? (yield* BuildId);
-        const core = makeDiscordClient(
-          { ...options, build, wire: options.wire ?? nodeWire },
-          resolvedSessions,
-        );
+        const core = makeDiscordClient({ ...options, build, wire: nodeWire }, resolvedSessions);
         const events = yield* PubSub.unbounded<DiscordGatewayEvent>();
         const scope = yield* Scope.make();
         yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));

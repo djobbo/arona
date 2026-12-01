@@ -24,7 +24,6 @@ import {
   makeDiscordClient,
 } from "../client/core";
 import type { SlashCommandJson } from "../commands/slash-command";
-import type { DiscordWire } from "../wire";
 import { jsonWire } from "../wire/json";
 
 /** Registration JSON for the Worker profile. */
@@ -33,9 +32,7 @@ export type WorkerCommandJson = SlashCommandJson;
 /** A command registered with a Worker client. */
 export type WorkerCommand = RegisteredCommand<SlashCommandJson>;
 
-export interface DiscordWorkerClientOptions extends DiscordClientOptions {
-  readonly wire?: DiscordWire | undefined;
-}
+export type DiscordWorkerClientOptions = DiscordClientOptions;
 
 /**
  * The Worker/HTTP interactions client service.
@@ -54,10 +51,7 @@ export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, Di
       Effect.gen(function* () {
         const resolvedSessions = yield* sessions;
         const build = options.build ?? (yield* BuildId);
-        const client = makeDiscordClient(
-          { ...options, build, wire: options.wire ?? jsonWire },
-          resolvedSessions,
-        );
+        const client = makeDiscordClient({ ...options, build, wire: jsonWire }, resolvedSessions);
         yield* Effect.addFinalizer(() => client.closeRoots);
         return Context.add(
           Context.make(DiscordWorkerClient, DiscordWorkerClient.of(client)),
