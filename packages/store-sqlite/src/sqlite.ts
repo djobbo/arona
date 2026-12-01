@@ -90,31 +90,45 @@ const sqlValues = (values: ReadonlyArray<unknown>): Array<SqlValue> => values.ma
 
 const isMemory = (filename: string): boolean => filename === ":memory:" || filename.trim() === "";
 
-const rowToSession = (row: Row): MessageSession => {
-  const message =
-    row.message_id === null
-      ? undefined
-      : {
-          id: row.message_id,
-          ...(row.channel_id === null ? {} : { channelId: row.channel_id }),
-          ...(row.guild_id === null ? {} : { guildId: row.guild_id }),
-        };
-  return Schema.decodeSync(MessageSessionSchema)({
-    id: row.id,
-    version: row.version,
-    status: row.status,
-    component: row.component,
-    build: row.build,
-    props: JSON.parse(row.props),
-    state: row.state === null || row.state === "" ? undefined : JSON.parse(row.state),
-    ...(message === undefined ? {} : { message }),
-    ephemeral: row.ephemeral === 1,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    ...(row.expires_at === null ? {} : { expiresAt: row.expires_at }),
-    ...(row.last_interaction_id === null ? {} : { lastInteractionId: row.last_interaction_id }),
+const rowToSession = (row: Row): Effect.Effect<MessageSession, SessionStoreError> =>
+  Effect.gen(function* () {
+    const message =
+      row.message_id === null
+        ? undefined
+        : {
+            id: row.message_id,
+            ...(row.channel_id === null ? {} : { channelId: row.channel_id }),
+            ...(row.guild_id === null ? {} : { guildId: row.guild_id }),
+          };
+    const props = yield* Effect.try({
+      try: () => JSON.parse(row.props),
+      catch: (cause) => fail(`SQLite props failed to parse: ${row.id}`, cause),
+    });
+    const state =
+      row.state === null || row.state === ""
+        ? undefined
+        : yield* Effect.try({
+            try: () => JSON.parse(row.state as string),
+            catch: (cause) => fail(`SQLite state failed to parse: ${row.id}`, cause),
+          });
+    return yield* Schema.decodeEffect(MessageSessionSchema)({
+      id: row.id,
+      version: row.version,
+      status: row.status,
+      component: row.component,
+      build: row.build,
+      props,
+      state,
+      ...(message === undefined ? {} : { message }),
+      ephemeral: row.ephemeral === 1,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      ...(row.expires_at === null ? {} : { expiresAt: row.expires_at }),
+      ...(row.last_interaction_id === null ? {} : { lastInteractionId: row.last_interaction_id }),
+    }).pipe(
+      Effect.mapError((cause) => fail(`SQLite session row failed to decode: ${row.id}`, cause)),
+    );
   });
-};
 
 const nowMillis = (): number => DateTime.toEpochMillis(DateTime.nowUnsafe());
 
@@ -201,7 +215,11 @@ const getRow = (
   id: string,
 ): Effect.Effect<Option.Option<MessageSession>, SessionStoreError> =>
   first<Row>(db, `SELECT ${COLUMNS} FROM ${TABLE} WHERE id = ?`, [id]).pipe(
-    Effect.map((row) => Option.fromNullishOr(row === undefined ? undefined : rowToSession(row))),
+    Effect.flatMap((row) =>
+      row === undefined
+        ? Effect.succeed(Option.none<MessageSession>())
+        : rowToSession(row).pipe(Effect.asSome),
+    ),
   );
 
 const conflictOrMissing = (
@@ -438,14 +456,17 @@ export const sqliteSessionStore = (
            LIMIT ?`,
         [clock(), after, limit],
       ).pipe(
-        Effect.map((rows) => {
-          const sessions = rows.map(rowToSession);
-          const last = sessions[sessions.length - 1];
-          return {
-            sessions,
-            ...(sessions.length === limit && last !== undefined ? { cursor: last.id } : {}),
-          };
-        }),
+        Effect.flatMap((rows) =>
+          Effect.forEach(rows, rowToSession, { concurrency: 1 }).pipe(
+            Effect.map((sessions) => {
+              const last = sessions[sessions.length - 1];
+              return {
+                sessions,
+                ...(sessions.length === limit && last !== undefined ? { cursor: last.id } : {}),
+              };
+            }),
+          ),
+        ),
       );
     }),
 
