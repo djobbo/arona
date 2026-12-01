@@ -33,7 +33,7 @@ semantic commits.
 - [x] `MessageTarget.layer` uses `Layer.succeed`, so `target.close()` never
       runs. Make it scoped; keep `fromTarget` for tests and mounted targets.
 - [x] `GatewayService.layer` publishes a `PubSub` with no shutdown finalizer.
-- [ ] `dev()` creates a `Scope` manually and is not bracketed. Return a scoped
+- [x] `dev()` creates a `Scope` manually and is not bracketed. Return a scoped
       effect and register the watcher/child teardown as a finalizer.
 
 ## Priority 1: hidden requirements and service-in-options

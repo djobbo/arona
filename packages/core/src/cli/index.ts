@@ -31,7 +31,11 @@ const makeDevCommand = (dependencies: CliDependencies) =>
         Argument.withDescription("Entry point file for the bot"),
       ),
     },
-    ({ entry }) => (dependencies.dev ?? dev)(resolveEntry(entry)).pipe(Effect.asVoid),
+    ({ entry }) =>
+      (dependencies.dev ?? dev)(resolveEntry(entry)).pipe(
+        Effect.flatMap((handle) => handle.wait),
+        Effect.scoped,
+      ),
   ).pipe(Command.withDescription("Start the development watcher."));
 
 /** The root `arona` command, with injectable handlers for tests. */
