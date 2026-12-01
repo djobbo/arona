@@ -1,0 +1,597 @@
+diff --git a/dist/Control.d.ts b/dist/Control.d.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3e98adcda69eb385cfb1f3fb60541138494f88bf
+--- /dev/null
++++ b/dist/Control.d.ts
+@@ -0,0 +1,11 @@
++/**
++ * The DevTools control protocol between a host (an app's renderer) and the
++ * server. A host connects to `/control`, advertises its sessions, and answers
++ * requests such as dispatching a message or describing an instance's message
++ * schema.
++ *
++ * @stability unstable
++ * @since 4.2.0
++ */
++export * from "./internal/control.js";
++//# sourceMappingURL=Control.d.ts.map
+\ No newline at end of file
+diff --git a/dist/Control.d.ts.map b/dist/Control.d.ts.map
+new file mode 100644
+index 0000000000000000000000000000000000000000..a7d6ad54017798035bcc3a6952b51f58ef73453c
+--- /dev/null
++++ b/dist/Control.d.ts.map
+@@ -0,0 +1 @@
++{"version":3,"file":"Control.d.ts","sourceRoot":"","sources":["../src/Control.ts"],"names":[],"mappings":"AAAA;;;;;;;;GAQG;AACH,cAAc,uBAAuB,CAAA"}
+\ No newline at end of file
+diff --git a/dist/Control.js b/dist/Control.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..ee852d84499d3793bc21285a26193dafa92d6f0d
+--- /dev/null
++++ b/dist/Control.js
+@@ -0,0 +1,11 @@
++/**
++ * The DevTools control protocol between a host (an app's renderer) and the
++ * server. A host connects to `/control`, advertises its sessions, and answers
++ * requests such as dispatching a message or describing an instance's message
++ * schema.
++ *
++ * @stability unstable
++ * @since 4.2.0
++ */
++export * from "./internal/control.js";
++//# sourceMappingURL=Control.js.map
+\ No newline at end of file
+diff --git a/dist/Control.js.map b/dist/Control.js.map
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c3bb8e8d140a4992e24e4d91f3bba3f41856520
+--- /dev/null
++++ b/dist/Control.js.map
+@@ -0,0 +1 @@
++{"version":3,"file":"Control.js","names":[],"sources":["../src/Control.ts"],"sourcesContent":[null],"mappings":"AAAA;;;;;;;;;AASA,cAAc,uBAAuB","ignoreList":[]}
+\ No newline at end of file
+diff --git a/dist/Presentation.d.ts b/dist/Presentation.d.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ad21e96b78634aefd9a7da96110240f1e99a8262
+--- /dev/null
++++ b/dist/Presentation.d.ts
+@@ -0,0 +1,15 @@
++/**
++ * The devtools presentation model: labels, rows, statuses, trees, chains and
++ * diffs derived from Wire frames. It has no UI and no Layer.
++ *
++ * **Details**
++ *
++ * A viewer reads a session from `Inspector` and uses these helpers to render
++ * it. They are host-agnostic, so the same labels and trees feed the browser
++ * overlay, a terminal view, or any other renderer.
++ *
++ * @stability unstable
++ * @since 4.2.0
++ */
++export * from "./internal/read.js";
++//# sourceMappingURL=Presentation.d.ts.map
+\ No newline at end of file
+diff --git a/dist/Presentation.d.ts.map b/dist/Presentation.d.ts.map
+new file mode 100644
+index 0000000000000000000000000000000000000000..2f8bb43e13ffc3d0679843b61d949d06d9829d5b
+--- /dev/null
++++ b/dist/Presentation.d.ts.map
+@@ -0,0 +1 @@
++{"version":3,"file":"Presentation.d.ts","sourceRoot":"","sources":["../src/Presentation.ts"],"names":[],"mappings":"AAAA;;;;;;;;;;;;GAYG;AACH,cAAc,oBAAoB,CAAA"}
+\ No newline at end of file
+diff --git a/dist/Presentation.js b/dist/Presentation.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..2a41ad3a82d34a698b9200efe568740e58eef3ac
+--- /dev/null
++++ b/dist/Presentation.js
+@@ -0,0 +1,15 @@
++/**
++ * The devtools presentation model: labels, rows, statuses, trees, chains and
++ * diffs derived from Wire frames. It has no UI and no Layer.
++ *
++ * **Details**
++ *
++ * A viewer reads a session from `Inspector` and uses these helpers to render
++ * it. They are host-agnostic, so the same labels and trees feed the browser
++ * overlay, a terminal view, or any other renderer.
++ *
++ * @stability unstable
++ * @since 4.2.0
++ */
++export * from "./internal/read.js";
++//# sourceMappingURL=Presentation.js.map
+\ No newline at end of file
+diff --git a/dist/Presentation.js.map b/dist/Presentation.js.map
+new file mode 100644
+index 0000000000000000000000000000000000000000..5a6cac2d6f7c28b663619088772d16a06362277b
+--- /dev/null
++++ b/dist/Presentation.js.map
+@@ -0,0 +1 @@
++{"version":3,"file":"Presentation.js","names":[],"sources":["../src/Presentation.ts"],"sourcesContent":[null],"mappings":"AAAA;;;;;;;;;;;;;AAaA,cAAc,oBAAoB","ignoreList":[]}
+\ No newline at end of file
+diff --git a/dist/Watch.d.ts b/dist/Watch.d.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa2dbf8960e9b8f6c0f42373e628394ab761c7d9
+--- /dev/null
++++ b/dist/Watch.d.ts
+@@ -0,0 +1,89 @@
++/**
++ * A client for a DevTools server's `/watch` stream.
++ *
++ * **Details**
++ *
++ * `make` connects to `server`, replays the sessions the server holds, and
++ * feeds live Wire frames into an `Inspector`. `changes` publishes once per
++ * batch that changed the inspector, so a view can redraw on its own schedule.
++ *
++ * The client keeps the last `size` entries of each session (1,000 by
++ * default). A lost connection is retried every second. `makeWebSocket` takes
++ * a `Socket.WebSocketConstructor` for hosts without a global `WebSocket`,
++ * such as JavaScriptCore or QuickJS.
++ *
++ * **Example** (Reading a server's timeline)
++ *
++ * ```ts
++ * import { Watch } from "@effect/ui-devtools"
++ * import { Effect, Stream } from "effect"
++ *
++ * const follow = Effect.gen(function*() {
++ *   const watch = yield* Watch.make({ server: "http://127.0.0.1:4774" })
++ *   yield* watch.changes.pipe(
++ *     Stream.runForEach(() =>
++ *       Effect.sync(() => {
++ *         for (const session of watch.inspector.sessions()) {
++ *           console.log(session.id, session.entries().length)
++ *         }
++ *       })
++ *     )
++ *   )
++ * })
++ * ```
++ *
++ * @stability unstable
++ * @since 4.2.0
++ */
++import * as Effect from "effect/Effect";
++import type * as Scope from "effect/Scope";
++import * as Socket from "effect/socket/Socket";
++import * as Stream from "effect/Stream";
++import * as Inspector from "./Inspector.js";
++/**
++ * Options for a `Watch`.
++ *
++ * @stability unstable
++ * @category models
++ * @since 4.2.0
++ */
++export interface Options {
++    /** The DevTools server, such as `http://127.0.0.1:4774`. */
++    readonly server: string;
++    /** The entries kept per session, 1,000 by default. */
++    readonly size?: number | undefined;
++}
++/**
++ * A live view of a DevTools server's sessions.
++ *
++ * @stability unstable
++ * @category models
++ * @since 4.2.0
++ */
++export interface Watch {
++    /** The sessions the server holds, fed from its `/watch` stream. */
++    readonly inspector: Inspector.Inspector;
++    /** The `at` of the first frame seen for a session, for ordering. */
++    readonly origin: (session: string) => number | undefined;
++    /** Publishes once per received batch that changed the inspector. */
++    readonly changes: Stream.Stream<void>;
++}
++declare const run: (options: Options) => Effect.Effect<Watch, never, Scope.Scope | Socket.WebSocketConstructor>;
++/**
++ * Connects to a DevTools server using the global `WebSocket`.
++ *
++ * @stability unstable
++ * @category constructors
++ * @since 4.2.0
++ */
++export declare const make: (options: Options) => Effect.Effect<Watch, never, Scope.Scope>;
++/**
++ * Connects to a DevTools server using a provided `Socket.WebSocketConstructor`.
++ *
++ * @stability unstable
++ * @category constructors
++ * @since 4.2.0
++ */
++export declare const makeWebSocket: typeof run;
++export {};
++//# sourceMappingURL=Watch.d.ts.map
+\ No newline at end of file
+diff --git a/dist/Watch.d.ts.map b/dist/Watch.d.ts.map
+new file mode 100644
+index 0000000000000000000000000000000000000000..47796101e76cebadfc80a0591d06c93ae0a3de87
+--- /dev/null
++++ b/dist/Watch.d.ts.map
+@@ -0,0 +1 @@
++{"version":3,"file":"Watch.d.ts","sourceRoot":"","sources":["../src/Watch.ts"],"names":[],"mappings":"AAAA;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;GAoCG;AACH,OAAO,KAAK,MAAM,MAAM,eAAe,CAAA;AAGvC,OAAO,KAAK,KAAK,KAAK,MAAM,cAAc,CAAA;AAC1C,OAAO,KAAK,MAAM,MAAM,sBAAsB,CAAA;AAC9C,OAAO,KAAK,MAAM,MAAM,eAAe,CAAA;AACvC,OAAO,KAAK,SAAS,MAAM,gBAAgB,CAAA;AAG3C;;;;;;GAMG;AACH,MAAM,WAAW,OAAO;IACtB,4DAA4D;IAC5D,QAAQ,CAAC,MAAM,EAAE,MAAM,CAAA;IACvB,sDAAsD;IACtD,QAAQ,CAAC,IAAI,CAAC,EAAE,MAAM,GAAG,SAAS,CAAA;CACnC;AAED;;;;;;GAMG;AACH,MAAM,WAAW,KAAK;IACpB,mEAAmE;IACnE,QAAQ,CAAC,SAAS,EAAE,SAAS,CAAC,SAAS,CAAA;IACvC,oEAAoE;IACpE,QAAQ,CAAC,MAAM,EAAE,CAAC,OAAO,EAAE,MAAM,KAAK,MAAM,GAAG,SAAS,CAAA;IACxD,oEAAoE;IACpE,QAAQ,CAAC,OAAO,EAAE,MAAM,CAAC,MAAM,CAAC,IAAI,CAAC,CAAA;CACtC;AAED,QAAA,MAAM,GAAG,YACE,OAAO,KACf,MAAM,CAAC,MAAM,CAAC,KAAK,EAAE,KAAK,EAAE,KAAK,CAAC,KAAK,GAAG,MAAM,CAAC,oBAAoB,CA2CpE,CAAA;AAEJ;;;;;;GAMG;AACH,eAAO,MAAM,IAAI,YACN,OAAO,KACf,MAAM,CAAC,MAAM,CAAC,KAAK,EAAE,KAAK,EAAE,KAAK,CAAC,KAAK,CAGvC,CAAA;AAEH;;;;;;GAMG;AACH,eAAO,MAAM,aAAa,YAAM,CAAA"}
+\ No newline at end of file
+diff --git a/dist/Watch.js b/dist/Watch.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..29ffcb9d82f5fc15561ff10a3df4177f672babb6
+--- /dev/null
++++ b/dist/Watch.js
+@@ -0,0 +1,101 @@
++/**
++ * A client for a DevTools server's `/watch` stream.
++ *
++ * **Details**
++ *
++ * `make` connects to `server`, replays the sessions the server holds, and
++ * feeds live Wire frames into an `Inspector`. `changes` publishes once per
++ * batch that changed the inspector, so a view can redraw on its own schedule.
++ *
++ * The client keeps the last `size` entries of each session (1,000 by
++ * default). A lost connection is retried every second. `makeWebSocket` takes
++ * a `Socket.WebSocketConstructor` for hosts without a global `WebSocket`,
++ * such as JavaScriptCore or QuickJS.
++ *
++ * **Example** (Reading a server's timeline)
++ *
++ * ```ts
++ * import { Watch } from "@effect/ui-devtools"
++ * import { Effect, Stream } from "effect"
++ *
++ * const follow = Effect.gen(function*() {
++ *   const watch = yield* Watch.make({ server: "http://127.0.0.1:4774" })
++ *   yield* watch.changes.pipe(
++ *     Stream.runForEach(() =>
++ *       Effect.sync(() => {
++ *         for (const session of watch.inspector.sessions()) {
++ *           console.log(session.id, session.entries().length)
++ *         }
++ *       })
++ *     )
++ *   )
++ * })
++ * ```
++ *
++ * @stability unstable
++ * @since 4.2.0
++ */
++import * as Effect from "effect/Effect";
++import * as PubSub from "effect/PubSub";
++import * as Schedule from "effect/Schedule";
++import * as Socket from "effect/socket/Socket";
++import * as Stream from "effect/Stream";
++import * as Inspector from "./Inspector.js";
++import * as Control from "./internal/control.js";
++const run = options => Effect.gen(function* () {
++  const inspector = Inspector.make({
++    size: options.size
++  });
++  const origins = new Map();
++  const changes = yield* PubSub.sliding(1);
++  const watch = Effect.gen(function* () {
++    const socket = yield* Socket.makeWebSocket(Control.socketUrl(options.server, "/watch"));
++    const pull = yield* Socket.readerString(socket);
++    return yield* Effect.forever(Effect.flatMap(pull, chunks => {
++      let changed = false;
++      for (const chunk of chunks) {
++        const decoded = Control.decodeWatched(chunk);
++        if (decoded._tag === "None" || decoded.value._tag === "Hello") {
++          continue;
++        }
++        const frame = decoded.value;
++        changed = true;
++        if (frame._tag === "Held") {
++          const held = new Set(frame.sessions);
++          for (const session of inspector.sessions()) {
++            if (held.has(session.id)) continue;
++            inspector.remove(session.id);
++            origins.delete(session.id);
++          }
++          continue;
++        }
++        if (!origins.has(frame.session)) origins.set(frame.session, frame.at);
++        inspector.ingest([frame]);
++      }
++      return changed ? PubSub.publish(changes, undefined) : Effect.void;
++    }));
++  }).pipe(Effect.scoped);
++  yield* watch.pipe(Effect.retry(Schedule.spaced("1 second")), Effect.forkScoped);
++  return {
++    inspector,
++    origin: session => origins.get(session),
++    changes: Stream.fromPubSub(changes)
++  };
++});
++/**
++ * Connects to a DevTools server using the global `WebSocket`.
++ *
++ * @stability unstable
++ * @category constructors
++ * @since 4.2.0
++ */
++export const make = options => run(options).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal));
++/**
++ * Connects to a DevTools server using a provided `Socket.WebSocketConstructor`.
++ *
++ * @stability unstable
++ * @category constructors
++ * @since 4.2.0
++ */
++export const makeWebSocket = run;
++//# sourceMappingURL=Watch.js.map
+\ No newline at end of file
+diff --git a/dist/Watch.js.map b/dist/Watch.js.map
+new file mode 100644
+index 0000000000000000000000000000000000000000..da4b2cafadb2a3713e9234945bf843ddb58f6b69
+--- /dev/null
++++ b/dist/Watch.js.map
+@@ -0,0 +1 @@
++{"version":3,"file":"Watch.js","names":[],"sources":["../src/Watch.ts"],"sourcesContent":[null],"mappings":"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","ignoreList":[]}
+\ No newline at end of file
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index afc071d201087cb207804c5806950b2af85a9917..d0e33eee831eafffe6bd6965ff367257ebb6056e 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -6,10 +6,25 @@
+  * @stability experimental
+  * @since 4.2.0
+  */
+-export * as DevTools from "./DevTools.ts";
++export * as Control from "./Control.js";
+ /**
+  * @stability experimental
+  * @since 4.2.0
+  */
+-export * as Inspector from "./Inspector.ts";
++export * as DevTools from "./DevTools.js";
++/**
++ * @stability experimental
++ * @since 4.2.0
++ */
++export * as Inspector from "./Inspector.js";
++/**
++ * @stability experimental
++ * @since 4.2.0
++ */
++export * as Presentation from "./Presentation.js";
++/**
++ * @stability experimental
++ * @since 4.2.0
++ */
++export * as Watch from "./Watch.js";
+ //# sourceMappingURL=index.d.ts.map
+\ No newline at end of file
+diff --git a/dist/index.d.ts.map b/dist/index.d.ts.map
+index 8107a382039f735057f90c8725cde343d417df4d..f4fc8acf2033941999565a332c22d507d3c2f9d2 100644
+--- a/dist/index.d.ts.map
++++ b/dist/index.d.ts.map
+@@ -1 +1 @@
+-{"version":3,"file":"index.d.ts","sourceRoot":"","sources":["../src/index.ts"],"names":[],"mappings":"AAAA;;;GAGG;AAIH;;;GAGG;AACH,OAAO,KAAK,QAAQ,MAAM,eAAe,CAAA;AAEzC;;;GAGG;AACH,OAAO,KAAK,SAAS,MAAM,gBAAgB,CAAA"}
+\ No newline at end of file
++{"version":3,"file":"index.d.ts","sourceRoot":"","sources":["../src/index.ts"],"names":[],"mappings":"AAAA;;;GAGG;AAIH;;;GAGG;AACH,OAAO,KAAK,OAAO,MAAM,cAAc,CAAA;AAEvC;;;GAGG;AACH,OAAO,KAAK,QAAQ,MAAM,eAAe,CAAA;AAEzC;;;GAGG;AACH,OAAO,KAAK,SAAS,MAAM,gBAAgB,CAAA;AAE3C;;;GAGG;AACH,OAAO,KAAK,YAAY,MAAM,mBAAmB,CAAA;AAEjD;;;GAGG;AACH,OAAO,KAAK,KAAK,MAAM,YAAY,CAAA"}
+\ No newline at end of file
+diff --git a/dist/index.js b/dist/index.js
+index a5fa362b425e1c9d6edd2b8724aca0662d7363ee..090b1beb16a2859102bf33fce3b52596d38905cb 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -3,6 +3,11 @@
+  * @since 4.2.0
+  */
+ // @barrel(!(DevToolsHeadless|*.d).ts): Auto-generated exports. Do not edit manually.
++/**
++ * @stability experimental
++ * @since 4.2.0
++ */
++export * as Control from "./Control.js";
+ /**
+  * @stability experimental
+  * @since 4.2.0
+@@ -13,4 +18,14 @@ export * as DevTools from "./DevTools.js";
+  * @since 4.2.0
+  */
+ export * as Inspector from "./Inspector.js";
++/**
++ * @stability experimental
++ * @since 4.2.0
++ */
++export * as Presentation from "./Presentation.js";
++/**
++ * @stability experimental
++ * @since 4.2.0
++ */
++export * as Watch from "./Watch.js";
+ //# sourceMappingURL=index.js.map
+\ No newline at end of file
+diff --git a/dist/index.js.map b/dist/index.js.map
+index 5e1d5c92e4966c33cb15d508588fde0acbdcaaf5..9615db86abdd2a12fc90b76f5214018a14507694 100644
+--- a/dist/index.js.map
++++ b/dist/index.js.map
+@@ -1 +1 @@
+-{"version":3,"file":"index.js","names":[],"sources":["../src/index.ts"],"sourcesContent":[null],"mappings":"AAAA;;;;AAKA;AAEA;;;;AAIA,OAAO,KAAK,QAAQ,MAAM,eAAe;AAEzC;;;;AAIA,OAAO,KAAK,SAAS,MAAM,gBAAgB","ignoreList":[]}
+\ No newline at end of file
++{"version":3,"file":"index.js","names":[],"sources":["../src/index.ts"],"sourcesContent":[null],"mappings":"AAAA;;;;AAKA;AAEA;;;;AAIA,OAAO,KAAK,OAAO,MAAM,cAAc;AAEvC;;;;AAIA,OAAO,KAAK,QAAQ,MAAM,eAAe;AAEzC;;;;AAIA,OAAO,KAAK,SAAS,MAAM,gBAAgB;AAE3C;;;;AAIA,OAAO,KAAK,YAAY,MAAM,mBAAmB;AAEjD;;;;AAIA,OAAO,KAAK,KAAK,MAAM,YAAY","ignoreList":[]}
+\ No newline at end of file
+diff --git a/dist/internal/control.d.ts b/dist/internal/control.d.ts
+index 10989094e70e0658ab2a754010bebf11f3c2f2d3..2ce813fd5c1d8204e71b76be5d58b53d503776a5 100644
+--- a/dist/internal/control.d.ts
++++ b/dist/internal/control.d.ts
+@@ -13,7 +13,9 @@ export declare const isChoices: <I>(input: I) => input is I & readonly (readonly
+ export declare const Request: Schema.Union<readonly [Schema.TaggedStruct<"Show", {
+     readonly session: Schema.String;
+     readonly seq: Schema.Number;
+-}>, Schema.TaggedStruct<"Resume", {}>, Schema.TaggedStruct<"SetRecording", {
++}>, Schema.TaggedStruct<"Resume", {
++    readonly session: Schema.optionalKey<Schema.String>;
++}>, Schema.TaggedStruct<"SetRecording", {
+     readonly rule: Schema.Struct<{
+         readonly tag: Schema.optionalKey<Schema.String>;
+         readonly component: Schema.optionalKey<Schema.String>;
+@@ -39,7 +41,9 @@ export declare const ToPage: Schema.Struct<{
+     readonly request: Schema.Union<readonly [Schema.TaggedStruct<"Show", {
+         readonly session: Schema.String;
+         readonly seq: Schema.Number;
+-    }>, Schema.TaggedStruct<"Resume", {}>, Schema.TaggedStruct<"SetRecording", {
++    }>, Schema.TaggedStruct<"Resume", {
++        readonly session: Schema.optionalKey<Schema.String>;
++    }>, Schema.TaggedStruct<"SetRecording", {
+         readonly rule: Schema.Struct<{
+             readonly tag: Schema.optionalKey<Schema.String>;
+             readonly component: Schema.optionalKey<Schema.String>;
+@@ -130,6 +134,7 @@ export declare const encodeToPage: (input: {
+         readonly seq: number;
+     } | {
+         readonly _tag: "Resume";
++        readonly session?: string;
+     } | {
+         readonly _tag: "SetRecording";
+         readonly rule: {
+@@ -163,6 +168,7 @@ export declare const decodeToPage: (input: unknown, options?: import("effect/Sch
+         readonly seq: number;
+     } | {
+         readonly _tag: "Resume";
++        readonly session?: string;
+     } | {
+         readonly _tag: "SetRecording";
+         readonly rule: {
+diff --git a/dist/internal/control.d.ts.map b/dist/internal/control.d.ts.map
+index 0f8c34575766350283ea54568aacd3a6b5c512a9..d8d0fd3b8da2e5bb7f152b5939525bef671f350c 100644
+--- a/dist/internal/control.d.ts.map
++++ b/dist/internal/control.d.ts.map
+@@ -1 +1 @@
+-{"version":3,"file":"control.d.ts","sourceRoot":"","sources":["../../src/internal/control.ts"],"names":[],"mappings":"AACA,OAAO,KAAK,MAAM,MAAM,eAAe,CAAA;AAGvC,eAAO,MAAM,IAAI;;;;EAIf,CAAA;AAEF,MAAM,MAAM,IAAI,GAAG,OAAO,IAAI,CAAC,IAAI,CAAA;AAGnC,eAAO,MAAM,SAAS;;;;cAErB,CAAA;AAED,eAAO,MAAM,OAAO;;;;;;;;;;;;;;;;;;;;;;IAsBlB,CAAA;AAEF,MAAM,MAAM,OAAO,GAAG,OAAO,OAAO,CAAC,IAAI,CAAA;AAEzC,eAAO,MAAM,MAAM;;;;;;;;;;;;;;;;;;;;;;;;;EAAyD,CAAA;AAE5E,MAAM,MAAM,MAAM,GAAG,OAAO,MAAM,CAAC,IAAI,CAAA;AAEvC,eAAO,MAAM,MAAM;;;;;;EASjB,CAAA;AAEF,MAAM,MAAM,MAAM,GAAG,OAAO,MAAM,CAAC,IAAI,CAAA;AAGvC,eAAO,MAAM,MAAM;;;;;;EAMjB,CAAA;AAEF,MAAM,MAAM,MAAM,GAAG,OAAO,MAAM,CAAC,IAAI,CAAA;AAEvC,eAAO,MAAM,QAAQ;;;;;;;;;;;;;;;;;;;;;;;;;IAanB,CAAA;AAEF,MAAM,MAAM,QAAQ,GAAG,OAAO,QAAQ,CAAC,IAAI,CAAA;AAE3C,eAAO,MAAM,OAAO;;;;;;wCAKlB,CAAA;AAEF,MAAM,MAAM,OAAO,GAAG,OAAO,OAAO,CAAC,IAAI,CAAA;AAEzC,eAAO,MAAM,UAAU;;;;;;;;;EAGrB,CAAA;AAEF,eAAO,MAAM,YAAY;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;+DAAmD,CAAA;AAC5E,eAAO,MAAM,YAAY;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;EAExB,CAAA;AACD,eAAO,MAAM,cAAc;;;;;;;;;;;;;;;;;;;;;;;;;;;+DAAqD,CAAA;AAChF,eAAO,MAAM,cAAc;;;;;;;;;;;;;;;;;;;;;;;;;;;EAE1B,CAAA;AAED,eAAO,MAAM,QAAQ,uBAAuB,CAAA;AAG5C,eAAO,MAAM,OAAO,YAAa,MAAM,KAAG,MAGpC,CAAA;AAEN,eAAO,MAAM,QAAQ,QAAO;IAC1B,QAAQ,CAAC,GAAG,CAAC,EAAE,OAAO,CAAA;IACtB,QAAQ,CAAC,IAAI,CAAC,EAAE,OAAO,CAAA;IACvB,QAAQ,CAAC,MAAM,CAAC,EAAE,OAAO,CAAA;CAU1B,CAAA;AAGD,eAAO,MAAM,IAAI;;EAEf,CAAA;AAEF,eAAO,MAAM,UAAU;;;+DAAiD,CAAA;AACxE,eAAO,MAAM,aAAa;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;EAEzB,CAAA;AAED,eAAO,MAAM,WAAW,OAAO,CAAA;AAE/B,eAAO,MAAM,SAAS,UAAU,MAAM,KAAiB,MAAoC,CAAA;AAI3F,eAAO,MAAM,SAAS,WAAY,MAAM,QAAQ,MAAM,WAIrD,CAAA"}
+\ No newline at end of file
++{"version":3,"file":"control.d.ts","sourceRoot":"","sources":["../../src/internal/control.ts"],"names":[],"mappings":"AACA,OAAO,KAAK,MAAM,MAAM,eAAe,CAAA;AAGvC,eAAO,MAAM,IAAI;;;;EAIf,CAAA;AAEF,MAAM,MAAM,IAAI,GAAG,OAAO,IAAI,CAAC,IAAI,CAAA;AAGnC,eAAO,MAAM,SAAS;;;;cAErB,CAAA;AAED,eAAO,MAAM,OAAO;;;;;;;;;;;;;;;;;;;;;;;;IAwBlB,CAAA;AAEF,MAAM,MAAM,OAAO,GAAG,OAAO,OAAO,CAAC,IAAI,CAAA;AAEzC,eAAO,MAAM,MAAM;;;;;;;;;;;;;;;;;;;;;;;;;;;EAAyD,CAAA;AAE5E,MAAM,MAAM,MAAM,GAAG,OAAO,MAAM,CAAC,IAAI,CAAA;AAEvC,eAAO,MAAM,MAAM;;;;;;EASjB,CAAA;AAEF,MAAM,MAAM,MAAM,GAAG,OAAO,MAAM,CAAC,IAAI,CAAA;AAGvC,eAAO,MAAM,MAAM;;;;;;EAMjB,CAAA;AAEF,MAAM,MAAM,MAAM,GAAG,OAAO,MAAM,CAAC,IAAI,CAAA;AAEvC,eAAO,MAAM,QAAQ;;;;;;;;;;;;;;;;;;;;;;;;;IAanB,CAAA;AAEF,MAAM,MAAM,QAAQ,GAAG,OAAO,QAAQ,CAAC,IAAI,CAAA;AAE3C,eAAO,MAAM,OAAO;;;;;;wCAKlB,CAAA;AAEF,MAAM,MAAM,OAAO,GAAG,OAAO,OAAO,CAAC,IAAI,CAAA;AAEzC,eAAO,MAAM,UAAU;;;;;;;;;EAGrB,CAAA;AAEF,eAAO,MAAM,YAAY;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;+DAAmD,CAAA;AAC5E,eAAO,MAAM,YAAY;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;EAExB,CAAA;AACD,eAAO,MAAM,cAAc;;;;;;;;;;;;;;;;;;;;;;;;;;;+DAAqD,CAAA;AAChF,eAAO,MAAM,cAAc;;;;;;;;;;;;;;;;;;;;;;;;;;;EAE1B,CAAA;AAED,eAAO,MAAM,QAAQ,uBAAuB,CAAA;AAG5C,eAAO,MAAM,OAAO,YAAa,MAAM,KAAG,MAGpC,CAAA;AAEN,eAAO,MAAM,QAAQ,QAAO;IAC1B,QAAQ,CAAC,GAAG,CAAC,EAAE,OAAO,CAAA;IACtB,QAAQ,CAAC,IAAI,CAAC,EAAE,OAAO,CAAA;IACvB,QAAQ,CAAC,MAAM,CAAC,EAAE,OAAO,CAAA;CAU1B,CAAA;AAGD,eAAO,MAAM,IAAI;;EAEf,CAAA;AAEF,eAAO,MAAM,UAAU;;;+DAAiD,CAAA;AACxE,eAAO,MAAM,aAAa;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;EAEzB,CAAA;AAED,eAAO,MAAM,WAAW,OAAO,CAAA;AAE/B,eAAO,MAAM,SAAS,UAAU,MAAM,KAAiB,MAAoC,CAAA;AAI3F,eAAO,MAAM,SAAS,WAAY,MAAM,QAAQ,MAAM,WAIrD,CAAA"}
+\ No newline at end of file
+diff --git a/dist/internal/control.js b/dist/internal/control.js
+index 27879c8930b61b278a2094e38cfb9ba30bf32d7c..50215e680594af7133a6b45e9f411daf1e287af5 100644
+--- a/dist/internal/control.js
++++ b/dist/internal/control.js
+@@ -11,7 +11,9 @@ export const isChoices = /*#__PURE__*/Schema.is(/*#__PURE__*/Schema.Array(/*#__P
+ export const Request = /*#__PURE__*/Schema.Union([/*#__PURE__*/Schema.TaggedStruct("Show", {
+   session: Schema.String,
+   seq: Schema.Number
+-}), /*#__PURE__*/Schema.TaggedStruct("Resume", {}), /*#__PURE__*/Schema.TaggedStruct("SetRecording", {
++}), /*#__PURE__*/Schema.TaggedStruct("Resume", {
++  session: /*#__PURE__*/Schema.optionalKey(Schema.String)
++}), /*#__PURE__*/Schema.TaggedStruct("SetRecording", {
+   rule: Rule,
+   recording: Schema.Boolean
+ }), /*#__PURE__*/Schema.TaggedStruct("MessageSchema", {
+diff --git a/dist/internal/control.js.map b/dist/internal/control.js.map
+index ad43f35c95778586cff3f1b2e44694b84e9c95e5..8b04046aa0095adabb0965b5dfc7f6b1a7a69794 100644
+--- a/dist/internal/control.js.map
++++ b/dist/internal/control.js.map
+@@ -1 +1 @@
+-{"version":3,"file":"control.js","names":[],"sources":["../../src/internal/control.ts"],"sourcesContent":[null],"mappings":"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","ignoreList":[]}
+\ No newline at end of file
++{"version":3,"file":"control.js","names":[],"sources":["../../src/internal/control.ts"],"sourcesContent":[null],"mappings":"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","ignoreList":[]}
+\ No newline at end of file
+diff --git a/dist/internal/server.d.ts b/dist/internal/server.d.ts
+index 6d39503ad94de1224f1f5de02d3205e7e0b6f2be..f7076ef679a6f16c6d699ef9847fcd3fc322519f 100644
+--- a/dist/internal/server.d.ts
++++ b/dist/internal/server.d.ts
+@@ -1,6 +1,7 @@
+ import * as HttpRouter from "effect/http/HttpRouter";
+ import * as Layer from "effect/Layer";
+-import * as Tools from "./tools.ts";
++import * as Schema from "effect/Schema";
++import * as Tools from "./tools.js";
+ export interface Options {
+     readonly size: number;
+     readonly dispatch: boolean;
+@@ -10,6 +11,6 @@ export interface Options {
+ }
+ export declare const make: (options: Options) => {
+     server: Tools.Backend;
+-    routes: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpRouter.Request<"Error", import("effect/http/HttpServerError").HttpServerError>>;
++    routes: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpRouter.Request<"Error", import("effect/http/HttpBody").HttpBodyError> | HttpRouter.Request<"Error", import("effect/http/HttpServerError").HttpServerError> | HttpRouter.Request<"Error", Schema.SchemaError>>;
+ };
+ //# sourceMappingURL=server.d.ts.map
+\ No newline at end of file
+diff --git a/dist/internal/server.d.ts.map b/dist/internal/server.d.ts.map
+index 5773f4a4ea1753e41c0a00789e7e0b2a2bac580e..18acdb62563469e3e5e44ae4e939fc6f0908473e 100644
+--- a/dist/internal/server.d.ts.map
++++ b/dist/internal/server.d.ts.map
+@@ -1 +1 @@
+-{"version":3,"file":"server.d.ts","sourceRoot":"","sources":["../../src/internal/server.ts"],"names":[],"mappings":"AAEA,OAAO,KAAK,UAAU,MAAM,wBAAwB,CAAA;AAGpD,OAAO,KAAK,KAAK,MAAM,cAAc,CAAA;AASrC,OAAO,KAAK,KAAK,MAAM,YAAY,CAAA;AAEnC,MAAM,WAAW,OAAO;IACtB,QAAQ,CAAC,IAAI,EAAE,MAAM,CAAA;IACrB,QAAQ,CAAC,QAAQ,EAAE,OAAO,CAAA;IAC1B,QAAQ,CAAC,IAAI,EAAE,MAAM,CAAA;IACrB,QAAQ,CAAC,MAAM,CAAC,EAAE,aAAa,CAAC,MAAM,CAAC,GAAG,SAAS,CAAA;IACnD,QAAQ,CAAC,OAAO,CAAC,EAAE,MAAM,GAAG,SAAS,CAAA;CACtC;AAqBD,eAAO,MAAM,IAAI,YAAa,OAAO;;;CAwOpC,CAAA"}
+\ No newline at end of file
++{"version":3,"file":"server.d.ts","sourceRoot":"","sources":["../../src/internal/server.ts"],"names":[],"mappings":"AAEA,OAAO,KAAK,UAAU,MAAM,wBAAwB,CAAA;AAGpD,OAAO,KAAK,KAAK,MAAM,cAAc,CAAA;AAErC,OAAO,KAAK,MAAM,MAAM,eAAe,CAAA;AAOvC,OAAO,KAAK,KAAK,MAAM,YAAY,CAAA;AAEnC,MAAM,WAAW,OAAO;IACtB,QAAQ,CAAC,IAAI,EAAE,MAAM,CAAA;IACrB,QAAQ,CAAC,QAAQ,EAAE,OAAO,CAAA;IAC1B,QAAQ,CAAC,IAAI,EAAE,MAAM,CAAA;IACrB,QAAQ,CAAC,MAAM,CAAC,EAAE,aAAa,CAAC,MAAM,CAAC,GAAG,SAAS,CAAA;IACnD,QAAQ,CAAC,OAAO,CAAC,EAAE,MAAM,GAAG,SAAS,CAAA;CACtC;AAqBD,eAAO,MAAM,IAAI,YAAa,OAAO;;;CAyQpC,CAAA"}
+\ No newline at end of file
+diff --git a/dist/internal/server.js b/dist/internal/server.js
+index 7cb05cd331154b808d6dfc579325f1bf094f52e2..c41ae19958f12e615fc22321c5ed1073048141c3 100644
+--- a/dist/internal/server.js
++++ b/dist/internal/server.js
+@@ -192,6 +192,10 @@ export const make = options => {
+     const writer = yield* socket.writer;
+     const pull = yield* Socket.readerString(socket);
+     const outbox = yield* Queue.unbounded();
++    // Join before replaying, so a frame that arrives during the replay is
++    // queued after it instead of being lost between the replay and the join.
++    watchers.add(outbox);
++    yield* Effect.addFinalizer(() => Effect.sync(() => watchers.delete(outbox)));
+     Queue.offerUnsafe(outbox, held());
+     for (const session of inspector.sessions()) {
+       const started = meta.get(session.id)?.started;
+@@ -203,8 +207,6 @@ export const make = options => {
+         Queue.offerUnsafe(outbox, JSON.stringify(frame));
+       }
+     }
+-    watchers.add(outbox);
+-    yield* Effect.addFinalizer(() => Effect.sync(() => watchers.delete(outbox)));
+     return yield* Effect.raceFirst(Effect.forever(Effect.flatMap(Queue.take(outbox), writer.write)), Effect.forever(pull));
+   })));
+   const server = {
+@@ -217,9 +219,40 @@ export const make = options => {
+     until,
+     within: Math.round(timeout * 0.8)
+   };
++  const rpc = HttpRouter.add("POST", "/rpc", Effect.gen(function* () {
++    const request = yield* HttpServerRequest.schemaBodyJson(Control.Request);
++    if (request._tag === "Dispatch" && !options.dispatch) {
++      return HttpServerResponse.text("Dispatch is off", {
++        status: 403
++      });
++    }
++    const session = "session" in request ? request.session : undefined;
++    if (session === undefined) {
++      return HttpServerResponse.text("This request needs a session", {
++        status: 400
++      });
++    }
++    const page = server.pageOf(session);
++    if (page === undefined) {
++      return HttpServerResponse.text("No controller for session " + session, {
++        status: 409
++      });
++    }
++    const value = yield* page.request(request).pipe(Effect.match({
++      onFailure: error => ({
++        ok: false,
++        error: error.message
++      }),
++      onSuccess: value => ({
++        ok: true,
++        value
++      })
++    }));
++    return yield* HttpServerResponse.json(value);
++  }));
+   return {
+     server,
+-    routes: Layer.mergeAll(log, control, watch)
++    routes: Layer.mergeAll(log, control, watch, rpc)
+   };
+ };
+ //# sourceMappingURL=server.js.map
+\ No newline at end of file
+diff --git a/dist/internal/server.js.map b/dist/internal/server.js.map
+index 4690668a4aa3b346ffc6bea17c2a8d570c7fba5b..b1909938ac86c999b4b46c2c3a26a5168c8f6775 100644
+--- a/dist/internal/server.js.map
++++ b/dist/internal/server.js.map
+@@ -1 +1 @@
+-{"version":3,"file":"server.js","names":[],"sources":["../../src/internal/server.ts"],"sourcesContent":[null],"mappings":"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","ignoreList":[]}
+\ No newline at end of file
++{"version":3,"file":"server.js","names":[],"sources":["../../src/internal/server.ts"],"sourcesContent":[null],"mappings":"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","ignoreList":[]}
+\ No newline at end of file

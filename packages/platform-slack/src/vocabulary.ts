@@ -1,4 +1,4 @@
-import { Component, View } from "@effect/ui";
+import { Component, View } from "effect/ui";
 import * as Context from "effect/Context";
 import type { SlackHost } from "./host";
 import type { BotNode } from "@arona/core";

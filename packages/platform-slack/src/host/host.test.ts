@@ -1,4 +1,4 @@
-import { Renderer } from "@effect/ui";
+import { Renderer } from "effect/ui";
 import { Data, Effect, Layer } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { SlackHost } from "./index";
@@ -31,6 +31,21 @@ describe("SlackHost", () => {
         text: { type: "plain_text", text: "hello", emoji: true },
       },
     ]);
+  });
+
+  it("renders a frozen snapshot with controls disabled", () => {
+    const host = new SlackHost({ prefix: "test" });
+    const actions = host.createElement("actions");
+    const button = host.createElement("button");
+    host.insertBefore(button, host.createText("Tap"), undefined);
+    host.setEvents(button, { click: InteractionMessage.Clicked() }, () => true, {});
+    host.insertBefore(actions, button, undefined);
+    host.insertBefore(host.container, actions, undefined);
+    host.commit();
+
+    const blocks = host.snapshot(true);
+
+    expect(blocks[0]).toMatchObject({ elements: [{ disabled: true }] });
   });
 
   it("routes an action to the rendered handler and acknowledges it", () =>

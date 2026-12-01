@@ -45,7 +45,7 @@
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "effect": "^4.1.6",
+    "effect": "^4.1.7",
     "typescript": "^5.8.3"
   }
 }

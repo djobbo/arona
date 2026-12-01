@@ -1,4 +1,4 @@
-import { UiSchema } from "@effect/ui";
+import { UiSchema } from "effect/ui";
 import { ActionRow, Button, Container, Text } from "@arona/platform-discord";
 import * as Discord from "@arona/platform-discord";
 import { SlashCommand } from "@arona/platform-discord";

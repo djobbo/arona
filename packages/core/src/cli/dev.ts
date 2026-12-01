@@ -18,6 +18,8 @@ export interface DevOptions {
   readonly argv?: ReadonlyArray<string>;
   /** Output directory. Defaults to `<cwd>/node_modules/.arona`. */
   readonly outDir?: string;
+  /** Extra environment for the bot process, alongside the inherited one. */
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   /** Called after each rebuild, primarily for tests. */
   readonly onRestart?: (outputFile: string) => void;
 }
@@ -67,7 +69,7 @@ const stopProcess = (process: child.ChildProcess | null): Effect.Effect<void> =>
  */
 export const dev = (
   entry: string,
-  { argv = [], outDir, onRestart }: DevOptions = {},
+  { argv = [], outDir, env, onRestart }: DevOptions = {},
 ): Effect.Effect<DevHandle, CliError, Scope.Scope> =>
   Effect.gen(function* () {
     const outputDir = outDir ?? path.resolve(process.cwd(), "node_modules", ".arona");
@@ -97,7 +99,7 @@ export const dev = (
           yield* stop();
           if (current !== generation) return;
           botProcess = child.fork(outputFile, [...argv], {
-            env: { ...process.env, NODE_ENV: "development" },
+            env: { ...process.env, ...env, NODE_ENV: "development" },
             stdio: "inherit",
           });
           onRestart?.(outputFile);

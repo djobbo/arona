@@ -19,7 +19,7 @@ interface MessageSession {
   component: string; // client registry key
   build: string; // application fingerprint, "" disables the check
   props: unknown; // caller-encoded props
-  state: Renderer.State; // Root.snapshot() from @effect/ui
+  state: Renderer.State; // Root.snapshot() from effect/ui
   message?: { id: string; channelId?: string; guildId?: string };
   ephemeral: boolean;
   createdAt: number;
@@ -262,5 +262,6 @@ Keep these constraints in mind:
 - `layerMemory` loses sessions on a cold start. Behind HTTP, use a shared
   durable store.
 - HTTP message file uploads are not supported yet.
-- The snapshot/resume API is currently a `pnpm patch` of `@effect/ui`
-  (`Root.snapshot` and `mount({ state })`). Rebase the patch when upgrading.
+- The snapshot/resume API is currently carried by the local `djobbo/effect`
+  `effect-ui` branch (`Root.snapshot` and `mount({ state })`). Rebase that
+  branch when upgrading.

@@ -1,7 +1,8 @@
 import { Telemetry } from "@arona/core";
+import { layerFromEnv } from "@arona/devtools";
 import { DiscordGatewayClient, Intent } from "@arona/platform-discord";
 import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { counter } from "./counter";
 
 const program = Effect.gen(function* () {
@@ -35,4 +36,4 @@ const telemetry =
     ? Telemetry.layerFromEnv
     : Telemetry.layer({ console: true });
 
-NodeRuntime.runMain(program.pipe(Effect.provide(telemetry)));
+NodeRuntime.runMain(program.pipe(Effect.provide(Layer.merge(telemetry, layerFromEnv()))));

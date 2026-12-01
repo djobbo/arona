@@ -1,4 +1,4 @@
-import type { View } from "@effect/ui";
+import type { View } from "effect/ui";
 import type * as Discord from "../vocabulary";
 
 export interface FragmentOptions<Msg, C extends View.Children<Msg>> {

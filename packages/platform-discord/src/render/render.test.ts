@@ -1,4 +1,5 @@
-import { UiSchema } from "@effect/ui";
+import { Controllables, type Controllable } from "@arona/core";
+import { UiSchema } from "effect/ui";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { ActionRow, Button, Container, Section, Text, Thumbnail } from "../components";
@@ -53,6 +54,33 @@ describe("mountMessage", () => {
     expect(channel.edits).toHaveLength(1);
     const edited = findComponent(channel.edits[0], (component) => component.type === 10);
     expect(edited?.content).toBe("# Step: 1");
+
+    await Effect.runPromise(root.close);
+  });
+
+  it("paints a historical state by editing the message", async () => {
+    const channel = new FakeChannel();
+    let control: Controllable | undefined;
+    const { root } = await Effect.runPromise(
+      mountMessage(channel.asRef(), Counter, {}).pipe(
+        Effect.provideService(Controllables, {
+          enabled: true,
+          register: (registered) => {
+            control = registered;
+            return () => {};
+          },
+        }),
+      ),
+    );
+
+    const paint = control?.paint;
+    expect(paint).toBeDefined();
+    if (paint === undefined) throw new Error("missing control paint");
+    await Effect.runPromise(paint(() => ({ model: { count: 7 } })));
+
+    const payload = channel.edits.at(-1);
+    expect(findComponent(payload, (component) => component.type === 10)?.content).toBe("# Step: 7");
+    expect(findComponent(payload, (component) => component.type === 2)?.disabled).toBe(true);
 
     await Effect.runPromise(root.close);
   });
@@ -159,7 +187,7 @@ describe("mountMessage", () => {
 
 describe("Effect services", () => {
   it("provides a layer to commands run by the component", async () => {
-    const { Command, UiSchema } = await import("@effect/ui");
+    const { Command, UiSchema } = await import("effect/ui");
     const { Context, Effect, Layer } = await import("effect");
 
     class Greeting extends Context.Service<Greeting, { readonly value: string }>()("Greeting") {}

@@ -1,6 +1,5 @@
 const CATALOG_VERSIONS: Readonly<Record<string, string>> = {
-  effect: "4.1.6",
-  "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746",
+  effect: "4.1.7",
   typescript: "^5.8.3",
   "@types/node": "^26.6.10",
   "vite-plus": "1.8.0",
@@ -71,14 +70,6 @@ export const templatePackageJson = (
     scripts,
     dependencies: rewrite(packageJson.dependencies),
     devDependencies: rewrite(packageJson.devDependencies),
-    pnpm: {
-      ...(typeof packageJson.pnpm === "object" && packageJson.pnpm !== null
-        ? packageJson.pnpm
-        : {}),
-      patchedDependencies: {
-        "@effect/ui@0.0.0": "patches/@effect__ui@0.0.0.patch",
-      },
-    },
   };
   if (projectName) result.name = projectName;
   if (packageJson.peerDependencies) {

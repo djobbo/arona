@@ -1,7 +1,7 @@
-import { mountBotMessage, type AnyComponent } from "@arona/core";
-import type { View } from "@effect/ui";
+import { mountBotMessage, paintMessageSnapshot, type AnyComponent } from "@arona/core";
+import { Renderer, type View } from "effect/ui";
 import { Effect, Layer, Option, Schema, type Layer as LayerType } from "effect";
-import { create as createHost, SlackHost } from "../host";
+import { createCapture, create as createHost, SlackHost } from "../host";
 import type { SlackMessageRoot } from "../host/root";
 import { makeSlackMessageTarget, MessageTarget } from "../host/target";
 import { SlackWebClient } from "../client";
@@ -23,8 +23,14 @@ export class SlackRenderError extends Schema.TaggedError<
 }) {}
 
 /** Message rendering options plus Layers to use. */
-export interface MountMessageOptions extends MessageRenderOptions {
-  readonly layer?: LayerType.Layer<any, never, never> | undefined;
+export interface MountMessageOptions<LayerR = never, LayerE = never> extends MessageRenderOptions {
+  /** Application layers for the component tree. */
+  readonly layer?: LayerType.Layer<any, LayerE, LayerR> | undefined;
+  /**
+   * A self-contained layer for time travel; paint runs outside the mount and
+   * cannot provide application requirements.
+   */
+  readonly paintLayer?: LayerType.Layer<any, never, never> | undefined;
 }
 
 const webClientOf = (): Effect.Effect<SlackWebClientShape, SlackRenderError> =>
@@ -50,17 +56,20 @@ export const mountMessage = <
   Events,
   R,
   V extends View.Elements,
+  LayerR = never,
+  LayerE = never,
 >(
   ref: SlackMessageRef,
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
-  options: MountMessageOptions = {},
+  options: MountMessageOptions<LayerR, LayerE> = {},
 ): Effect.Effect<
   { readonly message: SlackMessage; readonly root: SlackMessageRoot },
   | SlackRenderError
   | import("@arona/core").MessageMountError
-  | import("@arona/core").MessageTargetError,
-  never
+  | import("@arona/core").MessageTargetError
+  | LayerE,
+  LayerR
 > =>
   Effect.gen(function* () {
     const client = yield* webClientOf();
@@ -70,13 +79,31 @@ export const mountMessage = <
       Layer.provideMerge(MessageTarget.fromTarget(target)),
     );
     const layer = options.layer === undefined ? base : Layer.merge(base, options.layer);
+    const paint =
+      options.layer !== undefined && options.paintLayer === undefined
+        ? undefined
+        : (state: (path: string) => Renderer.Recorded | undefined) =>
+            paintMessageSnapshot({
+              component,
+              props,
+              state,
+              capture: createCapture(),
+              layerFor: (capture) =>
+                options.paintLayer === undefined
+                  ? SlackHost.layerFor(capture)
+                  : Layer.merge(SlackHost.layerFor(capture), options.paintLayer),
+              target,
+              session: host.session,
+            });
 
     return yield* mountBotMessage<
       SlackHost,
       SlackMessage,
       ReadonlyArray<SlackBlock>,
       SlackActionPayload,
-      Props
+      Props,
+      LayerR,
+      LayerE
     >({
       component,
       props,
@@ -90,6 +117,7 @@ export const mountMessage = <
           Effect.catchCause((cause) => Effect.logError("Slack interaction dispatch failed", cause)),
         ),
       renderOptions: options,
+      ...(paint === undefined ? {} : { paint }),
     });
   });
 
@@ -105,11 +133,13 @@ export const mountMessageScoped = <
   Events,
   R,
   V extends View.Elements,
+  LayerR = never,
+  LayerE = never,
 >(
   ref: SlackMessageRef,
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
-  options: MountMessageOptions = {},
+  options: MountMessageOptions<LayerR, LayerE> = {},
 ) => Effect.acquireRelease(mountMessage(ref, component, props, options), ({ root }) => root.close);
 
 /** Renders a component into a Slack message and yields the message. */
@@ -121,11 +151,13 @@ export const renderMessage = <
   Events,
   R,
   V extends View.Elements,
+  LayerR = never,
+  LayerE = never,
 >(
   ref: SlackMessageRef,
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
-  options: MountMessageOptions = {},
+  options: MountMessageOptions<LayerR, LayerE> = {},
 ): Effect.Effect<
   {
     readonly message: SlackMessage;
@@ -134,4 +166,6 @@ export const renderMessage = <
   | SlackRenderError
   | import("@arona/core").MessageMountError
   | import("@arona/core").MessageTargetError
+  | LayerE,
+  LayerR
 > => mountMessage(ref, component, props, options);

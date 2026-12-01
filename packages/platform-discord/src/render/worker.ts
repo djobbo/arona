@@ -1,4 +1,4 @@
-import type { View } from "@effect/ui";
+import type { View } from "effect/ui";
 import type { AnyComponent } from "@arona/core";
 import {
   mountMessageWith,
@@ -10,10 +10,16 @@ import type { InteractionRef } from "../types";
 import { jsonWire } from "../wire/json";
 
 /** Worker rendering options: plain JSON Components V2. */
-export type MountJsonMessageOptions = MountWireOptions;
+export type MountJsonMessageOptions<LayerR = never, LayerE = never> = MountWireOptions<
+  LayerR,
+  LayerE
+>;
 
 /** Worker session options: a JSON wire plus persisted session state. */
-export type WorkerSessionMountOptions = SessionMountOptions;
+export type WorkerSessionMountOptions<LayerR = never, LayerE = never> = SessionMountOptions<
+  LayerR,
+  LayerE
+>;
 
 /** Worker form of `mountMessage`: plain JSON Components V2, no Resvg. */
 export const mountJsonMessage = <
@@ -24,13 +30,14 @@ export const mountJsonMessage = <
   Events,
   R,
   V extends View.Elements,
+  LayerR = never,
+  LayerE = never,
 >(
   ref: InteractionRef,
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
-  options: MountJsonMessageOptions = {},
-): ReturnType<typeof mountMessageWith> =>
-  mountMessageWith(jsonWire, ref, component, props, options);
+  options: MountJsonMessageOptions<LayerR, LayerE> = {},
+) => mountMessageWith(jsonWire, ref, component, props, options);
 
 /** Worker form of `mountSessionMessage`. */
 export const mountJsonSessionMessage = <
@@ -41,10 +48,11 @@ export const mountJsonSessionMessage = <
   Events,
   R,
   V extends View.Elements,
+  LayerR = never,
+  LayerE = never,
 >(
   ref: InteractionRef,
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
-  options: WorkerSessionMountOptions,
-): ReturnType<typeof mountSessionMessageWith> =>
-  mountSessionMessageWith(jsonWire, ref, component, props, options);
+  options: WorkerSessionMountOptions<LayerR, LayerE>,
+) => mountSessionMessageWith(jsonWire, ref, component, props, options);

@@ -1,12 +1,12 @@
 # @arona/platform-discord
 
-A Discord host and component vocabulary for [`@effect/ui`](https://github.com/Effect-TS/ui).
+A Discord host and component vocabulary for [`effect/ui`](https://github.com/Effect-TS/effect/tree/main/packages/ui).
 
 ```ts
 import * as Discord from "@arona/platform-discord";
 import { ActionRow, Button, Container, Text } from "@arona/platform-discord";
 import { Schema } from "effect";
-import { UiSchema } from "@effect/ui";
+import { UiSchema } from "effect/ui";
 
 const Message = UiSchema.TaggedEnum({ Clicked: {} });
 

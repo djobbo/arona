@@ -1,4 +1,4 @@
-import { Component, View } from "@effect/ui";
+import { Component, View } from "effect/ui";
 import * as Context from "effect/Context";
 import type {
   ButtonInteraction,

@@ -137,10 +137,12 @@ Known leaks to remove:
 
 ## Deliberate exceptions
 
-- `MountWireOptions.layer` and the internal `bind` command layer remain
-  composition seams, not service options. `@effect/ui` erases the component's
-  `R` through `AnyComponent`; the layer is required to provide component
-  services. The public `SlashCommand.make` option is removed in favour of
+- `MountWireOptions.layer`, its self-contained `paintLayer`, and the internal
+  `bind` command layer remain composition seams, not service options.
+  `effect/ui` erases the component's `R` through `AnyComponent`, so the layer
+  is required to provide component services; the mount layer's requirements
+  and errors still propagate, and paint uses only a self-contained layer. The
+  public `SlashCommand.make` option is removed in favour of
   `SlashCommand.provide`.
 - Token, API base, intent, and timeout options are configuration/resource
   inputs, not layer-provided services. `DiscordApplication`,

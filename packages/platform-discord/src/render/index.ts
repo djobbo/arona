@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import type { View } from "@effect/ui";
+import type { View } from "effect/ui";
 import type { AnyComponent } from "@arona/core";
 import { nodeWire } from "../wire/node";
 import {
@@ -14,7 +14,7 @@ import type { InteractionRef } from "../types";
 export type { SessionMountOptions };
 
 /** Message rendering options plus Layers for the component tree. */
-export type MountMessageOptions = MountWireOptions;
+export type MountMessageOptions<LayerR = never, LayerE = never> = MountWireOptions<LayerR, LayerE>;
 
 /**
  * Mounts an Effect UI component into a Discord message and resolves with the
@@ -28,11 +28,13 @@ export const mountMessage = <
   Events,
   R,
   V extends View.Elements,
+  LayerR = never,
+  LayerE = never,
 >(
   ref: InteractionRef,
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
-  options: MountMessageOptions = {},
+  options: MountMessageOptions<LayerR, LayerE> = {},
 ) => mountMessageWith(nodeWire, ref, component, props, options);
 
 /**
@@ -51,11 +53,13 @@ export const mountSessionMessage = <
   Events,
   R,
   V extends View.Elements,
+  LayerR = never,
+  LayerE = never,
 >(
   ref: InteractionRef,
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
-  options: SessionMountOptions,
+  options: SessionMountOptions<LayerR, LayerE>,
 ) => mountSessionMessageWith(nodeWire, ref, component, props, options);
 
 /**
@@ -70,11 +74,13 @@ export const mountMessageScoped = <
   Events,
   R,
   V extends View.Elements,
+  LayerR = never,
+  LayerE = never,
 >(
   ref: InteractionRef,
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
-  options: MountMessageOptions = {},
+  options: MountMessageOptions<LayerR, LayerE> = {},
 ) => Effect.acquireRelease(mountMessage(ref, component, props, options), ({ root }) => root.close);
 
 /** Renders a component into a Discord message and yields the message and root. */
@@ -86,11 +92,13 @@ export const renderMessage = <
   Events,
   R,
   V extends View.Elements,
+  LayerR = never,
+  LayerE = never,
 >(
   ref: InteractionRef,
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
-  options: MountMessageOptions = {},
+  options: MountMessageOptions<LayerR, LayerE> = {},
 ): Effect.Effect<
   {
     readonly message: DiscordMessage;
@@ -99,4 +107,6 @@ export const renderMessage = <
   | import("../errors").DiscordMessageError
   | import("@arona/core").MessageMountError
   | import("@arona/core").MessageTargetError
+  | LayerE,
+  LayerR
 > => mountMessage(ref, component, props, options);

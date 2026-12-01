@@ -1,4 +1,4 @@
-import type { Component, View } from "@effect/ui";
+import type { Component, View } from "effect/ui";
 
 /** Any Effect UI component, with each type parameter defaulted. */
 export type AnyComponent<

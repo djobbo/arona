@@ -1,10 +1,11 @@
-import { Renderer } from "@effect/ui";
-import { Data, Effect, Layer } from "effect";
+import { Component, Renderer, UiSchema } from "effect/ui";
+import { Data, Effect, Layer, Schema } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { DiscordHost } from "./index";
+import { createCapture, DiscordHost } from "./index";
 import { makeDiscordMessageTarget, MessageTarget } from "./target";
 import { FakeChannel, asDiscordInteraction } from "../testing";
 import { Host } from "../vocabulary";
+import { nodeWire } from "../wire/node";
 
 type InteractionMessage = Data.TaggedEnum<{ Clicked: {} }>;
 
@@ -49,6 +50,60 @@ describe("DiscordHost", () => {
       components: Array<{ type: number; content: string }>;
     };
     expect(snapshot.components[0]).toMatchObject({ type: 10, content: "hello" });
+  });
+
+  it("snapshots the rendered tree without sending it", () => {
+    const host = new DiscordHost({ prefix: "paint" });
+    const text = host.createElement("text");
+    host.insertBefore(text, host.createText("painted"), undefined);
+    host.insertBefore(host.container, text, undefined);
+    host.commit();
+
+    const snapshot = host.snapshot();
+    expect(snapshot.components[0]).toMatchObject({
+      type: 10,
+      content: "painted",
+    });
+  });
+
+  it("renders a frozen snapshot with controls disabled", () => {
+    const host = new DiscordHost({ prefix: "paint" });
+    const row = host.createElement("actionRow");
+    const button = host.createElement("button");
+    host.setAttr(button, "label", "Tap");
+    host.setEvents(button, { click: InteractionMessage.Clicked() }, () => true, {});
+    host.insertBefore(row, button, undefined);
+    host.insertBefore(host.container, row, undefined);
+    host.commit();
+
+    const snapshot = host.snapshot(true);
+
+    expect(snapshot.components[0]).toMatchObject({ components: [{ disabled: true }] });
+  });
+
+  it("renders a historical state into a snapshot", async () => {
+    const Painted = Component.define({
+      name: "Painted",
+      model: Schema.Struct({ text: Schema.String }),
+      message: Schema.Never,
+    }).make({
+      init: () => ({ text: "live" }),
+      update: ($) => $.model,
+      view: (h, model) => h.el("text").children(model.text),
+    });
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const host = createCapture(nodeWire);
+          yield* Renderer.mount(Painted, {}, host.container, {
+            state: { "/Painted": { text: "history" } },
+          }).pipe(Effect.provide(DiscordHost.layerFor(host)));
+          return host.snapshot().components[0];
+        }),
+      ),
+    );
+
+    expect(result).toMatchObject({ type: 10, content: "history" });
   });
 
   it("remembers the interaction that opened a new modal", () => {

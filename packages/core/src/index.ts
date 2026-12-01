@@ -9,6 +9,7 @@ export * from "./component";
 export * from "./message/node";
 export * from "./host";
 export * from "./message";
+export * from "./message/control";
 export * from "./message/mount";
 export * from "./state-machine";
 export * from "./session";

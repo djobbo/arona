@@ -1,4 +1,4 @@
-import { type View } from "@effect/ui";
+import { type View } from "effect/ui";
 import { Schema } from "effect";
 import type { DiscordInteraction } from "../model";
 import * as Discord from "../vocabulary";

@@ -266,7 +266,7 @@ describe("message target machine", () => {
 
   it("is idempotent when closed twice", () =>
     Effect.runPromise(
-      Effect.gen(function* () {
+      Effect.sync(() => {
         const target = makeRecorder();
         target.close();
         target.close();

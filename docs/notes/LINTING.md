@@ -34,8 +34,8 @@ default-enabled Effect diagnostic to an error. Two exceptions are deliberate:
 - `effecttsgo/unstable-api-usage` is a **warning**, not an error. Arona
   intentionally depends on unstable Effect APIs such as `SecureRandom` and
   the OTLP exporter; they should stay visible without blocking a release.
-- `experimental-api-usage` is allowed for `@effect/ui` in
-  `tsconfig.base.json`. Arona is an `@effect/ui` host, so its experimental
+- `experimental-api-usage` is allowed for `effect/ui` in
+  `tsconfig.base.json`. Arona is an `effect/ui` host, so its experimental
   rendering and query APIs are the product, not an accident. Any other
   experimental API is still reported.
 

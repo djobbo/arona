@@ -1,4 +1,4 @@
-import { UiSchema } from "@effect/ui";
+import { UiSchema } from "effect/ui";
 import { Fragment, component } from "@arona/platform-discord";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";

@@ -1,5 +1,5 @@
-// fallow-ignore-file unused-class-member -- renderer host contract called by @effect/ui
-import type { Renderer, View } from "@effect/ui";
+// fallow-ignore-file unused-class-member -- renderer host contract called by effect/ui
+import type { Renderer, View } from "effect/ui";
 import { Deferred, Duration, Effect } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { BotNode } from "../message/node";
@@ -117,6 +117,18 @@ export class BotHost implements Renderer.Host<BotNode> {
       node.customId = customId;
     }
     return undefined;
+  }
+
+  /**
+   * Marks every interactive node disabled, so a painted copy shows the
+   * state without offering controls that cannot route to a live root.
+   */
+  freeze(): void {
+    for (const node of this.container.descendants()) {
+      if (this.#interactiveTags.has(node.tag)) {
+        node.props = { ...node.props, disabled: true };
+      }
+    }
   }
 
   /**

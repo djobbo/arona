@@ -1,5 +1,5 @@
-import type { View } from "@effect/ui";
-import type { Renderer } from "@effect/ui";
+import type { View } from "effect/ui";
+import type { Renderer } from "effect/ui";
 
 /**
  * A platform-neutral node in a rendered bot tree.

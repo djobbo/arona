@@ -1,7 +1,7 @@
 # Ratstack review
 
 Date: 2026-11-30. Reference: <https://ratstack.sh>. Arona keeps its documented
-deviations (`vp`, explanatory comments, `@effect/ui`), so this review applies
+deviations (`vp`, explanatory comments, `effect/ui`), so this review applies
 the ratstack principles rather than copying its task runner or renderer.
 
 ## Fixed

@@ -1,4 +1,4 @@
-import type { Renderer } from "@effect/ui";
+import type { Renderer } from "effect/ui";
 import { Context, DateTime, Effect, HashMap, Match, Option, PlatformError, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { LEASE_FREE, LeaseState, type Lease } from "../state-machine";

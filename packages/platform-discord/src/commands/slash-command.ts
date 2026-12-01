@@ -1,4 +1,4 @@
-import type { Component } from "@effect/ui";
+import type { Component } from "effect/ui";
 import { MessageSessionStore } from "@arona/core";
 import { Effect, Layer, Schema } from "effect";
 import { mountMessageWith, mountSessionMessageWith } from "../render/session";

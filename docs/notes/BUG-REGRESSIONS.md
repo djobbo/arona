@@ -1,7 +1,7 @@
 # Bug regressions and traceability
 
 The repository has 377 commits. Many are CI, publishing, docs and dependency
-changes, and many bug fixes belong to the pre-`@effect/ui` React
+changes, and many bug fixes belong to the pre-`effect/ui` React
 implementation (`packages/reaccord`) that no longer exists. This table maps
 every **behavioural** bug fix I could identify to the invariant it protects,
 and to the test that now protects it. Where the original code is gone, the

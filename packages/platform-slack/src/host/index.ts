@@ -7,7 +7,7 @@ import {
   withSpan,
 } from "@arona/core";
 import { Effect, Schema } from "effect";
-import { Renderer } from "@effect/ui";
+import { Renderer } from "effect/ui";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import { actionIdOf, serializeBlocks } from "../serialize";
@@ -88,6 +88,16 @@ export class SlackHost extends BaseBotHost {
     this.recordCommit();
   }
 
+  /**
+   * The Block Kit payload for the current tree, without sending it. With
+   * `inert`, controls render disabled, for a historical copy a live root
+   * cannot route.
+   */
+  snapshot(inert = false): ReadonlyArray<SlackBlock> {
+    if (inert) this.freeze();
+    return serializeBlocks(this.container);
+  }
+
   /** Whether a rendered button owns this Slack `action_id`. */
   handles(actionId: string): boolean {
     return this.#nodesByActionId.has(actionId);
@@ -163,6 +173,11 @@ export class SlackHost extends BaseBotHost {
 }
 
 export type SlackHostLayerOptions = Omit<SlackHostOptions, "onCommit" | "onCommitError">;
+
+/** Creates a host for rendering one snapshot without a live target. */
+export function createCapture(): SlackHost {
+  return new SlackHost();
+}
 
 /** Creates a host wired to a message target. */
 export function create(target: SlackMessageTarget, options: SlackHostLayerOptions = {}): SlackHost {

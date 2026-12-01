@@ -5,9 +5,13 @@ import { Argument, CliError as EffectCliError, Command } from "effect/cli";
 import { build } from "./build";
 import { dev, type CliError } from "./dev";
 
+export { CliError } from "./dev";
+
 export interface CliDependencies {
   readonly dev?: typeof dev;
   readonly build?: typeof build;
+  /** Extra environment for the bot process the dev watcher starts. */
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
 }
 
 const resolveEntry = (entry: string): string => path.resolve(process.cwd(), entry);
@@ -31,11 +35,17 @@ const makeDevCommand = (dependencies: CliDependencies) =>
         Argument.withDescription("Entry point file for the bot"),
       ),
     },
-    ({ entry }) =>
-      (dependencies.dev ?? dev)(resolveEntry(entry)).pipe(
+    ({ entry }) => {
+      const handler = dependencies.dev ?? dev;
+      const running =
+        dependencies.env === undefined
+          ? handler(resolveEntry(entry))
+          : handler(resolveEntry(entry), { env: dependencies.env });
+      return running.pipe(
         Effect.flatMap((handle) => handle.wait),
         Effect.scoped,
-      ),
+      );
+    },
   ).pipe(Command.withDescription("Start the development watcher."));
 
 /** The root `arona` command, with injectable handlers for tests. */

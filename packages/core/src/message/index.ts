@@ -1,8 +1,14 @@
 // fallow-ignore-file unused-class-member -- public lifecycle accessors for consumers
-import type { Renderer } from "@effect/ui";
+import type { Renderer } from "effect/ui";
 import { Context, Deferred, Duration, Effect, Exit, Scope, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { rootMachine, transition, type RootState } from "../state-machine";
+import {
+  rootMachine,
+  rootModeMachine,
+  transition,
+  type RootMode,
+  type RootState,
+} from "../state-machine";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry";
 import type { MessageTarget } from "./target";
 
@@ -44,6 +50,8 @@ export interface BotMessageRootOptions<Host, Message, Snapshot, Interaction> {
   ) => Effect.Effect<void>;
   /** Encodes the mounted tree's current models for a later resume. */
   readonly snapshot: Effect.Effect<Renderer.State>;
+  /** Queues the live tree's current snapshot so resume can repaint it. */
+  readonly refresh?: (() => void) | undefined;
   readonly session?: RootSession | undefined;
 }
 
@@ -67,11 +75,13 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   ) => Effect.Effect<void>;
   readonly #client: MessageRootClientShape | undefined;
   readonly #snapshot: Effect.Effect<Renderer.State>;
+  readonly #refresh: (() => void) | undefined;
   readonly #interactionLock = Semaphore.makeUnsafe(1);
   readonly #closed = Deferred.makeUnsafe<void>();
   readonly sessionId: string | undefined;
   #sessionVersion: number;
   #state: RootState = "open";
+  #mode: RootMode = "live";
 
   private constructor(options: BotMessageRootOptions<Host, Message, Snapshot, Interaction>) {
     this.#scope = options.scope;
@@ -80,6 +90,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     this.#interaction = options.interaction;
     this.#client = options.client;
     this.#snapshot = options.snapshot;
+    this.#refresh = options.refresh;
     this.sessionId = options.session?.id;
     this.#sessionVersion = options.session?.version ?? 0;
   }
@@ -120,22 +131,53 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     return this.#snapshot;
   }
 
+  /** Whether platform interactions and live edits are paused. */
+  get paused(): boolean {
+    return this.#mode === "paused";
+  }
+
+  /** Freezes live edits and drops platform interactions until `resume`. */
+  pause(): void {
+    if (this.#state !== "open") return;
+    this.#mode = transition(rootModeMachine, this.#mode, "pause") ?? "paused";
+    this.#target.pause?.();
+    // Keep the live tree as the snapshot resume repaints, so a pause with no
+    // later edit still returns to the live ids and enabled controls.
+    this.#refresh?.();
+  }
+
+  /** Resumes live edits and platform interactions. */
+  resume(): void {
+    if (this.#state !== "open") return;
+    this.#mode = transition(rootModeMachine, this.#mode, "resume") ?? "live";
+    this.#target.resume?.();
+    // Queue the live tree again, so resume restores it even when the pause
+    // happened before a paint or the target could not hold the first one.
+    this.#refresh?.();
+  }
+
   /** Routes one platform interaction through the root's serialized handler. */
   get interactionListener(): (interaction: Interaction) => Effect.Effect<void> {
     return (interaction) =>
-      this.#interactionLock.withPermits(1)(
-        Effect.suspend(() => {
-          if (this.#state !== "open") return Effect.void;
-          const platform = platformOf(this.#host);
-          return withSpan(this.#interaction(interaction, this), TelemetrySpans.messageInteraction, {
-            kind: "consumer",
-            attributes: {
-              "messaging.system": platform,
-              "arona.message.uuid": this.uuid,
-            },
-          });
-        }),
-      );
+      this.#mode === "paused"
+        ? Effect.void
+        : this.#interactionLock.withPermits(1)(
+            Effect.suspend(() => {
+              if (this.#state !== "open" || this.#mode === "paused") return Effect.void;
+              const platform = platformOf(this.#host);
+              return withSpan(
+                this.#interaction(interaction, this),
+                TelemetrySpans.messageInteraction,
+                {
+                  kind: "consumer",
+                  attributes: {
+                    "messaging.system": platform,
+                    "arona.message.uuid": this.uuid,
+                  },
+                },
+              );
+            }),
+          );
   }
 
   /**

@@ -108,17 +108,36 @@ errors, and `fetchGuildName` receives the REST shape explicitly.
 - `create-arona-app` ignores session data and exposes every template.
 - Docs use the session store layer instead of the removed `store` option.
 
+## Fixed in the DevTools pass
+
+- `effect/ui` now exposes `Renderer.control` with `ControlledInstance` and
+  `Dispatched`; `toControllable` uses it instead of casting `Root` internals.
+- Mount layers carry `LayerE` and `LayerR` through `MountWireOptions`,
+  `SessionMountOptions`, the Discord and Slack mount functions, and the Worker
+  wrappers. Their provided services stay opaque because `effect/ui` erases the
+  component's `R` through `AnyComponent`.
+- Time travel uses a separate self-contained `paintLayer`; a mount layer that
+  needs services is not silently rebuilt for paint.
+- `Controllables` is a `Context.Reference` with a disabled default, so
+  `layerFromEnv` returns `Layer.empty` in production.
+- The DevTools tests are Effect-native: no `async`, `new Promise`, `Date.now`,
+  or raw WebSocket construction outside an Effect adapter.
+- The DevTools CLI reads argv inside `Effect.suspend` and passes
+  `ARONA_DEVTOOLS_URL` through `CliDependencies.env` instead of mutating
+  `process.env`.
+
 ## Remaining after the platform audit
 
-- `MountWireOptions.layer` remains a documented composition exception because
-  `@effect/ui` erases the component's `R` through `AnyComponent`.
+- `MountWireOptions.layer` and `paintLayer` remain composition seams because
+  `effect/ui` erases the component's `R` through `AnyComponent`. Requirements
+  and errors are now honest; only the provided service names are opaque.
 - REST `HttpClient` injection is available on the gateway through
   `DiscordGatewayClient.layerWithRest`; the Alchemy recipe still builds
   `DiscordRest.layerFetch`.
-- Non-pnpm scaffolded apps cannot apply the `@effect/ui` patch; pnpm templates
-  now carry `patchedDependencies` and the patch file.
-- `catalog:` resolution and the template `@effect/ui` snapshot are now aligned,
-  but published dev packages still depend on the upstream patched snapshot.
+- The snapshot/resume change is carried by the local `djobbo/effect`
+  `effect-ui` branch; pnpm templates no longer carry a patch.
+- `catalog:` resolution points at the local `effect` build while the change is
+  developed; switch to the published `effect` release before merging.
 
 ## Suggested next pass
 

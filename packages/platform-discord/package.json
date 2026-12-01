@@ -46,7 +46,6 @@
   "dependencies": {
     "@arona/core": "workspace:*",
     "@effect/platform-node": "catalog:",
-    "@effect/ui": "catalog:",
     "@resvg/resvg-js": "^2.6.2",
     "@xstate/effect": "catalog:",
     "dfx": "catalog:",
@@ -60,7 +59,7 @@
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "effect": "^4.1.6",
+    "effect": "^4.1.7",
     "typescript": "^5.8.3"
   }
 }

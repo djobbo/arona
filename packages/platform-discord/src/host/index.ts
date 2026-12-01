@@ -1,7 +1,7 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
 import { BotHost as BaseBotHost, MessageTargetError, TelemetrySpans, withSpan } from "@arona/core";
 import { Effect } from "effect";
-import { Renderer } from "@effect/ui";
+import { Renderer } from "effect/ui";
 import { DiscordInteractionKind, discordInteractionKind, type DiscordInteraction } from "../model";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
@@ -159,6 +159,16 @@ export class DiscordHost extends BaseBotHost {
     this.recordCommit();
   }
 
+  /**
+   * The message payload for the current tree, without sending it. With
+   * `inert`, controls render disabled, for a historical copy a live root
+   * cannot route.
+   */
+  snapshot(inert = false): MessageSnapshot {
+    if (inert) this.freeze();
+    return this.#wire.serializeMessage(this.container);
+  }
+
   /** Routes an interaction to the rendered node that owns it. */
   dispatchInteraction(
     interaction: DiscordInteraction,
@@ -304,6 +314,11 @@ export function create(
         }),
       ),
   });
+}
+
+/** Creates a host for rendering one snapshot without a live target. */
+export function createCapture(wire: DiscordWire): DiscordHost {
+  return new DiscordHost({}, wire);
 }
 
 /** Creates a host for a specific wire; used by the Worker renderer. */
