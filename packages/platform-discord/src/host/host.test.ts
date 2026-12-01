@@ -1,10 +1,11 @@
-import { Renderer } from "effect/ui";
-import { Data, Effect, Layer } from "effect";
+import { Component, Renderer, UiSchema } from "effect/ui";
+import { Data, Effect, Layer, Schema } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { DiscordHost } from "./index";
+import { createCapture, DiscordHost } from "./index";
 import { makeDiscordMessageTarget, MessageTarget } from "./target";
 import { FakeChannel, asDiscordInteraction } from "../testing";
 import { Host } from "../vocabulary";
+import { nodeWire } from "../wire/node";
 
 type InteractionMessage = Data.TaggedEnum<{ Clicked: {} }>;
 
@@ -63,6 +64,31 @@ describe("DiscordHost", () => {
       type: 10,
       content: "painted",
     });
+  });
+
+  it("renders a historical state into a snapshot", async () => {
+    const Painted = Component.define({
+      name: "Painted",
+      model: Schema.Struct({ text: Schema.String }),
+      message: Schema.Never,
+    }).make({
+      init: () => ({ text: "live" }),
+      update: ($) => $.model,
+      view: (h, model) => h.el("text").children(model.text),
+    });
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const host = createCapture(nodeWire);
+          yield* Renderer.mount(Painted, {}, host.container, {
+            state: { "/Painted": { text: "history" } },
+          }).pipe(Effect.provide(DiscordHost.layerFor(host)));
+          return host.snapshot().components[0];
+        }),
+      ),
+    );
+
+    expect(result).toMatchObject({ type: 10, content: "history" });
   });
 
   it("remembers the interaction that opened a new modal", () => {
