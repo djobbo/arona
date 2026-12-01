@@ -25,12 +25,6 @@ export interface DiscordCloudflareBindings {
   readonly BUILD_ID?: string | undefined;
 }
 
-export interface DiscordCloudflareClientContext {
-  readonly db: D1DatabaseLike;
-  readonly kv?: KVNamespaceLike | undefined;
-  readonly env: DiscordCloudflareRuntimeEnv;
-}
-
 /** The bound Cloudflare resources available to a custom client layer. */
 export class CloudflareBindings extends Context.Service<
   CloudflareBindings,
@@ -55,10 +49,6 @@ export interface DiscordCloudflareWorkerOptions {
         CloudflareBindings
       >
     | undefined;
-  /** @deprecated Prefer `clientLayer`. */
-  readonly client?: (
-    context: DiscordCloudflareClientContext,
-  ) => import("@arona/platform-discord/worker").DiscordClientShape;
   readonly env: DiscordCloudflareBindings;
   readonly compatibility?:
     | {
@@ -142,12 +132,6 @@ const clientLayer = (
   const bindings = Layer.succeed(CloudflareBindings, runtime);
   if (options.clientLayer !== undefined) {
     return options.clientLayer.pipe(Layer.provide(bindings), Layer.orDie);
-  }
-  if (options.client !== undefined) {
-    return Layer.succeed(
-      DiscordWorkerClient,
-      options.client({ db: runtime.DB, kv: runtime.KV, env: runtime }),
-    );
   }
   return DiscordWorkerClient.layer({
     build: Option.fromNullishOr(runtime.BUILD_ID),
