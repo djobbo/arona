@@ -22,6 +22,7 @@ describe("configFromEnv", () => {
       OTEL_SERVICE_NAME: "my-bot",
       OTEL_SERVICE_VERSION: "1.2.3",
       OTEL_EXPORTER_OTLP_HEADERS: "authorization=Bearer%20token, x-team=arona",
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment=production,service.namespace=arona",
       OTEL_EXPORTER_OTLP_COMPRESSION: "gzip",
       OTEL_METRICS_EXPORTER: "console",
       OTEL_BSP_SCHEDULE_DELAY: "250",
@@ -41,6 +42,10 @@ describe("configFromEnv", () => {
     expect(config.headers).toEqual({
       authorization: "Bearer token",
       "x-team": "arona",
+    });
+    expect(config.attributes).toEqual({
+      "deployment.environment": "production",
+      "service.namespace": "arona",
     });
   });
 

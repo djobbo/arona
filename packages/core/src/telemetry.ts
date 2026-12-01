@@ -326,6 +326,7 @@ const processEnvConfig = Config.all({
   ARONA_SERVICE_NAME: optionalEnv("ARONA_SERVICE_NAME"),
   OTEL_SERVICE_VERSION: optionalEnv("OTEL_SERVICE_VERSION"),
   OTEL_EXPORTER_OTLP_HEADERS: optionalEnv("OTEL_EXPORTER_OTLP_HEADERS"),
+  OTEL_RESOURCE_ATTRIBUTES: optionalEnv("OTEL_RESOURCE_ATTRIBUTES"),
   ARONA_TELEMETRY_TRACES: optionalEnv("ARONA_TELEMETRY_TRACES"),
   OTEL_METRICS_EXPORTER: optionalEnv("OTEL_METRICS_EXPORTER"),
   ARONA_TELEMETRY_METRICS: optionalEnv("ARONA_TELEMETRY_METRICS"),
@@ -373,6 +374,7 @@ export const configFromEnv = (
     readBoolean(env.ARONA_TELEMETRY_CONSOLE) === true ||
     exporterList(env.OTEL_TRACES_EXPORTER)?.includes("console") === true;
   const enabled = !sdkDisabled && (explicitlyEnabled ?? (hasEndpoint || consoleEnabled));
+  const attributes = parseHeaders(env.OTEL_RESOURCE_ATTRIBUTES);
 
   return {
     enabled,
@@ -383,6 +385,7 @@ export const configFromEnv = (
     ...(logsEndpoint === undefined ? {} : { logsEndpoint }),
     serviceName: env.OTEL_SERVICE_NAME ?? env.ARONA_SERVICE_NAME ?? "arona",
     ...(env.OTEL_SERVICE_VERSION === undefined ? {} : { serviceVersion: env.OTEL_SERVICE_VERSION }),
+    ...(attributes === undefined ? {} : { attributes }),
     ...(parseHeaders(env.OTEL_EXPORTER_OTLP_HEADERS) === undefined
       ? {}
       : { headers: parseHeaders(env.OTEL_EXPORTER_OTLP_HEADERS) }),
