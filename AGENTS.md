@@ -11,11 +11,12 @@ pins, and boundaries.
   runner: `vp` for built-in commands, `vpr` to run workspace scripts. Do not
   replace it with Turborepo, `tsrs` or Lefthook.
 - Effect `4.1.7` and `@effect/platform-node` `4.1.6`.
-- `effect/ui` is a module of `effect`. This branch links a local packed build of
-  `djobbo/effect` on branch `effect-ui` from `pnpm-workspace.yaml`, and links
-  `@effect/ui-devtools` and `@effect/ui-opentui` to that checkout's source. The
-  `Root.snapshot` / `mount({ state })` change lives on that branch. See
-  `docs/notes/LOCAL-EFFECT.md`; do not merge the absolute paths to master.
+- `effect/ui` is a module of `effect`. This branch links a packed local build of
+  `djobbo/effect` for `effect`, plus `.tooling` dist proxies for
+  `@effect/ui-devtools` and `@effect/ui-opentui`. The `Root.snapshot` /
+  `mount({ state })` change and the public `Watch` / `Presentation` modules
+  live on the effect branches. See `docs/notes/LOCAL-EFFECT.md`; do not merge
+  the sibling paths to master.
 - XState `6.0.0-beta.6` declares lifecycles; `@xstate/effect` `1.0.0-beta.3`
   hosts machines that run Effects.
 - `@typeonce/effect-machine` is retired. Do not reintroduce it.
