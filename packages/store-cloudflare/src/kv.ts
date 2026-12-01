@@ -353,5 +353,11 @@ export const kvSessionStore = (
 });
 
 /** A KV-backed store. Prefer D1 under concurrent traffic. */
-export const layerKv = (kv: KVNamespaceLike): Layer.Layer<MessageSessionStore> =>
-  Layer.succeed(MessageSessionStore, kvSessionStore(kv));
+export const layerKv = (
+  kv: KVNamespaceLike,
+  options: { readonly clock?: (() => number) | undefined } = {},
+): Layer.Layer<MessageSessionStore> =>
+  Layer.sync(MessageSessionStore, () => kvSessionStore(kv, options.clock ?? nowMillis));
+
+/** The canonical KV namespace layer. */
+export const layer = layerKv;

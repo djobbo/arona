@@ -447,11 +447,14 @@ export const d1SessionStore = (
 /** A Layer for the D1-backed store. */
 export const layerD1 = (
   db: D1DatabaseLike,
-  options: { readonly migrate?: boolean } = {},
-): Layer.Layer<MessageSessionStore, SessionStoreError> =>
-  Layer.effect(
+  options: { readonly migrate?: boolean; readonly clock?: (() => number) | undefined } = {},
+): Layer.Layer<MessageSessionStore, SessionStoreError> => {
+  const store = () => d1SessionStore(db, options.clock ?? nowMillis);
+  return Layer.effect(
     MessageSessionStore,
-    options.migrate === true
-      ? migrateD1(db).pipe(Effect.as(d1SessionStore(db)))
-      : Effect.succeed(d1SessionStore(db)),
+    options.migrate === false ? Effect.succeed(store()) : migrateD1(db).pipe(Effect.as(store())),
   );
+};
+
+/** The canonical D1 namespace layer. */
+export const layer = layerD1;

@@ -1,5 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import { layerD1, type D1DatabaseLike, type KVNamespaceLike } from "@arona/store-cloudflare";
+import { D1, type D1DatabaseLike, type KVNamespaceLike } from "@arona/store-cloudflare";
 import {
   createInteractionsHandler,
   DiscordWorkerClient,
@@ -130,7 +130,7 @@ const clientLayer = (
     ? DiscordWorkerClient.layer({
         build: Option.fromNullishOr(runtime.BUILD_ID),
         commands: options.commands ?? [],
-      }).pipe(Layer.provide(layerD1(runtime.DB)), Layer.orDie)
+      }).pipe(Layer.provide(D1.layer(runtime.DB)), Layer.orDie)
     : Layer.succeed(
         DiscordWorkerClient,
         options.client({ db: runtime.DB, kv: runtime.KV, env: runtime }),

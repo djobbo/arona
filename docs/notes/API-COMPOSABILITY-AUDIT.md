@@ -42,7 +42,7 @@ semantic commits.
       `sessionStoreFromContext`. Expose explicit resumable and ephemeral layers.
 - [x] `withSessionLease` takes a store value. Require `MessageSessionStore` and
       keep a `withLeaseOn(store, ...)` form for tests.
-- [ ] Store layers hide the `clock` supported by their raw factories:
+- [x] Store layers hide the `clock` supported by their raw factories:
       `layerMemory`, `layerFile`, `layerFileNode`, `layerSqlite`,
       `layerSqliteFile`, `layerD1`, `layerKv`.
 - [ ] `mountSessionMessage` requires `options.store` while client layers read
@@ -70,9 +70,9 @@ semantic commits.
       implemented default.
 - [ ] `layerSqliteFile` should accept `clock` and busy-timeout options and
       should not turn close failures into defects.
-- [ ] `layerD1` defaults `migrate` to false while SQLite defaults true. Align or
+- [x] `layerD1` defaults `migrate` to false while SQLite defaults true. Align or
       require the option explicitly.
-- [ ] `layerKv` constructs its store eagerly in `Layer.succeed`.
+- [x] `layerKv` constructs its store eagerly in `Layer.succeed`.
 
 ## Priority 2: structural cleanup
 

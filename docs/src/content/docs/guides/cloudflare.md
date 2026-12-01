@@ -6,7 +6,7 @@ description: Durable Arona session stores for Cloudflare, including Alchemy wiri
 `@arona/store-cloudflare` provides two `MessageSessionStore` implementations for
 Workers:
 
-- `layerD1(env.DB)` — the authoritative store. D1's single primary and SQL CAS
+- `D1.layer(env.DB)` — the authoritative store. D1's single primary and SQL CAS
   keep concurrent interactions correct.
 - `layerKv(env.KV)` — eventually consistent and **not atomic**. It checks the
   version before writing, so it is fine for one writer or a low-concurrency
@@ -137,7 +137,7 @@ import {
   DiscordWorkerClient,
   SlashCommand,
 } from "@arona/platform-discord/worker";
-import { layerD1 } from "@arona/store-cloudflare";
+import { D1 } from "@arona/store-cloudflare";
 import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import type { ApiEnv } from "../alchemy.run.ts";
 import { Counter } from "./counter";
@@ -152,7 +152,7 @@ export default {
           component: Counter,
         }),
       ],
-    }).pipe(Layer.provide(layerD1(env.DB)));
+    }).pipe(Layer.provide(D1.layer(env.DB)));
     const runtime = ManagedRuntime.make(
       Layer.merge(DiscordRest.layerFetch({ token: env.DISCORD_APP_TOKEN }), clientLayer),
     );
