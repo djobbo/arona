@@ -6,7 +6,7 @@ description: Durable Arona session stores for Cloudflare, including Alchemy wiri
 `@arona/store-cloudflare` provides two `MessageSessionStore` implementations for
 Workers:
 
-- `D1.layer(env.DB)` — the authoritative store. D1's single primary and SQL CAS
+- `D1.layer(env.DB, { migrate: false })` — the authoritative store. D1's single primary and SQL CAS
   keep concurrent interactions correct.
 - `layerKv(env.KV)` — eventually consistent and **not atomic**. It checks the
   version before writing, so it is fine for one writer or a low-concurrency

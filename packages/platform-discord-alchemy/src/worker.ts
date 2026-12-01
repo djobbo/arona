@@ -136,7 +136,7 @@ const clientLayer = (
   return DiscordWorkerClient.layer({
     build: Option.fromNullishOr(runtime.BUILD_ID),
     commands: options.commands ?? [],
-  }).pipe(Layer.provide(D1.layer(runtime.DB)), Layer.orDie);
+  }).pipe(Layer.provide(D1.layer(runtime.DB, { migrate: false })), Layer.orDie);
 };
 
 const fetchHandler = (
