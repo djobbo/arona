@@ -287,10 +287,7 @@ export class DiscordHost extends BaseBotHost {
   }
 }
 
-export interface DiscordHostLayerOptions {
-  readonly prefix?: string | undefined;
-  readonly wire: DiscordWire;
-}
+export type DiscordHostLayerOptions = Omit<DiscordHostOptions, "onCommit" | "onCommitError">;
 
 /** Creates a host wired to a message target. */
 export function create(
@@ -309,14 +306,4 @@ export function create(
         }),
       ),
   });
-}
-
-export function layer(
-  options: DiscordHostLayerOptions,
-): Layer.Layer<Host | Renderer.Renderer, never, MessageTarget> {
-  return DiscordHost.layer(options);
-}
-
-export function layerFor(host: DiscordHost): Layer.Layer<Host | Renderer.Renderer> {
-  return DiscordHost.layerFor(host);
 }

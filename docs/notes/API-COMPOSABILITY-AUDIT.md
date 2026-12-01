@@ -76,9 +76,9 @@ semantic commits.
 
 ## Priority 2: structural cleanup
 
-- [ ] Consolidate host entry points: class statics, free `layer`/`layerFor`, and
+- [x] Consolidate host entry points: class statics, free `layer`/`layerFor`, and
       raw `create`. Keep one namespace layer API and keep `create` internal.
-- [ ] Merge `DiscordHostOptions` and `DiscordHostLayerOptions`.
+- [x] Merge `DiscordHostOptions` and `DiscordHostLayerOptions`.
 - [ ] Fix `mountBotMessage`'s phantom `R` and `never` layer error contract.
       Lift the scoped mount form into core.
 - [ ] Keep `BotMessageRoot` construction internal; export the type/interface.

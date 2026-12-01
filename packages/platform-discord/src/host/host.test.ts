@@ -1,7 +1,7 @@
 import { Renderer } from "@effect/ui";
 import { Data, Effect, Layer } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { DiscordHost, layer as hostLayer } from "./index";
+import { DiscordHost } from "./index";
 import { nodeWire } from "../wire/node";
 import { makeDiscordMessageTarget, MessageTarget } from "./target";
 import { FakeChannel, asDiscordInteraction } from "../testing";
@@ -158,7 +158,7 @@ describe("DiscordHost", () => {
 describe("Discord layers", () => {
   it("provides Host and Renderer from MessageTarget", async () => {
     const target = makeDiscordMessageTarget(new FakeChannel().asRef());
-    const layers = hostLayer({ wire: nodeWire }).pipe(
+    const layers = DiscordHost.layer({ wire: nodeWire }).pipe(
       Layer.provideMerge(MessageTarget.fromTarget(target)),
     );
 

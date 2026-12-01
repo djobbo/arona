@@ -162,9 +162,7 @@ export class SlackHost extends BaseBotHost {
   }
 }
 
-export interface SlackHostLayerOptions {
-  readonly prefix?: string | undefined;
-}
+export type SlackHostLayerOptions = Omit<SlackHostOptions, "onCommit" | "onCommitError">;
 
 /** Creates a host wired to a message target. */
 export function create(target: SlackMessageTarget, options: SlackHostLayerOptions = {}): SlackHost {
@@ -179,14 +177,4 @@ export function create(target: SlackMessageTarget, options: SlackHostLayerOption
         }),
       ),
   });
-}
-
-export function layer(
-  options: SlackHostLayerOptions = {},
-): Layer.Layer<Host | Renderer.Renderer, never, MessageTarget> {
-  return SlackHost.layer(options);
-}
-
-export function layerFor(host: SlackHost): Layer.Layer<Host | Renderer.Renderer> {
-  return SlackHost.layerFor(host);
 }

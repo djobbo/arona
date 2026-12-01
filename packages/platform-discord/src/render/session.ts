@@ -22,7 +22,7 @@ import {
   Semaphore,
   type Layer as LayerType,
 } from "effect";
-import { create as createHost, type DiscordHost, layerFor as hostLayerFor } from "../host";
+import { create as createHost, DiscordHost } from "../host";
 import type { DiscordInteraction, DiscordMessage } from "../model";
 import type { DiscordMessageRoot } from "../host/root";
 import { type DiscordMessageTarget, makeDiscordMessageTarget, MessageTarget } from "../host/target";
@@ -55,7 +55,9 @@ const layerOf = <R>(
   host: DiscordHost,
   extra: LayerType.Layer<R, never, never> | undefined,
 ): LayerType.Layer<any, never, never> => {
-  const base = hostLayerFor(host).pipe(Layer.provideMerge(MessageTarget.fromTarget(target)));
+  const base = DiscordHost.layerFor(host).pipe(
+    Layer.provideMerge(MessageTarget.fromTarget(target)),
+  );
   return extra === undefined ? base : Layer.merge(base, extra);
 };
 
