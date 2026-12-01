@@ -57,7 +57,9 @@ export interface MountBotMessageOptions<
   readonly session?: RootSession | undefined;
   /** Sends a historical state to the platform message for time travel. */
   readonly paint?:
-    | ((state: Renderer.State) => Effect.Effect<unknown, MessageTargetError>)
+    | ((
+        state: (path: string) => Renderer.Recorded | undefined,
+      ) => Effect.Effect<unknown, MessageTargetError>)
     | undefined;
 }
 
@@ -190,6 +192,9 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
         client,
         interaction: onInteraction,
         snapshot: rendered.snapshot,
+        refresh: () => {
+          (host as { commit?: () => void }).commit?.();
+        },
         ...(options.session === undefined ? {} : { session: options.session }),
       });
 

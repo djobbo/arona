@@ -3717,7 +3717,7 @@ packages:
     resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
 
   effect@file:../effect/.tooling/effect-4.1.7.tgz:
-    resolution: {integrity: sha512-n2oI+Z2IugzyoZQ1r9+swRzcrmen+ZJnM0Jj7JrrZj+aTUXUqHXwXnDApPjiUXTQbOV9NcxCiF2uKYMAOmnkyQ==, tarball: file:../effect/.tooling/effect-4.1.7.tgz}
+    resolution: {integrity: sha512-KEkLa/NIV0hJOVl6G16vrcZrteAe7ZrQkqvOpS1m9R6vkPfiJCjYUOm1AT6SVWj00/OikImo2kaWXgRUjw7j/g==, tarball: file:../effect/.tooling/effect-4.1.7.tgz}
     version: 4.1.7
 
   emoji-regex@10.6.0:

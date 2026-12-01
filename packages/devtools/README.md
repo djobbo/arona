@@ -29,27 +29,34 @@ arona-devtools tui --server http://127.0.0.1:4774
 
 The terminal view follows the server's newest session.
 
-| Key              | Does                                                               |
-| ---------------- | ------------------------------------------------------------------ |
-| `↑`/`↓`, `k`/`j` | Move through the timeline                                          |
-| `p`              | Pause and time travel at the selected entry; press again to follow |
-| `d`              | Draft a dispatch from the selected update's message                |
-| `Enter`          | Send the draft                                                     |
-| `Esc`            | Cancel the draft                                                   |
-| `f`              | Cycle the filter                                                   |
-| `c`              | Clear the session buffer                                           |
-| `g`              | Follow live entries                                                |
-| `q`              | Quit                                                               |
+| Key               | Does                                                               |
+| ----------------- | ------------------------------------------------------------------ |
+| `↑`/`↓`, `k`/`j`  | Move through the timeline                                          |
+| `p`               | Pause and time travel at the selected entry; press again to follow |
+| `d`               | Open the schema-driven dispatch editor                             |
+| `Ctrl+N`/`Ctrl+P` | Cycle the message schema's examples while editing                  |
+| `Enter`           | Send the draft                                                     |
+| `Esc`             | Cancel the draft                                                   |
+| `f`               | Cycle the filter                                                   |
+| `c`               | Clear the session buffer                                           |
+| `g`               | Follow live entries                                                |
+| `q`               | Quit                                                               |
 
 Pause and time travel send `Show`/`Resume` to the app's control host through
-the DevTools server's `/rpc` route. The host builds the state at that entry and
-asks the platform target to paint it; on Discord this edits the real message.
-While paused, live snapshots are held and platform interactions are dropped, so
-the shown message cannot move under you. The TUI still shows the entry's Model
-and diff for reading.
+the DevTools server's `/rpc` route. The host builds the recorded state at that
+entry, including query results from `QueryChanged`, and asks the platform
+target to paint it; Discord and Slack both edit the real message. Controls in
+the painted copy render disabled, so a preview button cannot route to the live
+root. While paused, live snapshots are held and platform interactions are
+dropped, so the shown message cannot move under you. `Resume` repaints the live
+tree even when no live edit arrived while paused. The TUI still shows the
+entry's Model and diff for reading.
 
-Dispatch sends a message to the app's control host, decodes it with the
-instance's Schema, and runs the real update and Commands.
+Pressing `d` fetches the selected instance's message schema, lists a decodable
+example for every `_tag`, and starts the draft from the first usable one.
+`Ctrl+N`/`Ctrl+P` cycle the examples; edit the JSON before sending. Dispatch
+decodes the draft with the instance's Schema and runs the real update and
+Commands.
 
 Dispatch runs the app's real `update` and Commands, so it is enabled only by
 `arona-devtools dev`/`serve` (which start the server with dispatch on) and the

@@ -159,8 +159,13 @@ export class DiscordHost extends BaseBotHost {
     this.recordCommit();
   }
 
-  /** The message payload for the current tree, without sending it. */
-  snapshot(): MessageSnapshot {
+  /**
+   * The message payload for the current tree, without sending it. With
+   * `inert`, controls render disabled, for a historical copy a live root
+   * cannot route.
+   */
+  snapshot(inert = false): MessageSnapshot {
+    if (inert) this.freeze();
     return this.#wire.serializeMessage(this.container);
   }
 

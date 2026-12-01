@@ -66,6 +66,23 @@ describe("DiscordHost", () => {
     });
   });
 
+  it("renders a frozen snapshot with controls disabled", () => {
+    const host = new DiscordHost({ prefix: "paint" });
+    const row = host.createElement("actionRow");
+    const button = host.createElement("button");
+    host.setAttr(button, "label", "Tap");
+    host.setEvents(button, { click: InteractionMessage.Clicked() }, () => true, {});
+    host.insertBefore(row, button, undefined);
+    host.insertBefore(host.container, row, undefined);
+    host.commit();
+
+    const snapshot = host.snapshot(true) as unknown as {
+      components: Array<{ components: Array<{ disabled: boolean }> }>;
+    };
+
+    expect(snapshot.components[0]?.components[0]?.disabled).toBe(true);
+  });
+
   it("renders a historical state into a snapshot", async () => {
     const Painted = Component.define({
       name: "Painted",

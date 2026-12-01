@@ -1,3 +1,4 @@
+import { Controllables, type Controllable } from "@arona/core";
 import { UiSchema } from "effect/ui";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
@@ -53,6 +54,30 @@ describe("mountMessage", () => {
     expect(channel.edits).toHaveLength(1);
     const edited = findComponent(channel.edits[0], (component) => component.type === 10);
     expect(edited?.content).toBe("# Step: 1");
+
+    await Effect.runPromise(root.close);
+  });
+
+  it("paints a historical state by editing the message", async () => {
+    const channel = new FakeChannel();
+    let control: Controllable | undefined;
+    const { root } = await Effect.runPromise(
+      mountMessage(channel.asRef(), Counter, {}).pipe(
+        Effect.provideService(Controllables, {
+          register: (registered) => {
+            control = registered;
+            return () => {};
+          },
+        }),
+      ),
+    );
+
+    expect(control?.paint).toBeDefined();
+    await Effect.runPromise(control!.paint!(() => ({ model: { count: 7 } })));
+
+    const payload = channel.edits.at(-1);
+    expect(findComponent(payload, (component) => component.type === 10)?.content).toBe("# Step: 7");
+    expect(findComponent(payload, (component) => component.type === 2)?.disabled).toBe(true);
 
     await Effect.runPromise(root.close);
   });

@@ -31,7 +31,9 @@ export interface Controllable {
   readonly resume?: (() => void) | undefined;
   /** Sends a historical state to the platform message. */
   readonly paint?:
-    | ((state: Renderer.State) => Effect.Effect<unknown, MessageTargetError>)
+    | ((
+        state: (path: string) => Renderer.Recorded | undefined,
+      ) => Effect.Effect<unknown, MessageTargetError>)
     | undefined;
 }
 
@@ -39,7 +41,9 @@ export interface ControllableControls {
   readonly pause?: (() => void) | undefined;
   readonly resume?: (() => void) | undefined;
   readonly paint?:
-    | ((state: Renderer.State) => Effect.Effect<unknown, MessageTargetError>)
+    | ((
+        state: (path: string) => Renderer.Recorded | undefined,
+      ) => Effect.Effect<unknown, MessageTargetError>)
     | undefined;
 }
 

@@ -10,6 +10,7 @@ import * as Watch from "@effect/ui-devtools/Watch";
 import { Effect, Layer, PubSub, Schedule, Schema, Stream } from "effect";
 import * as Socket from "effect/socket/Socket";
 import type { Renderer } from "effect/ui";
+import { messageSchema } from "./schema";
 
 const outcomeOf = (outcome: Dispatched): Control.Outcome => {
   switch (outcome._tag) {
@@ -24,17 +25,53 @@ const outcomeOf = (outcome: Dispatched): Control.Outcome => {
 
 const codecOf = (schema: Schema.Top) => Schema.toCodecJson(schema as Schema.Codec<unknown>);
 
-const stateAt = (session: Inspector.Session, seq: number): Renderer.State => {
-  const state: Record<string, unknown> = {};
-  const rootPath = session.instances()[0]?.path;
+interface PaintedState {
+  readonly model: unknown;
+  readonly props?: unknown;
+  readonly queries?: unknown;
+}
+
+const stateAt = (
+  session: Inspector.Session,
+  seq: number,
+): ((path: string) => Renderer.Recorded | undefined) => {
+  const states = new Map<string, PaintedState>();
   for (const entry of session.entries()) {
     if (entry.seq > seq) break;
-    if (entry._tag === "Mounted" || entry._tag === "Update" || entry._tag === "Waiting") {
-      state[entry.path] = entry.model;
-      if (entry.path === rootPath) state["~props"] = entry.props;
+    switch (entry._tag) {
+      case "Waiting":
+      case "Mounted":
+      case "Update": {
+        const prior = states.get(entry.path);
+        states.set(entry.path, {
+          model: entry.model,
+          props: entry.props,
+          queries: entry.queries ?? prior?.queries,
+        });
+        break;
+      }
+      case "PropsChanged": {
+        const prior = states.get(entry.path);
+        if (prior !== undefined) {
+          states.set(entry.path, { ...prior, props: entry.props });
+        }
+        break;
+      }
+      case "QueryChanged": {
+        const prior = states.get(entry.path);
+        if (prior === undefined) break;
+        const queries =
+          typeof prior.queries === "object" &&
+          prior.queries !== null &&
+          !Array.isArray(prior.queries)
+            ? { ...prior.queries, [entry.name]: entry.result }
+            : { [entry.name]: entry.result };
+        states.set(entry.path, { ...prior, queries });
+        break;
+      }
     }
   }
-  return state as Renderer.State;
+  return (path) => states.get(path) as Renderer.Recorded | undefined;
 };
 
 const handle = (
@@ -85,12 +122,10 @@ const handle = (
     return Effect.fail("Instance " + request.instance + " is not mounted in " + request.session);
   }
   if (request._tag === "MessageSchema") {
-    const document = Schema.toJsonSchemaDocument(codecOf(instance.message));
-    return Effect.succeed({
-      schema: document.schema,
-      definitions: document.definitions,
-      examples: [],
-    } as Schema.Json);
+    return Effect.map(
+      messageSchema(instance.message, request.tag),
+      (value) => value as unknown as Schema.Json,
+    );
   }
   return Effect.gen(function* () {
     const decode = Schema.decodeUnknownEffect(codecOf(instance.message));

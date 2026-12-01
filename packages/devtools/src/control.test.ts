@@ -67,7 +67,7 @@ describe("Arona DevTools control", () => {
             fail: () => {},
             close: () => {},
           };
-          let painted: Renderer.State | undefined;
+          let painted: ((path: string) => Renderer.Recorded | undefined) | undefined;
           const mounted = yield* mountBotMessage({
             component: Counter,
             props: {},
@@ -133,8 +133,20 @@ describe("Arona DevTools control", () => {
             }),
           );
           const resume = yield* Effect.tryPromise(() => resumeResponse.json() as Promise<unknown>);
+          const schemaResponse = yield* Effect.tryPromise(() =>
+            fetch(server + "/rpc", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                _tag: "MessageSchema",
+                session: session.id,
+                instance: 0,
+              }),
+            }),
+          );
+          const schema = yield* Effect.tryPromise(() => schemaResponse.json() as Promise<unknown>);
           yield* mounted.root.close;
-          return { json, show, resume, painted };
+          return { json, show, resume, schema, painted };
         }),
       ),
     );
@@ -155,6 +167,12 @@ describe("Arona DevTools control", () => {
       },
     });
     expect(result.resume).toEqual({ ok: true, value: null });
-    expect(result.painted?.["/Counter"]).toEqual({ count: 0 });
+    expect(result.schema).toMatchObject({
+      ok: true,
+      value: {
+        examples: [{ tag: "Clicked", message: { _tag: "Clicked" } }],
+      },
+    });
+    expect(result.painted?.("/Counter")).toMatchObject({ model: { count: 0 } });
   });
 });

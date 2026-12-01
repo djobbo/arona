@@ -120,6 +120,18 @@ export class BotHost implements Renderer.Host<BotNode> {
   }
 
   /**
+   * Marks every interactive node disabled, so a painted copy shows the
+   * state without offering controls that cannot route to a live root.
+   */
+  freeze(): void {
+    for (const node of this.container.descendants()) {
+      if (this.#interactiveTags.has(node.tag)) {
+        node.props = { ...node.props, disabled: true };
+      }
+    }
+  }
+
+  /**
    * Marks a commit complete and wakes everyone waiting for the next one.
    * Platform hosts call this once they have serialized their tree.
    */

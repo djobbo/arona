@@ -70,14 +70,15 @@ export const mountMessageWith = <
   const target = makeDiscordMessageTarget(ref, options);
   const host = createHost(target, wire);
   const layer = layerOf(target, host, options.layer);
-  const paint = (state: Renderer.State) =>
+  const paint = (state: (path: string) => Renderer.Recorded | undefined) =>
     Effect.scoped(
       Effect.gen(function* () {
         const capture = createCapture(wire);
-        yield* Renderer.mount(component, props as never, capture.container, { state }).pipe(
+        capture.setSession(host.session);
+        yield* Renderer.paint(component, props, capture.container, state).pipe(
           Effect.provide(layerOf(target, capture, options.layer)),
         );
-        const snapshot = capture.snapshot();
+        const snapshot = capture.snapshot(true);
         if (target.paint !== undefined) yield* target.paint(snapshot);
       }),
     );
@@ -295,14 +296,15 @@ export const mountSessionMessageWith = <
     host.setSession({ id: session.id, version: session.version });
 
     const layer = layerOf(target, host, options.layer);
-    const paint = (state: Renderer.State) =>
+    const paint = (state: (path: string) => Renderer.Recorded | undefined) =>
       Effect.scoped(
         Effect.gen(function* () {
           const capture = createCapture(wire);
-          yield* Renderer.mount(component, props as never, capture.container, {
-            state,
-          }).pipe(Effect.provide(layerOf(target, capture, options.layer)));
-          const snapshot = capture.snapshot();
+          capture.setSession(host.session);
+          yield* Renderer.paint(component, props, capture.container, state).pipe(
+            Effect.provide(layerOf(target, capture, options.layer)),
+          );
+          const snapshot = capture.snapshot(true);
           if (target.paint !== undefined) yield* target.paint(snapshot);
         }),
       );

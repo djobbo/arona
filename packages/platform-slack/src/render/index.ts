@@ -1,7 +1,7 @@
 import { mountBotMessage, type AnyComponent } from "@arona/core";
-import type { View } from "effect/ui";
+import { Renderer, type View } from "effect/ui";
 import { Effect, Layer, Option, Schema, type Layer as LayerType } from "effect";
-import { create as createHost, SlackHost } from "../host";
+import { createCapture, create as createHost, SlackHost } from "../host";
 import type { SlackMessageRoot } from "../host/root";
 import { makeSlackMessageTarget, MessageTarget } from "../host/target";
 import { SlackWebClient } from "../client";
@@ -70,6 +70,22 @@ export const mountMessage = <
       Layer.provideMerge(MessageTarget.fromTarget(target)),
     );
     const layer = options.layer === undefined ? base : Layer.merge(base, options.layer);
+    const paint = (state: (path: string) => Renderer.Recorded | undefined) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const capture = createCapture();
+          capture.setSession(host.session);
+          yield* Renderer.paint(component, props, capture.container, state).pipe(
+            Effect.provide(
+              options.layer === undefined
+                ? SlackHost.layerFor(capture)
+                : Layer.merge(SlackHost.layerFor(capture), options.layer),
+            ),
+          );
+          const snapshot = capture.snapshot(true);
+          if (target.paint !== undefined) yield* target.paint(snapshot);
+        }),
+      );
 
     return yield* mountBotMessage<
       SlackHost,
@@ -90,6 +106,7 @@ export const mountMessage = <
           Effect.catchCause((cause) => Effect.logError("Slack interaction dispatch failed", cause)),
         ),
       renderOptions: options,
+      paint,
     });
   });
 

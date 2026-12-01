@@ -1,3 +1,4 @@
+import { Controllables, type Controllable } from "@arona/core";
 import { UiSchema } from "effect/ui";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
@@ -164,6 +165,36 @@ describe("mountMessage", () => {
         );
 
         expect(handle?.closed).toBe(true);
+      }),
+    ));
+
+  it("paints a historical state by updating the message", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const client = new FakeSlackClient();
+        let control: Controllable | undefined;
+        yield* withClient(
+          mountMessage(messageRef(), Counter, {}).pipe(
+            Effect.provideService(Controllables, {
+              register: (root) => {
+                control = root;
+                return () => {};
+              },
+            }),
+          ),
+          client,
+        );
+
+        expect(control?.paint).toBeDefined();
+        yield* control!.paint!(() => ({ model: { count: 7 } }));
+
+        const blocks = client.updated.at(-1)?.blocks ?? [];
+        expect(blocks[0]).toMatchObject({
+          type: "section",
+          text: { type: "plain_text", text: "Count: 7" },
+        });
+        const actions = blocks[1] as { elements: Array<{ disabled?: boolean }> };
+        expect(actions.elements[0]?.disabled).toBe(true);
       }),
     ));
 

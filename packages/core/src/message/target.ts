@@ -1,4 +1,4 @@
-import { Cause, Deferred, Effect, Exit, Schema, type Scope } from "effect";
+import { Cause, Deferred, Effect, Exit, Schema, Semaphore, type Scope } from "effect";
 import { targetMachine, transition, type TargetState } from "../state-machine";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry";
 
@@ -96,6 +96,10 @@ export const makeBotMessageTarget = <Message, Snapshot>(
   let idleWaiters: Array<Deferred.Deferred<void>> = [];
   let paused = false;
   let resumeLatch: Deferred.Deferred<void> | null = null;
+  // A paused repaint must not overlap the edit already in flight. Both paths
+  // take this permit, so a historical snapshot is sent after the live edit
+  // settles and before the run loop can pick the next live one.
+  const sendLock = Semaphore.makeUnsafe(1);
 
   const wake = (): void => {
     const current = latch;
@@ -191,28 +195,30 @@ export const makeBotMessageTarget = <Message, Snapshot>(
   };
 
   const sendSnapshot = (snapshot: Snapshot, fingerprint: string): Effect.Effect<void> =>
-    Effect.gen(function* () {
-      const operation = message === null ? "send" : "edit";
-      const attributes = {
-        "messaging.system": options.platform,
-        "messaging.operation": operation,
-      };
+    sendLock.withPermits(1)(
+      Effect.gen(function* () {
+        const operation = message === null ? "send" : "edit";
+        const attributes = {
+          "messaging.system": options.platform,
+          "messaging.operation": operation,
+        };
 
-      const exit = yield* Effect.exit(
-        withSpan(options.send(snapshot), TelemetrySpans.messageSend, {
-          kind: "client",
-          attributes,
-        }),
-      );
+        const exit = yield* Effect.exit(
+          withSpan(options.send(snapshot), TelemetrySpans.messageSend, {
+            kind: "client",
+            attributes,
+          }),
+        );
 
-      yield* recordSendResult(fingerprint, exit, attributes);
-      finishSending(Exit.isSuccess(exit) ? "sent" : "failed");
-    }).pipe(
-      Effect.catchCause((cause) => Effect.logError("Message send failed", cause)),
-      Effect.ensuring(
-        Effect.sync(() => {
-          if (state === "sending") finishSending("failed");
-        }),
+        yield* recordSendResult(fingerprint, exit, attributes);
+        finishSending(Exit.isSuccess(exit) ? "sent" : "failed");
+      }).pipe(
+        Effect.catchCause((cause) => Effect.logError("Message send failed", cause)),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (state === "sending") finishSending("failed");
+          }),
+        ),
       ),
     );
 
@@ -238,19 +244,21 @@ export const makeBotMessageTarget = <Message, Snapshot>(
   };
 
   const paint = (snapshot: Snapshot): Effect.Effect<Message, MessageTargetError> =>
-    Effect.gen(function* () {
-      if (state === "closed") {
-        return yield* new MessageTargetError({
-          message: "Message closed before it could paint",
-          cause: new Error("Message target closed"),
-        });
-      }
-      lastSent = null;
-      const value = yield* options.send(snapshot);
-      message = value;
-      settleWithMessage(value);
-      return value;
-    });
+    sendLock.withPermits(1)(
+      Effect.gen(function* () {
+        if (state === "closed") {
+          return yield* new MessageTargetError({
+            message: "Message closed before it could paint",
+            cause: new Error("Message target closed"),
+          });
+        }
+        lastSent = null;
+        const value = yield* options.send(snapshot);
+        message = value;
+        settleWithMessage(value);
+        return value;
+      }),
+    );
 
   const fail = (error: MessageTargetError): void => {
     if (state === "closed") return;

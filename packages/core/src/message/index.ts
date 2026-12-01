@@ -44,6 +44,8 @@ export interface BotMessageRootOptions<Host, Message, Snapshot, Interaction> {
   ) => Effect.Effect<void>;
   /** Encodes the mounted tree's current models for a later resume. */
   readonly snapshot: Effect.Effect<Renderer.State>;
+  /** Queues the live tree's current snapshot so resume can repaint it. */
+  readonly refresh?: (() => void) | undefined;
   readonly session?: RootSession | undefined;
 }
 
@@ -67,6 +69,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   ) => Effect.Effect<void>;
   readonly #client: MessageRootClientShape | undefined;
   readonly #snapshot: Effect.Effect<Renderer.State>;
+  readonly #refresh: (() => void) | undefined;
   readonly #interactionLock = Semaphore.makeUnsafe(1);
   readonly #closed = Deferred.makeUnsafe<void>();
   readonly sessionId: string | undefined;
@@ -81,6 +84,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     this.#interaction = options.interaction;
     this.#client = options.client;
     this.#snapshot = options.snapshot;
+    this.#refresh = options.refresh;
     this.sessionId = options.session?.id;
     this.#sessionVersion = options.session?.version ?? 0;
   }
@@ -131,6 +135,9 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     if (this.#state !== "open") return;
     this.#paused = true;
     this.#target.pause?.();
+    // Keep the live tree as the snapshot resume repaints, so a pause with no
+    // later edit still returns to the live ids and enabled controls.
+    this.#refresh?.();
   }
 
   /** Resumes live edits and platform interactions. */

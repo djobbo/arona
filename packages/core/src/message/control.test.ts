@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema, Scope } from "effect";
+import { Deferred, Effect, Fiber, Layer, Schema, Scope } from "effect";
 import { Component, Renderer, UiSchema } from "effect/ui";
 import * as MessageLog from "effect/ui/MessageLog";
 import { describe, expect, it } from "vite-plus/test";
@@ -142,6 +142,102 @@ describe("toControllable", () => {
         }),
       ),
     );
+  });
+
+  it("waits for an in-flight live send before painting", async () => {
+    const sent: Array<number> = [];
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const gate = Deferred.makeUnsafe<void>();
+          const started = Deferred.makeUnsafe<void>();
+          const target = makeBotMessageTarget<number, number>({
+            platform: "test",
+            send: (snapshot) =>
+              snapshot === 1
+                ? Effect.gen(function* () {
+                    Deferred.doneUnsafe(started, Effect.void);
+                    yield* Deferred.await(gate);
+                    sent.push(snapshot);
+                    return snapshot;
+                  })
+                : Effect.sync(() => {
+                    sent.push(snapshot);
+                    return snapshot;
+                  }),
+            fingerprint: String,
+          });
+          yield* Effect.forkScoped(target.run);
+          target.queue(1);
+          yield* Deferred.await(started);
+          target.pause?.();
+          target.queue(2);
+          const paint = target.paint;
+          if (paint === undefined) throw new Error("missing paint");
+          const painting = yield* Effect.forkScoped(paint(3));
+          yield* Effect.sleep("10 millis");
+          expect(sent).toEqual([]);
+          Deferred.doneUnsafe(gate, Effect.void);
+          yield* Fiber.join(painting);
+          expect(sent).toEqual([1, 3]);
+          target.resume?.();
+          yield* target.whenIdle;
+          expect(sent).toEqual([1, 3, 2]);
+          target.close();
+        }),
+      ),
+    );
+  });
+
+  it("returns to the live snapshot on resume after a pause", async () => {
+    const sent: Array<number> = [];
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const target = makeBotMessageTarget<number, number>({
+            platform: "test",
+            send: (snapshot) =>
+              Effect.sync(() => {
+                sent.push(snapshot);
+                return snapshot;
+              }),
+            fingerprint: String,
+          });
+          let live = 1;
+          const host = {
+            platform: "test",
+            commit: () => target.queue(live),
+          };
+          const scope = yield* Scope.make();
+          const root = BotMessageRoot.make<
+            { readonly platform: string; readonly commit: () => void },
+            number,
+            number,
+            number
+          >({
+            scope,
+            host,
+            target,
+            client: undefined,
+            interaction: () => Effect.void,
+            snapshot: Effect.succeed({}),
+            refresh: () => host.commit(),
+          });
+          yield* Effect.forkScoped(target.run);
+          target.queue(live);
+          yield* target.whenIdle;
+          live = 2;
+          root.pause();
+          expect(sent).toEqual([1]);
+          root.resume();
+          yield* target.whenIdle;
+          yield* root.close;
+          return sent;
+        }),
+      ),
+    );
+
+    expect(result).toEqual([1, 2]);
   });
 
   it("drops interactions while paused", async () => {

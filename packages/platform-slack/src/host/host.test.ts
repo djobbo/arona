@@ -33,6 +33,23 @@ describe("SlackHost", () => {
     ]);
   });
 
+  it("renders a frozen snapshot with controls disabled", () => {
+    const host = new SlackHost({ prefix: "test" });
+    const actions = host.createElement("actions");
+    const button = host.createElement("button");
+    host.insertBefore(button, host.createText("Tap"), undefined);
+    host.setEvents(button, { click: InteractionMessage.Clicked() }, () => true, {});
+    host.insertBefore(actions, button, undefined);
+    host.insertBefore(host.container, actions, undefined);
+    host.commit();
+
+    const blocks = host.snapshot(true) as ReadonlyArray<{
+      elements: ReadonlyArray<{ disabled?: boolean }>;
+    }>;
+
+    expect(blocks[0]?.elements[0]?.disabled).toBe(true);
+  });
+
   it("routes an action to the rendered handler and acknowledges it", () =>
     Effect.runPromise(
       Effect.gen(function* () {

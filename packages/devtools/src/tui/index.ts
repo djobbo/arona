@@ -16,6 +16,21 @@ const TuiProps = Schema.Struct({
   server: Schema.String,
 });
 
+const DispatchExample = Schema.Struct({
+  tag: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.Json),
+  invalid: Schema.optionalKey(Schema.String),
+  redacted: Schema.optionalKey(Schema.Boolean),
+});
+
+type DispatchExample = typeof DispatchExample.Type;
+
+const MessageSchemaResult = Schema.Struct({
+  schema: Schema.Json,
+  definitions: Schema.Record(Schema.String, Schema.Json),
+  examples: Schema.Array(DispatchExample),
+});
+
 const TuiModel = Schema.Struct({
   session: Schema.NullOr(Schema.String),
   selected: Schema.NullOr(Schema.Int),
@@ -26,6 +41,8 @@ const TuiModel = Schema.Struct({
   dispatching: Schema.Boolean,
   draft: Schema.String,
   dispatchInstance: Schema.NullOr(Schema.Int),
+  dispatchExamples: Schema.Array(DispatchExample),
+  dispatchExample: Schema.Int,
   status: Schema.NullOr(Schema.String),
 });
 
@@ -39,6 +56,9 @@ export const TuiMessage = UiSchema.TaggedEnum({
   Followed: {},
   Cleared: {},
   OpenedDispatch: {},
+  SchemaLoaded: { examples: Schema.Array(DispatchExample) },
+  SchemaFailed: { status: Schema.String },
+  PickedExample: { delta: Schema.Int },
   UpdatedDraft: { value: Schema.String },
   CancelledDispatch: {},
   SentDispatch: {},
@@ -178,6 +198,51 @@ const RpcDispatch = Command.make(
     ),
 );
 
+const usableExamples = (examples: ReadonlyArray<DispatchExample>): ReadonlyArray<number> =>
+  examples.flatMap((example, index) => (example.message === undefined ? [] : [index]));
+
+const exampleStatus = (example: DispatchExample | undefined, at: number, total: number): string => {
+  if (example === undefined) return "No schema example";
+  return (
+    (example.tag ?? "message") +
+    " · " +
+    (example.redacted === true ? "redacted, edit before send" : "schema example") +
+    " · " +
+    (at + 1) +
+    "/" +
+    total
+  );
+};
+
+const RpcSchema = Command.make(
+  "arona-devtools/RpcSchema",
+  {
+    args: {
+      server: Schema.String,
+      session: Schema.String,
+      instance: Schema.Int,
+    },
+  },
+  ({ server, session, instance }): Effect.Effect<TuiMessage> =>
+    rpc(server, {
+      _tag: "MessageSchema",
+      session,
+      instance,
+    }).pipe(
+      Effect.flatMap((value): Effect.Effect<TuiMessage> => {
+        const result = Schema.decodeUnknownOption(MessageSchemaResult)(value);
+        if (Option.isNone(result)) {
+          return Effect.succeed(TuiMessage.SchemaFailed({ status: "Unexpected schema result" }));
+        }
+        return Effect.succeed(TuiMessage.SchemaLoaded({ examples: result.value.examples }));
+      }),
+      Effect.match({
+        onFailure: (error: RpcError) => TuiMessage.SchemaFailed({ status: error.message }),
+        onSuccess: (value) => value,
+      }),
+    ),
+);
+
 const RpcShow = Command.make(
   "arona-devtools/RpcShow",
   {
@@ -261,6 +326,8 @@ export const Tui = OpenTui.component({
     dispatching: false,
     draft: "",
     dispatchInstance: null,
+    dispatchExamples: [],
+    dispatchExample: -1,
     status: null,
   }),
   update: {
@@ -398,15 +465,68 @@ export const Tui = OpenTui.component({
       if (message === undefined || instance === undefined) {
         return $.evolve({ status: "Select an update to dispatch" });
       }
-      return $.evolve({
+      const opened = $.evolve({
         dispatching: true,
         draft: JSON.stringify(message),
         dispatchInstance: instance,
-        status: null,
+        dispatchExamples: [],
+        dispatchExample: -1,
+        status: "Loading schema…",
+      });
+      return $.model.session === null
+        ? opened
+        : opened.run(
+            RpcSchema.make({
+              server: $.props.server,
+              session: $.model.session,
+              instance,
+            }),
+          );
+    },
+    SchemaLoaded: ($, { examples }) => {
+      const usable = usableExamples(examples);
+      const first = usable[0];
+      const example = first === undefined ? undefined : examples[first];
+      if (example === undefined) {
+        const invalid = examples.find((candidate) => candidate.invalid !== undefined)?.invalid;
+        return $.evolve({
+          dispatchExamples: examples,
+          dispatchExample: -1,
+          status: invalid ?? "No schema example; edit the draft",
+        });
+      }
+      return $.evolve({
+        dispatchExamples: examples,
+        dispatchExample: first!,
+        draft: JSON.stringify(example.message),
+        status: exampleStatus(example, 0, usable.length),
+      });
+    },
+    SchemaFailed: ($, { status }) => $.evolve({ status }),
+    PickedExample: ($, { delta }) => {
+      const usable = usableExamples($.model.dispatchExamples);
+      if (usable.length === 0) return $.model;
+      const at = usable.indexOf($.model.dispatchExample);
+      const next =
+        at === -1
+          ? usable[delta >= 0 ? 0 : usable.length - 1]!
+          : usable[(at + delta + usable.length) % usable.length]!;
+      const example = $.model.dispatchExamples[next]!;
+      return $.evolve({
+        dispatchExample: next,
+        draft: JSON.stringify(example.message),
+        status: exampleStatus(example, usable.indexOf(next), usable.length),
       });
     },
     UpdatedDraft: ($, { value }) => $.evolve({ draft: value }),
-    CancelledDispatch: ($) => $.evolve({ dispatching: false, draft: "", status: null }),
+    CancelledDispatch: ($) =>
+      $.evolve({
+        dispatching: false,
+        draft: "",
+        dispatchExamples: [],
+        dispatchExample: -1,
+        status: null,
+      }),
     SentDispatch: ($) => {
       const session = $.model.session;
       const instance = $.model.dispatchInstance;
@@ -428,6 +548,8 @@ export const Tui = OpenTui.component({
       }
       return $.evolve({
         dispatching: false,
+        dispatchExamples: [],
+        dispatchExample: -1,
         status: "Dispatching…",
       }).run(
         RpcDispatch.make({
@@ -456,6 +578,10 @@ export const Tui = OpenTui.component({
       { key: "j", message: TuiMessage.Moved({ delta: 1 }) },
       { key: "p", message: TuiMessage.ToggledPause() },
       { key: "d", message: TuiMessage.OpenedDispatch() },
+      { key: "[", message: TuiMessage.PickedExample({ delta: -1 }) },
+      { key: "]", message: TuiMessage.PickedExample({ delta: 1 }) },
+      { key: "ctrl+p", message: TuiMessage.PickedExample({ delta: -1 }), whileTyping: true },
+      { key: "ctrl+n", message: TuiMessage.PickedExample({ delta: 1 }), whileTyping: true },
       { key: "escape", message: TuiMessage.CancelledDispatch(), whileTyping: true },
       { key: "f", message: TuiMessage.ToggledFilter() },
       { key: "g", message: TuiMessage.Followed() },
@@ -530,12 +656,47 @@ export const Tui = OpenTui.component({
             }),
           ),
         model.dispatching
-          ? h.input
-              .style({ width: 96 })
-              .value(model.draft)
-              .focused(true)
-              .on("input", ({ value }) => TuiMessage.UpdatedDraft({ value }))
-              .on("enter", TuiMessage.SentDispatch())
+          ? h.box
+              .style({
+                border: true,
+                flexDirection: "column",
+                height: 11,
+                padding: 1,
+                gap: 1,
+              })
+              .title("Dispatch")
+              .children(
+                h.scrollbox.style({ flexDirection: "column", height: 5 }).children(
+                  ...(model.dispatchExamples.length === 0
+                    ? [
+                        h.text
+                          .style({ fg: "#9ca3af" })
+                          .children("No schema examples; edit the draft."),
+                      ]
+                    : model.dispatchExamples.map((example, index) => {
+                        const usable = example.message !== undefined;
+                        const marker = index === model.dispatchExample ? ">" : " ";
+                        const label =
+                          (example.tag ?? "message") +
+                          (example.redacted === true ? " · redacted" : "") +
+                          (usable ? "" : " · " + (example.invalid ?? "no example"));
+                        return h.text
+                          .style(
+                            marker === ">" ? { fg: "#fbbf24" } : usable ? {} : { fg: "#6b7280" },
+                          )
+                          .children(marker + " " + label);
+                      })),
+                ),
+                h.input
+                  .style({ width: 96 })
+                  .value(model.draft)
+                  .focused(true)
+                  .on("input", ({ value }) => TuiMessage.UpdatedDraft({ value }))
+                  .on("enter", TuiMessage.SentDispatch()),
+                h.text
+                  .style({ fg: "#9ca3af" })
+                  .children("ctrl+n/ctrl+p example · enter send · esc cancel"),
+              )
           : false,
         entry === undefined
           ? selected === undefined
@@ -556,7 +717,9 @@ export const Tui = OpenTui.component({
               ),
         h.text
           .style({ fg: "#9ca3af" })
-          .children("↑↓ select · p pause · d dispatch · f filter · c clear · g follow · q quit"),
+          .children(
+            "↑↓ select · p pause · d dispatch · ctrl+n/p example · f filter · c clear · g follow · q quit",
+          ),
       );
   },
 });
