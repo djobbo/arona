@@ -43,6 +43,7 @@
     "check:lint": "effect-tsgo vp lint"
   },
   "dependencies": {
+    "@arona/core": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@effect/ui-devtools": "catalog:",
     "@effect/ui-opentui": "catalog:",

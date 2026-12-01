@@ -350,6 +350,9 @@ importers:
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@arona/devtools':
+        specifier: workspace:*
+        version: link:../../packages/devtools
       '@arona/platform-discord':
         specifier: workspace:*
         version: link:../../packages/platform-discord
@@ -519,6 +522,9 @@ importers:
 
   packages/devtools:
     dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.6(effect@file:../effect/.tooling/effect-4.1.7.tgz)(redis@6.4.0)

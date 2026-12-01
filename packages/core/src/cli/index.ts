@@ -5,6 +5,8 @@ import { Argument, CliError as EffectCliError, Command } from "effect/cli";
 import { build } from "./build";
 import { dev, type CliError } from "./dev";
 
+export { CliError } from "./dev";
+
 export interface CliDependencies {
   readonly dev?: typeof dev;
   readonly build?: typeof build;

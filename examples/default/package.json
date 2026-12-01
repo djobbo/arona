@@ -6,12 +6,14 @@
   "module": "index.ts",
   "scripts": {
     "dev": "arona dev ./src/index.ts",
+    "devtools": "arona-devtools dev ./src/index.ts",
     "build": "arona build ./src/index.ts",
     "test": "vp test",
     "check:types": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
     "@arona/core": "workspace:*",
+    "@arona/devtools": "workspace:*",
     "@arona/platform-discord": "workspace:*",
     "effect": "catalog:"
   },

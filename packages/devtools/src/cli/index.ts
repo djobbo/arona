@@ -1,6 +1,7 @@
+import { run } from "@arona/core/cli";
 import { DevToolsServer } from "@effect/ui-devtools/node";
 import { Effect, Layer } from "effect";
-import { Command, Flag } from "effect/cli";
+import { Argument, Command, Flag } from "effect/cli";
 import { runTui } from "../tui/index.ts";
 
 const port = Flag.Int("port").pipe(
@@ -18,6 +19,22 @@ const size = Flag.Int("size").pipe(
   Flag.withDescription("How many entries the terminal view keeps per session."),
 );
 
+const entry = Argument.String("entry").pipe(
+  Argument.withDescription("Entry point file for the bot."),
+);
+
+const dev = Command.make("dev", { entry, port }, ({ entry, port }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* Layer.build(DevToolsServer.layer({ port }));
+      process.env.ARONA_DEVTOOLS_URL = DevToolsServer.url({ port });
+      yield* Effect.logInfo("Arona DevTools: " + DevToolsServer.url({ port }));
+      yield* run(["dev", entry]);
+      return yield* Effect.never;
+    }),
+  ),
+).pipe(Command.withDescription("Run the bot with the DevTools server and env set."));
+
 const serve = Command.make("serve", { port }, ({ port }) =>
   Layer.build(DevToolsServer.layer({ port })).pipe(
     Effect.andThen(Effect.logInfo("Arona DevTools: " + DevToolsServer.url({ port }))),
@@ -32,10 +49,10 @@ const tui = Command.make("tui", { server, size }, ({ server, size }) =>
 ).pipe(Command.withDescription("Inspect a running bot in the terminal."));
 
 /** The `arona-devtools` command. */
-export const main = Command.runWith(
+export const main: Effect.Effect<void, Error, Command.Environment> = Command.runWith(
   Command.make("arona-devtools").pipe(
     Command.withDescription("Inspect an Arona bot in development."),
-    Command.withSubcommands([serve, tui]),
+    Command.withSubcommands([dev, serve, tui]),
   ),
   { version: "0.0.0-dev" },
 )(process.argv.slice(2));
