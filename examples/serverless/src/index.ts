@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect, Layer, ManagedRuntime } from "effect";
+import { Config, Effect, ManagedRuntime } from "effect";
 import { handle, layer } from "./handler.ts";
 
 const readBody = async (request: import("node:http").IncomingMessage): Promise<Buffer> => {
