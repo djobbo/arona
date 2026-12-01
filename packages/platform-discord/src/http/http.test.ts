@@ -40,7 +40,7 @@ const signedRequest = (body: string): Request => {
 };
 
 const memoryStore = (): Promise<MessageSessionStoreShape> =>
-  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
+  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
 
 const runHandler = (
   handler: (request: Request) => Effect.Effect<Response, never, DiscordRest>,

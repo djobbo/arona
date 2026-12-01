@@ -94,7 +94,7 @@ const exercise = (store: MessageSessionStoreShape) =>
   });
 
 const inMemory = <A, E>(program: Effect.Effect<A, E, MessageSessionStore>) =>
-  Effect.runPromise(program.pipe(Effect.provide(layerMemory)));
+  Effect.runPromise(program.pipe(Effect.provide(layerMemory())));
 
 const inFile = <A, E>(directory: string, program: Effect.Effect<A, E, MessageSessionStore>) =>
   Effect.runPromise(program.pipe(Effect.provide(layerFileNode(directory))));
@@ -262,7 +262,7 @@ describe("MessageSessionStore", () => {
           use: () => Effect.succeed("leased"),
         });
         return Option.getOrUndefined(claimed);
-      }).pipe(Effect.provide(layerMemory)),
+      }).pipe(Effect.provide(layerMemory())),
     ).then((value) => expect(value).toBe("leased")));
 
   it("supports the lifecycle in memory", async () => {

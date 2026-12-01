@@ -13,7 +13,8 @@ const nodeFileSystem = Layer.merge(NodeFileSystem.layer, NodePath.layer);
  */
 export const layerFileNode = (
   directory: string,
+  options: { readonly clock?: (() => number) | undefined } = {},
 ): Layer.Layer<MessageSessionStore, SessionStoreError> =>
-  layerFile(directory).pipe(Layer.provide(nodeFileSystem));
+  layerFile(directory, options).pipe(Layer.provide(nodeFileSystem));
 
 export { MessageSessionStore };

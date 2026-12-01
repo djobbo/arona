@@ -12,6 +12,7 @@ export * from "./message";
 export * from "./message/mount";
 export * from "./state-machine";
 export * from "./session";
+export * as Session from "./session";
 export * from "./session/lease";
 export * from "./message/target";
 export * from "./telemetry";

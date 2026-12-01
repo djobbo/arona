@@ -42,7 +42,7 @@ import { layerFileNode } from "@arona/core/node";
 import { layerSqliteFile } from "@arona/store-sqlite";
 
 // Tests and a single gateway process.
-const memory = layerMemory;
+const memory = layerMemory();
 
 // Local development, one writer process.
 const files = layerFileNode("./.arona/sessions");

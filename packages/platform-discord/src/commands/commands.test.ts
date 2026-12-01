@@ -178,7 +178,7 @@ describe("SlashCommand", () => {
   });
 
   it("creates a resumable session when the client has a store", async () => {
-    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
+    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
 
     const CommandView = Discord.component({
       name: "SessionCommandView",
@@ -231,7 +231,7 @@ describe("SlashCommand", () => {
   });
 
   it("resumes a command message after the client restarts", async () => {
-    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
+    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
 
     const Clicked = UiSchema.TaggedEnum({ Clicked: {} });
     const View = Discord.component({
@@ -317,7 +317,7 @@ describe("SlashCommand", () => {
   });
 
   it("provides the command layer when a session resumes", async () => {
-    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
+    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
 
     class Greeting extends Context.Service<Greeting, { readonly value: string }>()(
       "commands.test/Greeting",

@@ -48,7 +48,7 @@ const Counter = Discord.component({
 });
 
 const memoryStore = (): Promise<MessageSessionStoreShape> =>
-  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
+  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
 
 const textOf = (payload: unknown): string | undefined =>
   findComponent(payload, (component) => component.type === 10)?.content as string | undefined;

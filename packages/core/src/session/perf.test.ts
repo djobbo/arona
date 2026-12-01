@@ -155,7 +155,7 @@ const measure = async (label: string, store: MessageSessionStoreShape): Promise<
 
 describe("session store benchmark", () => {
   bench(`memory store, N=${N}`, async () => {
-    const next = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory)));
+    const next = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
     await measure("hashmap", next);
     const previous = await Effect.runPromise(copyOnWriteStore());
     await measure("copy-on-write-map", previous);
