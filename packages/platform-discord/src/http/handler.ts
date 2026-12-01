@@ -1,6 +1,6 @@
 import * as dfx from "dfx/types";
 import { MessageFlags } from "dfx/types";
-import { Cause, Context, Effect, Exit, Layer, Ref } from "effect";
+import { Cause, Context, Effect, Exit, Layer, Ref, Semaphore } from "effect";
 import { InteractionsClient, type InteractionsClientShape } from "../client/core";
 import { DiscordRest, type DiscordRestShape } from "../rest";
 import { RestInteraction } from "./interaction";
@@ -310,8 +310,10 @@ export class Interactions extends Context.Service<Interactions, InteractionsShap
         const client = yield* InteractionsClient;
         const rest = yield* DiscordRest;
         const handler = createInteractionsHandler({ ...options, client });
+        const lock = Semaphore.makeUnsafe(1);
         return Interactions.of({
-          handle: (request) => handler(request).pipe(Effect.provideService(DiscordRest, rest)),
+          handle: (request) =>
+            lock.withPermits(1)(handler(request).pipe(Effect.provideService(DiscordRest, rest))),
         });
       }),
     );
