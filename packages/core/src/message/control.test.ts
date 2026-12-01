@@ -1,10 +1,12 @@
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema, Scope } from "effect";
 import { Component, Renderer, UiSchema } from "effect/ui";
 import * as MessageLog from "effect/ui/MessageLog";
 import { describe, expect, it } from "vite-plus/test";
 import { BotHost } from "../host";
+import { BotMessageRoot } from "./index";
 import { type Controllable, Controllables, toControllable } from "./control";
 import { mountBotMessage } from "./mount";
+import { makeBotMessageTarget } from "./target";
 
 const Message = UiSchema.TaggedEnum({ Clicked: {} });
 
@@ -106,5 +108,75 @@ describe("toControllable", () => {
     expect(result.registered).toBe(true);
     expect(result.outcome).toBe("Updated");
     expect(result.after).toBe(0);
+  });
+
+  it("pauses live snapshots and paints a historical one", async () => {
+    const sent: Array<number> = [];
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const target = makeBotMessageTarget<number, number>({
+            platform: "test",
+            send: (snapshot) =>
+              Effect.sync(() => {
+                sent.push(snapshot);
+                return snapshot;
+              }),
+            fingerprint: String,
+          });
+          yield* Effect.forkScoped(target.run);
+          target.queue(1);
+          yield* target.whenIdle;
+          target.pause?.();
+          target.queue(2);
+          yield* Effect.sleep("20 millis");
+          expect(sent).toEqual([1]);
+          const paint = target.paint;
+          if (paint === undefined) throw new Error("missing paint");
+          yield* paint(3);
+          expect(sent).toEqual([1, 3]);
+          target.resume?.();
+          yield* target.whenIdle;
+          expect(sent).toEqual([1, 3, 2]);
+          target.close();
+        }),
+      ),
+    );
+  });
+
+  it("drops interactions while paused", async () => {
+    let interactions = 0;
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const scope = yield* Scope.make();
+        const target = makeBotMessageTarget<number, number>({
+          platform: "test",
+          send: (snapshot) => Effect.succeed(snapshot),
+          fingerprint: String,
+        });
+        const root = BotMessageRoot.make<string, number, number, number>({
+          scope,
+          host: "test",
+          target,
+          client: undefined,
+          interaction: () =>
+            Effect.sync(() => {
+              interactions++;
+            }),
+          snapshot: Effect.succeed({}),
+        });
+        root.pause();
+        yield* root.interactionListener(1);
+        const paused = interactions;
+        root.resume();
+        yield* root.interactionListener(1);
+        const resumed = interactions;
+        yield* root.close;
+        return { paused, resumed };
+      }),
+    );
+
+    expect(result.paused).toBe(0);
+    expect(result.resumed).toBe(1);
   });
 });

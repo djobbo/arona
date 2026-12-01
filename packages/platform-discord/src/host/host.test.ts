@@ -51,6 +51,20 @@ describe("DiscordHost", () => {
     expect(snapshot.components[0]).toMatchObject({ type: 10, content: "hello" });
   });
 
+  it("snapshots the rendered tree without sending it", () => {
+    const host = new DiscordHost({ prefix: "paint" });
+    const text = host.createElement("text");
+    host.insertBefore(text, host.createText("painted"), undefined);
+    host.insertBefore(host.container, text, undefined);
+    host.commit();
+
+    const snapshot = host.snapshot();
+    expect(snapshot.components[0]).toMatchObject({
+      type: 10,
+      content: "painted",
+    });
+  });
+
   it("remembers the interaction that opened a new modal", () => {
     const host = new DiscordHost({ prefix: "test" });
     const modal = host.createElement("modal");

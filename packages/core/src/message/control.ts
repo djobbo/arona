@@ -1,5 +1,6 @@
 import { Context, type Effect, type Schema } from "effect";
 import type { Renderer } from "effect/ui";
+import type { MessageTargetError } from "./target";
 
 /** What dispatching one message to an instance did. */
 export type Dispatched =
@@ -24,6 +25,22 @@ export interface Controllable {
   readonly session: string;
   readonly path: string;
   readonly instance: (instance: number) => ControlledInstance | undefined;
+  /** Freezes live edits and platform interactions. */
+  readonly pause?: (() => void) | undefined;
+  /** Resumes live edits and platform interactions. */
+  readonly resume?: (() => void) | undefined;
+  /** Sends a historical state to the platform message. */
+  readonly paint?:
+    | ((state: Renderer.State) => Effect.Effect<unknown, MessageTargetError>)
+    | undefined;
+}
+
+export interface ControllableControls {
+  readonly pause?: (() => void) | undefined;
+  readonly resume?: (() => void) | undefined;
+  readonly paint?:
+    | ((state: Renderer.State) => Effect.Effect<unknown, MessageTargetError>)
+    | undefined;
 }
 
 interface InternalInstance {
@@ -49,11 +66,15 @@ interface InternalRoot {
  * per-instance `find`, `numberOf` and `dispatch` used by host controllers are
  * runtime internals, so this boundary casts once and keeps the rest typed.
  */
-export const toControllable = (root: Renderer.Root<any, any>): Controllable => {
+export const toControllable = (
+  root: Renderer.Root<any, any>,
+  controls: ControllableControls = {},
+): Controllable => {
   const internal = root as unknown as InternalRoot;
   return {
     session: root.session,
     path: root.path,
+    ...controls,
     instance: (number) => {
       const found = internal.find(number);
       if (found === undefined) return undefined;

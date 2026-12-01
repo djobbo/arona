@@ -26,6 +26,10 @@ export interface MessageTarget<Message, Snapshot> {
   fail(error: MessageTargetError): void;
   /** Stops future sends and fails `ready` if no message was created yet. */
   close(): void;
+  /** Stops draining queued snapshots until `resume`. */
+  readonly pause?: (() => void) | undefined;
+  /** Resumes draining the newest queued snapshot. */
+  readonly resume?: (() => void) | undefined;
 }
 
 /** Scopes a target so `close()` runs when the surrounding scope closes. */
@@ -48,6 +52,11 @@ export interface BotMessageTarget<Message, Snapshot> extends MessageTarget<Messa
   readonly state: TargetState;
   /** Resolves once no request is in flight and no snapshot is queued. */
   readonly whenIdle: Effect.Effect<void>;
+  /**
+   * Sends one snapshot immediately, even while paused, and invalidates the
+   * live fingerprint so the next live snapshot is sent after resume.
+   */
+  readonly paint?: ((snapshot: Snapshot) => Effect.Effect<Message, MessageTargetError>) | undefined;
 }
 
 export interface BotMessageTargetOptions<Message, Snapshot> {
@@ -85,6 +94,8 @@ export const makeBotMessageTarget = <Message, Snapshot>(
   let started = false;
   let pendingFailure: MessageTargetError | null = null;
   let idleWaiters: Array<Deferred.Deferred<void>> = [];
+  let paused = false;
+  let resumeLatch: Deferred.Deferred<void> | null = null;
 
   const wake = (): void => {
     const current = latch;
@@ -123,6 +134,13 @@ export const makeBotMessageTarget = <Message, Snapshot>(
     if (latest !== null || state === "closed") return Effect.void;
     const next = Deferred.makeUnsafe<void>();
     latch = next;
+    return Deferred.await(next);
+  });
+
+  const awaitResume: Effect.Effect<void> = Effect.suspend(() => {
+    if (!paused || state === "closed") return Effect.void;
+    const next = Deferred.makeUnsafe<void>();
+    resumeLatch = next;
     return Deferred.await(next);
   });
 
@@ -205,6 +223,35 @@ export const makeBotMessageTarget = <Message, Snapshot>(
     wake();
   };
 
+  const pause = (): void => {
+    if (state === "closed") return;
+    paused = true;
+  };
+
+  const resume = (): void => {
+    if (state === "closed") return;
+    paused = false;
+    const current = resumeLatch;
+    resumeLatch = null;
+    if (current !== null) Deferred.doneUnsafe(current, Effect.void);
+    wake();
+  };
+
+  const paint = (snapshot: Snapshot): Effect.Effect<Message, MessageTargetError> =>
+    Effect.gen(function* () {
+      if (state === "closed") {
+        return yield* new MessageTargetError({
+          message: "Message closed before it could paint",
+          cause: new Error("Message target closed"),
+        });
+      }
+      lastSent = null;
+      const value = yield* options.send(snapshot);
+      message = value;
+      settleWithMessage(value);
+      return value;
+    });
+
   const fail = (error: MessageTargetError): void => {
     if (state === "closed") return;
     pendingFailure = error;
@@ -240,6 +287,10 @@ export const makeBotMessageTarget = <Message, Snapshot>(
       while (state !== "closed") {
         yield* awaitWork;
         if (isClosed()) continue;
+        if (paused) {
+          yield* awaitResume;
+          continue;
+        }
 
         const failure = pendingFailure;
         if (failure !== null && latest === null) {
@@ -296,5 +347,8 @@ export const makeBotMessageTarget = <Message, Snapshot>(
     queue,
     fail,
     close,
+    pause,
+    resume,
+    paint,
   };
 };

@@ -41,10 +41,15 @@ The terminal view follows the server's newest session.
 | `g`              | Follow live entries                                                |
 | `q`              | Quit                                                               |
 
-Pause and time travel are client-side: the view shows the entry's Model and its
-diff from the previous state while live frames keep arriving. Dispatch goes to
-the app's control host through the DevTools server's `/rpc` route, decodes the
-message with the instance's Schema, and runs the real update and Commands.
+Pause and time travel send `Show`/`Resume` to the app's control host through
+the DevTools server's `/rpc` route. The host builds the state at that entry and
+asks the platform target to paint it; on Discord this edits the real message.
+While paused, live snapshots are held and platform interactions are dropped, so
+the shown message cannot move under you. The TUI still shows the entry's Model
+and diff for reading.
+
+Dispatch sends a message to the app's control host, decodes it with the
+instance's Schema, and runs the real update and Commands.
 
 Dispatch runs the app's real `update` and Commands, so it is enabled only by
 `arona-devtools dev`/`serve` (which start the server with dispatch on) and the

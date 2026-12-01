@@ -44,6 +44,8 @@ export const TuiMessage = UiSchema.TaggedEnum({
   SentDispatch: {},
   Dispatched: { status: Schema.String },
   DispatchFailed: { status: Schema.String },
+  PauseSynced: { status: Schema.String },
+  PauseFailed: { status: Schema.String },
   Quit: {},
 });
 
@@ -94,6 +96,41 @@ const messageOf = (entry: Presentation.Entry): Schema.Json | undefined => {
   return undefined;
 };
 
+const rpc = (server: string, request: Control.Request): Effect.Effect<Schema.Json, RpcError> =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise({
+      try: () =>
+        fetch(server + "/rpc", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(request),
+        }),
+      catch: (cause) =>
+        new RpcError({
+          message: "Could not reach " + server,
+          cause,
+        }),
+    });
+    const json = yield* Effect.tryPromise({
+      try: () => response.json() as Promise<unknown>,
+      catch: (cause) => new RpcError({ message: "Invalid DevTools response", cause }),
+    });
+    const envelope = Schema.decodeUnknownOption(RpcEnvelope)(json);
+    if (Option.isNone(envelope)) {
+      return yield* new RpcError({
+        message: "Unexpected response",
+        cause: new Error("Invalid DevTools envelope"),
+      });
+    }
+    if (!envelope.value.ok) {
+      return yield* new RpcError({
+        message: envelope.value.error ?? "Request failed",
+        cause: new Error(envelope.value.error ?? "Request failed"),
+      });
+    }
+    return envelope.value.value ?? null;
+  });
+
 const RpcDispatch = Command.make(
   "arona-devtools/RpcDispatch",
   {
@@ -105,60 +142,74 @@ const RpcDispatch = Command.make(
     },
   },
   ({ server, session, instance, message }): Effect.Effect<TuiMessage> =>
-    Effect.gen(function* () {
-      const response = yield* Effect.tryPromise({
-        try: () =>
-          fetch(server + "/rpc", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              _tag: "Dispatch",
-              session,
-              instance,
-              messages: [message],
-              within: 1_000,
-            }),
-          }),
-        catch: (cause) =>
-          new RpcError({
-            message: "Could not reach " + server,
-            cause,
-          }),
-      });
-      const json = yield* Effect.tryPromise({
-        try: () => response.json() as Promise<unknown>,
-        catch: (cause) => new RpcError({ message: "Invalid DevTools response", cause }),
-      });
-      const envelope = Schema.decodeUnknownOption(RpcEnvelope)(json);
-      if (Option.isNone(envelope)) {
-        return TuiMessage.DispatchFailed({ status: "Unexpected response" });
-      }
-      if (!envelope.value.ok) {
-        return TuiMessage.DispatchFailed({
-          status: envelope.value.error ?? "Dispatch failed",
-        });
-      }
-      const result = Schema.decodeUnknownOption(DispatchResult)(envelope.value.value);
-      if (Option.isNone(result)) {
-        return TuiMessage.DispatchFailed({
-          status: "Unexpected dispatch result",
-        });
-      }
-      const outcome = result.value.outcomes[0];
-      const status =
-        outcome === undefined
-          ? "No outcome"
-          : outcome._tag === "Updated"
-            ? "Updated #" + outcome.seq
-            : outcome._tag === "Failed"
-              ? "Failed #" + outcome.seq
-              : outcome._tag === "Ignored"
-                ? "Ignored: " + outcome.reason
-                : "Unknown";
-      return TuiMessage.Dispatched({ status });
+    rpc(server, {
+      _tag: "Dispatch",
+      session,
+      instance,
+      messages: [message],
+      within: 1_000,
     }).pipe(
+      Effect.flatMap((value): Effect.Effect<TuiMessage> => {
+        const result = Schema.decodeUnknownOption(DispatchResult)(value);
+        if (Option.isNone(result)) {
+          return Effect.succeed(
+            TuiMessage.DispatchFailed({
+              status: "Unexpected dispatch result",
+            }),
+          );
+        }
+        const outcome = result.value.outcomes[0];
+        const status =
+          outcome === undefined
+            ? "No outcome"
+            : outcome._tag === "Updated"
+              ? "Updated #" + outcome.seq
+              : outcome._tag === "Failed"
+                ? "Failed #" + outcome.seq
+                : outcome._tag === "Ignored"
+                  ? "Ignored: " + outcome.reason
+                  : "Unknown";
+        return Effect.succeed(TuiMessage.Dispatched({ status }));
+      }),
       Effect.match({
         onFailure: (error: RpcError) => TuiMessage.DispatchFailed({ status: error.message }),
+        onSuccess: (value) => value,
+      }),
+    ),
+);
+
+const RpcShow = Command.make(
+  "arona-devtools/RpcShow",
+  {
+    args: {
+      server: Schema.String,
+      session: Schema.String,
+      seq: Schema.Int,
+    },
+  },
+  ({ server, session, seq }): Effect.Effect<TuiMessage> =>
+    rpc(server, { _tag: "Show", session, seq }).pipe(
+      Effect.map(() => TuiMessage.PauseSynced({ status: "Paused at #" + seq })),
+      Effect.match({
+        onFailure: (error: RpcError) => TuiMessage.PauseFailed({ status: error.message }),
+        onSuccess: (value) => value,
+      }),
+    ),
+);
+
+const RpcResume = Command.make(
+  "arona-devtools/RpcResume",
+  {
+    args: {
+      server: Schema.String,
+      session: Schema.String,
+    },
+  },
+  ({ server, session }): Effect.Effect<TuiMessage> =>
+    rpc(server, { _tag: "Resume", session }).pipe(
+      Effect.map(() => TuiMessage.PauseSynced({ status: "Following" })),
+      Effect.match({
+        onFailure: (error: RpcError) => TuiMessage.PauseFailed({ status: error.message }),
         onSuccess: (value) => value,
       }),
     ),
@@ -232,38 +283,101 @@ export const Tui = OpenTui.component({
       const current =
         $.model.selected === null ? -1 : rows.findIndex((entry) => entry.seq === $.model.selected);
       const next = Math.max(0, Math.min(rows.length - 1, current + delta));
-      return $.evolve({
-        selected: rows[next]?.seq ?? null,
-        follow: false,
-      });
+      const seq = rows[next]?.seq ?? null;
+      const moved = $.evolve({ selected: seq, follow: false });
+      if (!$.model.paused || seq === null || $.model.session === null) {
+        return moved;
+      }
+      return moved.run(
+        RpcShow.make({
+          server: $.props.server,
+          session: $.model.session,
+          seq,
+        }),
+      );
     },
     ToggledPause: ($) => {
       if ($.model.paused) {
-        return $.evolve({ paused: false, follow: true, selected: null });
+        const resumed = $.evolve({
+          paused: false,
+          follow: true,
+          selected: null,
+          status: "Following",
+        });
+        return $.model.session === null
+          ? resumed
+          : resumed.run(
+              RpcResume.make({
+                server: $.props.server,
+                session: $.model.session,
+              }),
+            );
       }
       const session = sessionOf($.props.watch, $.model);
       const rows = session === undefined ? [] : rowsOf(session, $.model.filter);
+      const seq = $.model.selected ?? rows[0]?.seq ?? null;
+      if (session === undefined || seq === null) {
+        return $.evolve({ status: "No entries to pause" });
+      }
       return $.evolve({
         paused: true,
         follow: false,
-        selected: $.model.selected ?? rows[0]?.seq ?? null,
-      });
+        selected: seq,
+        status: "Pausing…",
+      }).run(
+        RpcShow.make({
+          server: $.props.server,
+          session: session.id,
+          seq,
+        }),
+      );
     },
-    ToggledFilter: ($) =>
-      $.evolve({
+    ToggledFilter: ($) => {
+      const filtered = $.evolve({
         filter: nextFilter($.model.filter),
         selected: null,
         follow: true,
         paused: false,
-      }),
-    Followed: ($) => $.evolve({ selected: null, follow: true, paused: false }),
+      });
+      return $.model.paused && $.model.session !== null
+        ? filtered.run(
+            RpcResume.make({
+              server: $.props.server,
+              session: $.model.session,
+            }),
+          )
+        : filtered;
+    },
+    Followed: ($) => {
+      const followed = $.evolve({
+        selected: null,
+        follow: true,
+        paused: false,
+      });
+      return $.model.paused && $.model.session !== null
+        ? followed.run(
+            RpcResume.make({
+              server: $.props.server,
+              session: $.model.session,
+            }),
+          )
+        : followed;
+    },
     Cleared: ($) => {
       sessionOf($.props.watch, $.model)?.clear();
-      return $.evolve({
+      const cleared = $.evolve({
         revision: (revision) => revision + 1,
         selected: null,
         paused: false,
       });
+      return $.model.paused && $.model.session !== null
+        ? cleared.run(
+            RpcResume.make({
+              server: $.props.server,
+              session: $.model.session,
+            }),
+          )
+        : cleared;
     },
     OpenedDispatch: ($) => {
       const session = sessionOf($.props.watch, $.model);
@@ -326,6 +440,8 @@ export const Tui = OpenTui.component({
     },
     Dispatched: ($, { status }) => $.evolve({ status }),
     DispatchFailed: ($, { status }) => $.evolve({ status }),
+    PauseSynced: ($, { status }) => $.evolve({ status }),
+    PauseFailed: ($, { status }) => $.evolve({ status }),
     Quit: ($) => $.run(OpenTuiCommand.quit()),
   },
   subscriptions: ({ props }) => [

@@ -55,6 +55,10 @@ export interface MountBotMessageOptions<
   readonly state?: Renderer.State | undefined;
   /** Binds the root and host to a resumable message session. */
   readonly session?: RootSession | undefined;
+  /** Sends a historical state to the platform message for time travel. */
+  readonly paint?:
+    | ((state: Renderer.State) => Effect.Effect<unknown, MessageTargetError>)
+    | undefined;
 }
 
 /**
@@ -189,7 +193,13 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
         ...(options.session === undefined ? {} : { session: options.session }),
       });
 
-      const unregister = controllables?.register(toControllable(rendered));
+      const unregister = controllables?.register(
+        toControllable(rendered, {
+          pause: () => root.pause(),
+          resume: () => root.resume(),
+          paint: options.paint,
+        }),
+      );
       if (unregister !== undefined) {
         yield* Scope.addFinalizer(scope, Effect.sync(unregister));
       }

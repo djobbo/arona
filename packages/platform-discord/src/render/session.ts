@@ -10,7 +10,7 @@ import {
   type MessageSession,
   type MessageSessionStoreShape,
 } from "@arona/core";
-import type { Renderer, View } from "effect/ui";
+import { Renderer, type View } from "effect/ui";
 import {
   Clock,
   Effect,
@@ -21,7 +21,7 @@ import {
   Semaphore,
   type Layer as LayerType,
 } from "effect";
-import { createWithWire as createHost, DiscordHost } from "../host";
+import { createCapture, createWithWire as createHost, DiscordHost } from "../host";
 import type { DiscordInteraction, DiscordMessage } from "../model";
 import type { DiscordMessageRoot } from "../host/root";
 import { type DiscordMessageTarget, makeDiscordMessageTarget, MessageTarget } from "../host/target";
@@ -70,6 +70,17 @@ export const mountMessageWith = <
   const target = makeDiscordMessageTarget(ref, options);
   const host = createHost(target, wire);
   const layer = layerOf(target, host, options.layer);
+  const paint = (state: Renderer.State) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const capture = createCapture(wire);
+        yield* Renderer.mount(component, props as never, capture.container, { state }).pipe(
+          Effect.provide(layerOf(target, capture, options.layer)),
+        );
+        const snapshot = capture.snapshot();
+        if (target.paint !== undefined) yield* target.paint(snapshot);
+      }),
+    );
 
   return mountBotMessage<
     DiscordHost,
@@ -90,6 +101,7 @@ export const mountMessageWith = <
         Effect.catchCause((cause) => Effect.logError("Discord interaction dispatch failed", cause)),
       ),
     renderOptions: options,
+    paint,
     ...(options.state === undefined ? {} : { state: options.state }),
   });
 };
@@ -283,6 +295,17 @@ export const mountSessionMessageWith = <
     host.setSession({ id: session.id, version: session.version });
 
     const layer = layerOf(target, host, options.layer);
+    const paint = (state: Renderer.State) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const capture = createCapture(wire);
+          yield* Renderer.mount(component, props as never, capture.container, {
+            state,
+          }).pipe(Effect.provide(layerOf(target, capture, options.layer)));
+          const snapshot = capture.snapshot();
+          if (target.paint !== undefined) yield* target.paint(snapshot);
+        }),
+      );
     const contextualClient = yield* Effect.serviceOption(MessageRootClient);
     const client = Option.getOrUndefined(contextualClient);
     client?.registerComponent?.(options.componentKey, component);
@@ -315,6 +338,7 @@ export const mountSessionMessageWith = <
       layer,
       onInteraction: interaction,
       renderOptions: options,
+      paint,
       ...(session.state === undefined ? {} : { state: session.state }),
       session: { id: session.id, version: session.version },
     }).pipe(

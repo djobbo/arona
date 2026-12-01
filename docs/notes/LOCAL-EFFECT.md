@@ -57,9 +57,22 @@ vp install
 ```
 
 The effect checkout has local `node_modules` symlinks to Arona's installed
-`effect`, `@effect/*`, `@opentui/core`, `vite`, and `@types/node` so the build
-can resolve them. Those symlinks are machine-local; recreate them if the
-checkouts move.
+`effect`, `@effect/*`, `@opentui/core`, `vite`, `esbuild`, and `@types/node` so
+the build can resolve them. Those symlinks are machine-local; recreate them if
+the checkouts move.
+
+## Web viewer
+
+The DevTools server serves `packages/ui/devtools/dist/viewer.html`. Build it
+once (and after viewer changes):
+
+```sh
+cd ../effect/packages/ui/devtools
+node scripts/build-viewer.mjs
+```
+
+The local devtools proxy's `dist` link picks it up; open the server URL in a
+browser.
 
 ## Returning to published packages
 

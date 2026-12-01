@@ -5,8 +5,11 @@ import {
   type Dispatched,
 } from "@arona/core";
 import * as Control from "@effect/ui-devtools/Control";
+import type * as Inspector from "@effect/ui-devtools/Inspector";
+import * as Watch from "@effect/ui-devtools/Watch";
 import { Effect, Layer, PubSub, Schedule, Schema, Stream } from "effect";
 import * as Socket from "effect/socket/Socket";
+import type { Renderer } from "effect/ui";
 
 const outcomeOf = (outcome: Dispatched): Control.Outcome => {
   switch (outcome._tag) {
@@ -21,11 +24,30 @@ const outcomeOf = (outcome: Dispatched): Control.Outcome => {
 
 const codecOf = (schema: Schema.Top) => Schema.toCodecJson(schema as Schema.Codec<unknown>);
 
+const stateAt = (session: Inspector.Session, seq: number): Renderer.State => {
+  const state: Record<string, unknown> = {};
+  const rootPath = session.instances()[0]?.path;
+  for (const entry of session.entries()) {
+    if (entry.seq > seq) break;
+    if (entry._tag === "Mounted" || entry._tag === "Update" || entry._tag === "Waiting") {
+      state[entry.path] = entry.model;
+      if (entry.path === rootPath) state["~props"] = entry.props;
+    }
+  }
+  return state as Renderer.State;
+};
+
 const handle = (
   roots: ReadonlyMap<string, Controllable>,
+  watch: Watch.Watch,
   request: Control.Request,
 ): Effect.Effect<Schema.Json, string> => {
-  if (request._tag === "Resume") return Effect.succeed(null);
+  if (request._tag === "Resume") {
+    const root = request.session === undefined ? undefined : roots.get(request.session);
+    if (root !== undefined) root.resume?.();
+    else for (const each of roots.values()) each.resume?.();
+    return Effect.succeed(null);
+  }
   if (request._tag === "SetRecording") return Effect.succeed([]);
   if (request._tag === "Find") {
     return Effect.succeed({ total: 0, matches: [] });
@@ -35,11 +57,28 @@ const handle = (
     return Effect.fail("No session " + request.session);
   }
   if (request._tag === "Show") {
-    return Effect.succeed({
-      fellBack: [],
-      fallbacks: [],
-      skipped: [],
-    });
+    const session = watch.inspector.sessions().find((known) => known.id === request.session);
+    if (session === undefined) {
+      return Effect.fail("No session " + request.session);
+    }
+    root.pause?.();
+    const paint = root.paint;
+    if (paint === undefined) {
+      return Effect.succeed({
+        fellBack: [],
+        fallbacks: [],
+        skipped: [],
+      });
+    }
+    return paint(stateAt(session, request.seq)).pipe(
+      Effect.mapError((error) => error.message),
+      Effect.catchCause((cause) => Effect.fail(String(cause))),
+      Effect.map(() => ({
+        fellBack: [],
+        fallbacks: [],
+        skipped: [],
+      })),
+    );
   }
   const instance = root.instance(request.instance);
   if (instance === undefined) {
@@ -74,6 +113,7 @@ const handle = (
 const connect = (
   server: string,
   roots: ReadonlyMap<string, Controllable>,
+  watch: Watch.Watch,
   changes: PubSub.PubSub<void>,
 ): Effect.Effect<void, Socket.SocketError> =>
   Effect.gen(function* () {
@@ -103,7 +143,7 @@ const connect = (
             const decoded = Control.decodeToPage(chunk);
             if (decoded._tag === "None") return Effect.void;
             const message = decoded.value;
-            return handle(roots, message.request).pipe(
+            return handle(roots, watch, message.request).pipe(
               Effect.match({
                 onFailure: (error) => ({ ok: false, value: error }),
                 onSuccess: (value) => ({ ok: true, value }),
@@ -136,6 +176,7 @@ export const layer = (options: { readonly server: string }): Layer.Layer<Control
     Effect.gen(function* () {
       const roots = new Map<string, Controllable>();
       const changes = yield* PubSub.sliding<void>(1);
+      const watch = yield* Watch.make({ server: options.server, size: 1_000 });
       const controllables: ControllablesShape = {
         register: (root) => {
           roots.set(root.session, root);
@@ -146,7 +187,7 @@ export const layer = (options: { readonly server: string }): Layer.Layer<Control
           };
         },
       };
-      yield* connect(options.server, roots, changes).pipe(
+      yield* connect(options.server, roots, watch, changes).pipe(
         Effect.retry(Schedule.exponential("200 millis")),
         Effect.repeat(Schedule.spaced("1 second")),
         Effect.forkScoped,

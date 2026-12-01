@@ -67,6 +67,7 @@ describe("Arona DevTools control", () => {
             fail: () => {},
             close: () => {},
           };
+          let painted: Renderer.State | undefined;
           const mounted = yield* mountBotMessage({
             component: Counter,
             props: {},
@@ -76,6 +77,10 @@ describe("Arona DevTools control", () => {
             layer: Renderer.layer(host),
             onInteraction: () => Effect.void,
             renderOptions: {},
+            paint: (state) =>
+              Effect.sync(() => {
+                painted = state;
+              }),
           }).pipe(Effect.provideContext(logs));
           yield* until(() =>
             watch.inspector.sessions().some((session) => session.app === "Counter"),
@@ -105,8 +110,31 @@ describe("Arona DevTools control", () => {
                   entry._tag === "Update" && Presentation.tagOf(entry.message) === "Clicked",
               ),
           );
+          const showResponse = yield* Effect.tryPromise(() =>
+            fetch(server + "/rpc", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                _tag: "Show",
+                session: session.id,
+                seq: 2,
+              }),
+            }),
+          );
+          const show = yield* Effect.tryPromise(() => showResponse.json() as Promise<unknown>);
+          const resumeResponse = yield* Effect.tryPromise(() =>
+            fetch(server + "/rpc", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                _tag: "Resume",
+                session: session.id,
+              }),
+            }),
+          );
+          const resume = yield* Effect.tryPromise(() => resumeResponse.json() as Promise<unknown>);
           yield* mounted.root.close;
-          return { json };
+          return { json, show, resume, painted };
         }),
       ),
     );
@@ -118,5 +146,15 @@ describe("Arona DevTools control", () => {
         paused: null,
       },
     });
+    expect(result.show).toMatchObject({
+      ok: true,
+      value: {
+        fellBack: [],
+        fallbacks: [],
+        skipped: [],
+      },
+    });
+    expect(result.resume).toEqual({ ok: true, value: null });
+    expect(result.painted?.["/Counter"]).toEqual({ count: 0 });
   });
 });

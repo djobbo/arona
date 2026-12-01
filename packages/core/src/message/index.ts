@@ -72,6 +72,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   readonly sessionId: string | undefined;
   #sessionVersion: number;
   #state: RootState = "open";
+  #paused = false;
 
   private constructor(options: BotMessageRootOptions<Host, Message, Snapshot, Interaction>) {
     this.#scope = options.scope;
@@ -120,22 +121,47 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     return this.#snapshot;
   }
 
+  /** Whether platform interactions and live edits are paused. */
+  get paused(): boolean {
+    return this.#paused;
+  }
+
+  /** Freezes live edits and drops platform interactions until `resume`. */
+  pause(): void {
+    if (this.#state !== "open") return;
+    this.#paused = true;
+    this.#target.pause?.();
+  }
+
+  /** Resumes live edits and platform interactions. */
+  resume(): void {
+    if (this.#state !== "open") return;
+    this.#paused = false;
+    this.#target.resume?.();
+  }
+
   /** Routes one platform interaction through the root's serialized handler. */
   get interactionListener(): (interaction: Interaction) => Effect.Effect<void> {
     return (interaction) =>
-      this.#interactionLock.withPermits(1)(
-        Effect.suspend(() => {
-          if (this.#state !== "open") return Effect.void;
-          const platform = platformOf(this.#host);
-          return withSpan(this.#interaction(interaction, this), TelemetrySpans.messageInteraction, {
-            kind: "consumer",
-            attributes: {
-              "messaging.system": platform,
-              "arona.message.uuid": this.uuid,
-            },
-          });
-        }),
-      );
+      this.#paused
+        ? Effect.void
+        : this.#interactionLock.withPermits(1)(
+            Effect.suspend(() => {
+              if (this.#state !== "open" || this.#paused) return Effect.void;
+              const platform = platformOf(this.#host);
+              return withSpan(
+                this.#interaction(interaction, this),
+                TelemetrySpans.messageInteraction,
+                {
+                  kind: "consumer",
+                  attributes: {
+                    "messaging.system": platform,
+                    "arona.message.uuid": this.uuid,
+                  },
+                },
+              );
+            }),
+          );
   }
 
   /**
