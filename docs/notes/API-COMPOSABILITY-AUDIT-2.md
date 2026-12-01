@@ -115,8 +115,6 @@ errors, and `fetchGuildName` receives the REST shape explicitly.
 - REST `HttpClient` injection is available on the gateway through
   `DiscordGatewayClient.layerWithRest`; the Alchemy recipe still builds
   `DiscordRest.layerFetch`.
-- The `setSession` host binding is still a structural cast rather than part of
-  the core host contract.
 - Non-pnpm scaffolded apps cannot apply the `@effect/ui` patch; pnpm templates
   now carry `patchedDependencies` and the patch file.
 - `catalog:` resolution and the template `@effect/ui` snapshot are now aligned,

@@ -79,6 +79,16 @@ export const mountBotMessageScoped = <
   R | Scope.Scope
 > => Effect.acquireRelease(mountBotMessage(options), ({ root }) => root.close);
 
+interface SessionBindable {
+  setSession(session: RootSession): void;
+}
+
+const isSessionBindable = (value: unknown): value is SessionBindable =>
+  typeof value === "object" &&
+  value !== null &&
+  "setSession" in value &&
+  typeof (value as { setSession?: unknown }).setSession === "function";
+
 const textField = (value: unknown, field: string): string | undefined => {
   if (typeof value !== "object" || value === null) return undefined;
   const found = Object.getOwnPropertyDescriptor(value, field)?.value;
@@ -118,11 +128,8 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
 
     const contextualClient = yield* Effect.serviceOption(MessageRootClient);
     const client = Option.getOrUndefined(contextualClient);
-    const sessionHost = host as {
-      setSession?: (session: RootSession) => void;
-    };
-    if (options.session !== undefined && typeof sessionHost.setSession === "function") {
-      sessionHost.setSession(options.session);
+    if (options.session !== undefined && isSessionBindable(host)) {
+      host.setSession(options.session);
     }
 
     const scope = yield* Scope.make();
