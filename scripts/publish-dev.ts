@@ -8,6 +8,31 @@ import { Argument, Command, Flag } from "effect/cli";
 
 const PLACEHOLDER_VERSIONS = new Set(["0.0.0-dev", "workspace:0.0.0-dev", "workspace:*"]);
 
+const readCatalogVersions = (): Readonly<Record<string, string>> => {
+  try {
+    const yaml = readFileSync(join(process.cwd(), "pnpm-workspace.yaml"), "utf8");
+    const versions: Record<string, string> = {};
+    let inCatalog = false;
+    for (const line of yaml.split("\n")) {
+      if (/^catalog:\s*$/.test(line)) {
+        inCatalog = true;
+        continue;
+      }
+      if (!inCatalog) continue;
+      if (/^\S/.test(line)) break;
+      const match = /^\s+["']?([^"':]+)["']?:\s*(.+?)\s*$/.exec(line);
+      if (match?.[1] !== undefined && match[2] !== undefined) {
+        versions[match[1]] = match[2];
+      }
+    }
+    return versions;
+  } catch {
+    return {};
+  }
+};
+
+const CATALOG_VERSIONS = readCatalogVersions();
+
 class PublishDevError extends Schema.TaggedError<
   PublishDevError,
   { readonly brand: unique symbol }
@@ -33,10 +58,13 @@ const rewriteDependencies = (
 ): Record<string, string> | undefined => {
   if (dependencies === undefined) return undefined;
   return Object.fromEntries(
-    Object.entries(dependencies).map(([name, version]) => [
-      name,
-      PLACEHOLDER_VERSIONS.has(version) ? devVersion : version,
-    ]),
+    Object.entries(dependencies).map(([name, version]) => {
+      if (version === "catalog:") return [name, CATALOG_VERSIONS[name] ?? version];
+      if (PLACEHOLDER_VERSIONS.has(version) || version.startsWith("workspace:")) {
+        return [name, devVersion];
+      }
+      return [name, version];
+    }),
   );
 };
 
