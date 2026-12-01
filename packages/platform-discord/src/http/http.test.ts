@@ -237,6 +237,32 @@ describe("HTTP interactions", () => {
     await Effect.runPromise(client.closeRoots);
   });
 
+  it("closes non-session roots after an interaction", async () => {
+    const store = await memoryStore();
+    const client = makeClient(store);
+    let closed = false;
+    client.addRoot({
+      uuid: "plain-root",
+      close: Effect.sync(() => {
+        closed = true;
+      }),
+      interactionListener: () => Effect.void,
+    });
+
+    const handler = createInteractionsHandler({ client, publicKey: publicHex });
+    const body = JSON.stringify({
+      id: "interaction-plain",
+      application_id: "app",
+      type: 3,
+      token: "interaction-token",
+      data: { custom_id: "foreign-button", component_type: 2 },
+    });
+    const response = await runHandler(handler, signedRequest(body), api.apiBase);
+
+    expect(response.status).toBe(200);
+    expect(closed).toBe(true);
+  });
+
   it("returns an inline command message as the initial response", async () => {
     const store = await memoryStore();
     const CommandView = Discord.component({

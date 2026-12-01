@@ -56,6 +56,7 @@ export interface InteractionsClient {
     options?: { readonly fresh?: boolean },
   ): Effect.Effect<void>;
   readonly releaseSessionRoots: Effect.Effect<void>;
+  readonly closeRoots: Effect.Effect<void>;
   addRoot(root: DiscordMessageRoot): void;
   removeInteractionListener(uuid: string): void;
   registerComponent?(

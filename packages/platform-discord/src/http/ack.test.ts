@@ -152,6 +152,7 @@ describe("interaction acknowledgment", () => {
 const client: InteractionsClient = {
   handleInteraction: () => Effect.void,
   releaseSessionRoots: Effect.void,
+  closeRoots: Effect.void,
   addRoot: () => undefined,
   removeInteractionListener: () => undefined,
 };

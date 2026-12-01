@@ -131,7 +131,7 @@ const deferredResponse = (
     });
     const work = options.client.handleInteraction(interaction, { fresh: true }).pipe(
       Effect.ensuring(
-        options.client.releaseSessionRoots.pipe(
+        options.client.closeRoots.pipe(
           Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
         ),
       ),
@@ -168,7 +168,7 @@ const inlineResponse = (
         .handleInteraction(interaction, { fresh: true })
         .pipe(
           Effect.ensuring(
-            options.client.releaseSessionRoots.pipe(
+            options.client.closeRoots.pipe(
               Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
             ),
           ),

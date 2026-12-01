@@ -26,7 +26,7 @@ semantic commits.
       making `destroy` a second owner of the layer scope.
 - [x] `DiscordWorkerClient.layer` never closes roots. Add a scoped finalizer that
       calls `core.closeRoots`, especially for roots without a `sessionId`.
-- [ ] `createInteractionsHandler` releases only session roots. Non-session roots
+- [x] `createInteractionsHandler` releases only session roots. Non-session roots
       leak. Release every root created for a request.
 - [ ] `AronaSlackClient.layer` never stops Bolt on scope close. Own the app with
       a finalizer so `app.stop()` runs when the layer closes.
