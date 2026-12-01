@@ -127,8 +127,11 @@ export const renderMessage = <
   props: Props,
   options: MountMessageOptions = {},
 ): Effect.Effect<
-  SlackMessage,
+  {
+    readonly message: SlackMessage;
+    readonly root: SlackMessageRoot;
+  },
   | SlackRenderError
   | import("@arona/core").MessageMountError
   | import("@arona/core").MessageTargetError
-> => mountMessage(ref, component, props, options).pipe(Effect.map(({ message }) => message));
+> => mountMessage(ref, component, props, options);
