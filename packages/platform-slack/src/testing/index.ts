@@ -6,11 +6,11 @@ import type {
   SlackMessageRef,
   SlackPostMessageRequest,
   SlackUpdateRequest,
-  SlackWebClient,
+  SlackWebClientShape,
 } from "../types";
 
 /** A Web API client that records every post and update. */
-export class FakeSlackClient implements SlackWebClient {
+export class FakeSlackClient implements SlackWebClientShape {
   readonly sent: SlackPostMessageRequest[] = [];
   readonly updated: SlackUpdateRequest[] = [];
   #counter = 0;

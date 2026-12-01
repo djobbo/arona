@@ -5,6 +5,7 @@ import { Actions, Blocks, Button, Divider, Markdown, Section, Text } from "../co
 import { mountMessage, mountMessageScoped } from "./index";
 import type { SlackMessageRoot } from "../host/root";
 import { FakeSlackClient, fakeAction, messageRef } from "../testing";
+import { SlackWebClient } from "../client";
 import * as Slack from "../vocabulary";
 
 const CounterMessage = UiSchema.TaggedEnum({ ClickedIncrement: {} });
@@ -47,6 +48,19 @@ const waitFor = (check: () => boolean) =>
   });
 
 describe("mountMessage", () => {
+  it("reads the SlackWebClient service from context", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const client = new FakeSlackClient();
+        const { message } = yield* mountMessage(messageRef(), Counter, {}).pipe(
+          Effect.provideService(SlackWebClient, client),
+        );
+
+        expect(message.ts).toBe("ts-1");
+        expect(client.sent).toHaveLength(1);
+      }),
+    ));
+
   it("posts Block Kit blocks and updates the message on interaction", () =>
     Effect.runPromise(
       Effect.gen(function* () {

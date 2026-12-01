@@ -18,7 +18,7 @@ import type {
   SlackMessageEvent,
   SlackPostMessageRequest,
   SlackUpdateRequest,
-  SlackWebClient,
+  SlackWebClientShape,
 } from "../types";
 
 /** A Slack client operation failed. */
@@ -90,10 +90,14 @@ const isSlackActionPayload = (value: unknown): value is SlackActionPayload =>
   "ack" in value &&
   typeof value.ack === "function";
 
+export class SlackWebClient extends Context.Service<SlackWebClient, SlackWebClientShape>()(
+  "@arona/platform-slack/SlackWebClient",
+) {}
+
 /** The Slack client surface consumed by applications and rendered messages. */
 export interface AronaSlackClientShape {
   /** An Effect-native adapter over Bolt's Web API client. */
-  readonly webClient: SlackWebClient;
+  readonly webClient: SlackWebClientShape;
   /** Incoming message events, one stream per subscriber. */
   readonly messages: Stream.Stream<SlackMessageEvent>;
   /** Routes a block action to the owning rendered message. */
@@ -106,7 +110,7 @@ export interface AronaSlackClientShape {
   removeInteractionListener(uuid: string): void;
 }
 
-const makeWebClient = (app: App, timeout: Duration.Duration): SlackWebClient => {
+const makeWebClient = (app: App, timeout: Duration.Duration): SlackWebClientShape => {
   const client = app.client;
   const call = <A>(
     operation: string,
@@ -151,9 +155,10 @@ const makeWebClient = (app: App, timeout: Duration.Duration): SlackWebClient => 
 export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSlackClientShape>()(
   "@arona/platform-slack/AronaSlackClient",
 ) {
-  static readonly layer = (options: AronaSlackClientOptions): Layer.Layer<AronaSlackClient> =>
-    Layer.effect(
-      AronaSlackClient,
+  static readonly layer = (
+    options: AronaSlackClientOptions,
+  ): Layer.Layer<AronaSlackClient | SlackWebClient> =>
+    Layer.effectContext(
       Effect.gen(function* () {
         const timeout =
           options.timeout === undefined
@@ -364,7 +369,11 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
           }),
         );
 
-        return AronaSlackClient.of(client);
+        return Context.add(
+          Context.make(AronaSlackClient, AronaSlackClient.of(client)),
+          SlackWebClient,
+          webClient,
+        );
       }),
     );
 }

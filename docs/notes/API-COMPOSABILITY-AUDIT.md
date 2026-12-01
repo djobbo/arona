@@ -51,7 +51,7 @@ semantic commits.
       threads an optional service. The layer should own resolution.
 - [x] `DiscordRest.layer` hard-wires `FetchHttpClient`. Require `HttpClient` and
       offer a self-contained `layerFetch` helper.
-- [ ] Slack `SlackWebClient` is hidden on `message.arona` and render options.
+- [x] Slack `SlackWebClient` is hidden on `message.arona` and render options.
       Promote it to a service provided by the Slack client layer.
 - [ ] `mountMessage` / `renderMessage` find the root client by duck-typing
       `ref.client`. Introduce a `MessageRootClient` service.

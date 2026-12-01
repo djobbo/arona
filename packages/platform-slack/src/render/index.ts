@@ -1,16 +1,17 @@
 import { mountBotMessage, type AnyComponent } from "@arona/core";
 import type { View } from "@effect/ui";
-import { Effect, Layer, Schema, type Layer as LayerType } from "effect";
+import { Effect, Layer, Option, Schema, type Layer as LayerType } from "effect";
 import { create as createHost, type SlackHost, layerFor as hostLayerFor } from "../host";
 import type { SlackMessageRoot } from "../host/root";
 import { makeSlackMessageTarget, MessageTarget } from "../host/target";
+import { SlackWebClient } from "../client";
 import type {
   MessageRenderOptions,
   SlackActionPayload,
   SlackBlock,
   SlackMessage,
   SlackMessageRef,
-  SlackWebClient,
+  SlackWebClientShape,
 } from "../types";
 
 /** The Slack renderer could not find a Web API client. */
@@ -23,25 +24,25 @@ export class SlackRenderError extends Schema.TaggedError<
 
 /** Message rendering options plus the Web API client and Layers to use. */
 export interface MountMessageOptions extends MessageRenderOptions {
-  /** Defaults to the client attached to an Arona Slack message. */
-  readonly client?: SlackWebClient;
+  /** Deprecated: provide the `SlackWebClient` service instead. */
+  readonly client?: SlackWebClientShape;
   readonly layer?: LayerType.Layer<any, never, never> | undefined;
 }
 
 const webClientOf = (
   ref: SlackMessageRef,
   options: MountMessageOptions,
-): Effect.Effect<SlackWebClient, SlackRenderError> =>
-  Effect.suspend(() => {
-    const client = options.client ?? ref.arona?.client.webClient;
+): Effect.Effect<SlackWebClientShape, SlackRenderError> =>
+  Effect.gen(function* () {
+    const contextual = yield* Effect.serviceOption(SlackWebClient);
+    const client =
+      options.client ?? Option.getOrUndefined(contextual) ?? ref.arona?.client.webClient;
     return client === undefined
-      ? Effect.fail(
-          new SlackRenderError({
-            message:
-              "Slack messages must be rendered from an AronaSlackClient message or with an explicit client",
-          }),
-        )
-      : Effect.succeed(client);
+      ? yield* new SlackRenderError({
+          message:
+            "Slack messages must be rendered from an AronaSlackClient message or with a SlackWebClient",
+        })
+      : client;
   });
 
 /**

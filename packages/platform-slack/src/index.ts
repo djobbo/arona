@@ -9,7 +9,7 @@ export * from "./components";
 export { component, Host } from "./vocabulary";
 export type { Elements, H } from "./vocabulary";
 
-export { AronaSlackClient, SlackClientError, SlackClientTimeout } from "./client";
+export { AronaSlackClient, SlackClientError, SlackClientTimeout, SlackWebClient } from "./client";
 export type { AronaSlackClientOptions, AronaSlackClientShape } from "./client";
 
 export { mountMessage, mountMessageScoped, renderMessage, SlackRenderError } from "./render";
@@ -26,5 +26,5 @@ export type {
   SlackBlock,
   SlackMessage,
   SlackMessageRef,
-  SlackWebClient,
+  SlackWebClientShape,
 } from "./types";

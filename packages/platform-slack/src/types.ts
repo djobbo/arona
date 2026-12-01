@@ -30,7 +30,7 @@ export interface SlackMessage {
 }
 
 /** The minimal Web API surface the Slack target uses. */
-export interface SlackWebClient {
+export interface SlackWebClientShape {
   readonly chat: {
     postMessage(request: SlackPostMessageRequest): Effect.Effect<ChatPostMessageResponse, unknown>;
     update(request: SlackUpdateRequest): Effect.Effect<ChatUpdateResponse, unknown>;
