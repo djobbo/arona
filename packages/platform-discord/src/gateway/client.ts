@@ -1,4 +1,9 @@
-import { TelemetrySpans, withSpan } from "@arona/core";
+import {
+  MessageSessionStore,
+  TelemetrySpans,
+  withSpan,
+  type MessageSessionStoreShape,
+} from "@arona/core";
 import { NodeSocket } from "@effect/platform-node";
 import { createEffectActor, createEffectLogic, send, waitFor } from "@xstate/effect";
 import * as Discord from "dfx/types";
@@ -25,7 +30,6 @@ import {
   type DiscordClientOptions,
   type DiscordClientShape,
   makeDiscordClient,
-  sessionStoreFromContext,
 } from "../client/core";
 import { GatewayError, GatewayService, gatewayError, type GatewayDispatch } from "./connection";
 import { makeLoginMachine, type LoginOutcome } from "./login";
@@ -90,15 +94,19 @@ export class DiscordGatewayClient extends Context.Service<
   DiscordGatewayClient,
   DiscordGatewayClientShape
 >()("@arona/platform-discord/DiscordGatewayClient") {
-  static readonly layer = (
+  private static readonly build = <R>(
     options: DiscordGatewayClientOptions,
-  ): Layer.Layer<DiscordGatewayClient> =>
+    sessions: Effect.Effect<MessageSessionStoreShape | undefined, never, R>,
+  ): Layer.Layer<DiscordGatewayClient, never, R> =>
     Layer.effect(
       DiscordGatewayClient,
       Effect.gen(function* () {
         const rest = yield* DiscordRest;
-        const sessions = yield* sessionStoreFromContext;
-        const core = makeDiscordClient({ ...options, wire: options.wire ?? nodeWire }, sessions);
+        const resolvedSessions = yield* sessions;
+        const core = makeDiscordClient(
+          { ...options, wire: options.wire ?? nodeWire },
+          resolvedSessions,
+        );
         const events = yield* PubSub.unbounded<DiscordGatewayEvent>();
         const scope = yield* Scope.make();
         yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
@@ -310,4 +318,15 @@ export class DiscordGatewayClient extends Context.Service<
       ),
       Layer.provide(NodeSocket.layerWebSocketConstructor),
     );
+
+  /** A resumable client; provide a `MessageSessionStore` layer. */
+  static readonly layer = (
+    options: DiscordGatewayClientOptions,
+  ): Layer.Layer<DiscordGatewayClient, never, MessageSessionStore> =>
+    DiscordGatewayClient.build(options, MessageSessionStore);
+
+  /** A client without a session store; messages cannot resume. */
+  static readonly layerEphemeral = (
+    options: DiscordGatewayClientOptions,
+  ): Layer.Layer<DiscordGatewayClient> => DiscordGatewayClient.build(options, Effect.undefined);
 }

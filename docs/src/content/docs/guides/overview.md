@@ -83,7 +83,7 @@ const program = Effect.gen(function* () {
     return yield* Effect.never;
   }).pipe(
     Effect.provide(
-      DiscordGatewayClient.layer({
+      DiscordGatewayClient.layerEphemeral({
         token: config.token,
         clientId: config.clientId,
         devGuildId: config.devGuildId,
@@ -131,7 +131,7 @@ const program = Effect.gen(function* () {
   yield* Effect.log(`🚀 Logged in as ${user.username}`);
 }).pipe(
   Effect.provide(
-    DiscordGatewayClient.layer({
+    DiscordGatewayClient.layerEphemeral({
       token,
       clientId,
       devGuildId: Option.none(),

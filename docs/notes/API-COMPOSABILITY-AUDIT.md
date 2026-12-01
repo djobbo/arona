@@ -38,7 +38,7 @@ semantic commits.
 
 ## Priority 1: hidden requirements and service-in-options
 
-- [ ] Both Discord clients hide an optional `MessageSessionStore` through
+- [x] Both Discord clients hide an optional `MessageSessionStore` through
       `sessionStoreFromContext`. Expose explicit resumable and ephemeral layers.
 - [ ] `withSessionLease` takes a store value. Require `MessageSessionStore` and
       keep a `withLeaseOn(store, ...)` form for tests.

@@ -10,13 +10,13 @@ export { jsonWire } from "../wire/json";
 export { mountJsonMessage, mountJsonSessionMessage } from "../render/worker";
 export type { MountJsonMessageOptions, WorkerSessionMountOptions } from "../render/worker";
 
+import { MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
 import { Context, Effect, Layer, Option } from "effect";
 import {
   type DiscordClientOptions,
   type DiscordClientShape,
   type RegisteredCommand,
   makeDiscordClient,
-  sessionStoreFromContext,
 } from "../client/core";
 import type { SlashCommandJson } from "../commands/slash-command";
 import type { DiscordWire } from "../wire";
@@ -41,16 +41,31 @@ export interface DiscordWorkerClientOptions extends DiscordClientOptions {
 export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, DiscordClientShape>()(
   "@arona/platform-discord/DiscordWorkerClient",
 ) {
-  static readonly layer = (
-    options: DiscordWorkerClientOptions = { build: Option.none() },
-  ): Layer.Layer<DiscordWorkerClient> =>
+  private static readonly build = <R>(
+    options: DiscordWorkerClientOptions,
+    sessions: Effect.Effect<MessageSessionStoreShape | undefined, never, R>,
+  ): Layer.Layer<DiscordWorkerClient, never, R> =>
     Layer.effect(
       DiscordWorkerClient,
       Effect.gen(function* () {
-        const sessions = yield* sessionStoreFromContext;
-        const client = makeDiscordClient({ ...options, wire: options.wire ?? jsonWire }, sessions);
+        const resolvedSessions = yield* sessions;
+        const client = makeDiscordClient(
+          { ...options, wire: options.wire ?? jsonWire },
+          resolvedSessions,
+        );
         yield* Effect.addFinalizer(() => client.closeRoots);
         return client;
       }),
     );
+
+  /** A resumable client; provide a `MessageSessionStore` layer. */
+  static readonly layer = (
+    options: DiscordWorkerClientOptions = { build: Option.none() },
+  ): Layer.Layer<DiscordWorkerClient, never, MessageSessionStore> =>
+    DiscordWorkerClient.build(options, MessageSessionStore);
+
+  /** A client without a session store; messages cannot resume. */
+  static readonly layerEphemeral = (
+    options: DiscordWorkerClientOptions = { build: Option.none() },
+  ): Layer.Layer<DiscordWorkerClient> => DiscordWorkerClient.build(options, Effect.undefined);
 }

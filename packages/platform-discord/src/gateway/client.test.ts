@@ -29,7 +29,7 @@ describe("DiscordGatewayClient", () => {
         yield* client.destroy;
       }).pipe(
         Effect.provide(
-          DiscordGatewayClient.layer({
+          DiscordGatewayClient.layerEphemeral({
             ...options,
             commands: [
               command,
@@ -67,7 +67,7 @@ describe("DiscordGatewayClient", () => {
           return guild.name;
         }).pipe(
           Effect.provide(
-            DiscordGatewayClient.layer({
+            DiscordGatewayClient.layerEphemeral({
               ...options,
               apiBase: `http://127.0.0.1:${address.port}`,
             }),
@@ -97,7 +97,7 @@ describe("DiscordGatewayClient", () => {
         client.removeInteractionListener("root-1");
         expect(client.addRoot).toBeDefined();
         yield* client.destroy;
-      }).pipe(Effect.provide(DiscordGatewayClient.layer(options))),
+      }).pipe(Effect.provide(DiscordGatewayClient.layerEphemeral(options))),
     ));
 
   it("takes the session store from the context when no option is given", async () => {
@@ -124,7 +124,7 @@ describe("DiscordGatewayClient", () => {
         const client = yield* DiscordGatewayClient;
         expect(client.sessions).toBeUndefined();
         yield* client.destroy;
-      }).pipe(Effect.provide(DiscordGatewayClient.layer(options))),
+      }).pipe(Effect.provide(DiscordGatewayClient.layerEphemeral(options))),
     ));
 
   it("closes message roots when the layer scope ends", async () => {
@@ -140,7 +140,7 @@ describe("DiscordGatewayClient", () => {
           }),
           interactionListener: () => Effect.void,
         } satisfies MessageRootLike);
-      }).pipe(Effect.scoped, Effect.provide(DiscordGatewayClient.layer(options))),
+      }).pipe(Effect.scoped, Effect.provide(DiscordGatewayClient.layerEphemeral(options))),
     );
 
     expect(closed).toBe(true);

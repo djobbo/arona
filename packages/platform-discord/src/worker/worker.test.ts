@@ -267,7 +267,7 @@ describe("Worker profile", () => {
           }),
           interactionListener: () => Effect.void,
         } satisfies MessageRootLike);
-      }).pipe(Effect.scoped, Effect.provide(DiscordWorkerClient.layer())),
+      }).pipe(Effect.scoped, Effect.provide(DiscordWorkerClient.layerEphemeral())),
     );
 
     expect(closed).toBe(true);

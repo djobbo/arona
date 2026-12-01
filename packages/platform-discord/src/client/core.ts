@@ -1,5 +1,4 @@
 import {
-  MessageSessionStore,
   parseInteractionId,
   type AnyComponent,
   type InteractionIdParts,
@@ -104,15 +103,7 @@ export interface DiscordClientOptions {
   readonly commands?: ReadonlyArray<RegisteredCommand> | undefined;
 }
 
-/**
- * Reads the optional store from the layer's context.
- *
- * Resumable messages are enabled by providing a `MessageSessionStore` layer to
- * the client layer. Without one, the client keeps today's behavior.
- */
-export const sessionStoreFromContext: Effect.Effect<MessageSessionStoreShape | undefined> =
-  Effect.map(Effect.serviceOption(MessageSessionStore), Option.getOrUndefined);
-
+/** The transport-neutral Discord client surface. */
 export interface DiscordClientShape extends CommandClient {
   readonly commands: ReadonlyArray<RegisteredCommand>;
   registerComponent(
