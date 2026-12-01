@@ -48,7 +48,9 @@ export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, Di
       DiscordWorkerClient,
       Effect.gen(function* () {
         const sessions = yield* sessionStoreFromContext;
-        return makeDiscordClient({ ...options, wire: options.wire ?? jsonWire }, sessions);
+        const client = makeDiscordClient({ ...options, wire: options.wire ?? jsonWire }, sessions);
+        yield* Effect.addFinalizer(() => client.closeRoots);
+        return client;
       }),
     );
 }

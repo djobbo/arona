@@ -4,7 +4,6 @@ import { Effect, Layer, Option, Redacted } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import type { MessageRootLike } from "../client/core";
 import { DiscordGatewayClient } from "./client";
-
 const command = {
   name: "ping",
   json: { name: "ping", description: "Ping", type: 1 },
@@ -127,4 +126,23 @@ describe("DiscordGatewayClient", () => {
         yield* client.destroy;
       }).pipe(Effect.provide(DiscordGatewayClient.layer(options))),
     ));
+
+  it("closes message roots when the layer scope ends", async () => {
+    let closed = false;
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const client = yield* DiscordGatewayClient;
+        client.addRoot({
+          uuid: "root-scope",
+          close: Effect.sync(() => {
+            closed = true;
+          }),
+          interactionListener: () => Effect.void,
+        } satisfies MessageRootLike);
+      }).pipe(Effect.scoped, Effect.provide(DiscordGatewayClient.layer(options))),
+    );
+
+    expect(closed).toBe(true);
+  });
 });

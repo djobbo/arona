@@ -21,79 +21,79 @@ semantic commits.
 
 ## Priority 0: ownership and scope
 
-- [ ] `DiscordGatewayClient.layer` closes its internal scope and PubSub but not
-  message roots. Add an `Effect.addFinalizer(() => core.closeRoots)` and avoid
-  making `destroy` a second owner of the layer scope.
-- [ ] `DiscordWorkerClient.layer` never closes roots. Add a scoped finalizer that
-  calls `core.closeRoots`, especially for roots without a `sessionId`.
+- [x] `DiscordGatewayClient.layer` closes its internal scope and PubSub but not
+      message roots. Add an `Effect.addFinalizer(() => core.closeRoots)` and avoid
+      making `destroy` a second owner of the layer scope.
+- [x] `DiscordWorkerClient.layer` never closes roots. Add a scoped finalizer that
+      calls `core.closeRoots`, especially for roots without a `sessionId`.
 - [ ] `createInteractionsHandler` releases only session roots. Non-session roots
-  leak. Release every root created for a request.
+      leak. Release every root created for a request.
 - [ ] `AronaSlackClient.layer` never stops Bolt on scope close. Own the app with
-  a finalizer so `app.stop()` runs when the layer closes.
+      a finalizer so `app.stop()` runs when the layer closes.
 - [ ] `MessageTarget.layer` uses `Layer.succeed`, so `target.close()` never
-  runs. Make it scoped; keep `fromTarget` for tests and mounted targets.
-- [ ] `GatewayService.layer` publishes a `PubSub` with no shutdown finalizer.
+      runs. Make it scoped; keep `fromTarget` for tests and mounted targets.
+- [x] `GatewayService.layer` publishes a `PubSub` with no shutdown finalizer.
 - [ ] `dev()` creates a `Scope` manually and is not bracketed. Return a scoped
-  effect and register the watcher/child teardown as a finalizer.
+      effect and register the watcher/child teardown as a finalizer.
 
 ## Priority 1: hidden requirements and service-in-options
 
 - [ ] Both Discord clients hide an optional `MessageSessionStore` through
-  `sessionStoreFromContext`. Expose explicit resumable and ephemeral layers.
+      `sessionStoreFromContext`. Expose explicit resumable and ephemeral layers.
 - [ ] `withSessionLease` takes a store value. Require `MessageSessionStore` and
-  keep a `withLeaseOn(store, ...)` form for tests.
+      keep a `withLeaseOn(store, ...)` form for tests.
 - [ ] Store layers hide the `clock` supported by their raw factories:
-  `layerMemory`, `layerFile`, `layerFileNode`, `layerSqlite`,
-  `layerSqliteFile`, `layerD1`, `layerKv`.
+      `layerMemory`, `layerFile`, `layerFileNode`, `layerSqlite`,
+      `layerSqliteFile`, `layerD1`, `layerKv`.
 - [ ] `mountSessionMessage` requires `options.store` while client layers read
-  the store from context. Align the two mechanisms.
+      the store from context. Align the two mechanisms.
 - [ ] `makeDiscordClient(options, sessions?)` is an internal factory that
-  threads an optional service. The layer should own resolution.
+      threads an optional service. The layer should own resolution.
 - [ ] `DiscordRest.layer` hard-wires `FetchHttpClient`. Require `HttpClient` and
-  offer a self-contained `layerFetch` helper.
+      offer a self-contained `layerFetch` helper.
 - [ ] Slack `SlackWebClient` is hidden on `message.arona` and render options.
-  Promote it to a service provided by the Slack client layer.
+      Promote it to a service provided by the Slack client layer.
 - [ ] `mountMessage` / `renderMessage` find the root client by duck-typing
-  `ref.client`. Introduce a `MessageRootClient` service.
+      `ref.client`. Introduce a `MessageRootClient` service.
 - [ ] `wire`, `build`, `devGuildId`, and `clientId` leak into public options.
-  Use profile-specific layers, a `BuildId` reference, and an application service
-  or config layer.
+      Use profile-specific layers, a `BuildId` reference, and an application service
+      or config layer.
 - [ ] The Alchemy `Worker` recipe accepts a raw `client` factory. Replace it with
-  a client layer and a `CloudflareBindings` service.
+      a client layer and a `CloudflareBindings` service.
 - [ ] Examples resolve `Config` at module scope with `Effect.runSync`. Move
-  configuration into layers.
+      configuration into layers.
 - [ ] `reloadCommands` / `registerWorkerCommands` duplicate application config
-  and `reloadCommands` swallows every error. Return typed errors and accept an
-  application service.
+      and `reloadCommands` swallows every error. Return typed errors and accept an
+      application service.
 - [ ] `Telemetry.layer` erases its provided services, `flush` cannot be used
-  with it at the type level, and the documented `enabled` default is not the
-  implemented default.
+      with it at the type level, and the documented `enabled` default is not the
+      implemented default.
 - [ ] `layerSqliteFile` should accept `clock` and busy-timeout options and
-  should not turn close failures into defects.
+      should not turn close failures into defects.
 - [ ] `layerD1` defaults `migrate` to false while SQLite defaults true. Align or
-  require the option explicitly.
+      require the option explicitly.
 - [ ] `layerKv` constructs its store eagerly in `Layer.succeed`.
 
 ## Priority 2: structural cleanup
 
 - [ ] Consolidate host entry points: class statics, free `layer`/`layerFor`, and
-  raw `create`. Keep one namespace layer API and keep `create` internal.
+      raw `create`. Keep one namespace layer API and keep `create` internal.
 - [ ] Merge `DiscordHostOptions` and `DiscordHostLayerOptions`.
 - [ ] Fix `mountBotMessage`'s phantom `R` and `never` layer error contract.
-  Lift the scoped mount form into core.
+      Lift the scoped mount form into core.
 - [ ] Keep `BotMessageRoot` construction internal; export the type/interface.
 - [ ] Add a scoped `MessageTarget.acquire` wrapper; keep the synchronous target
-  factory for host commits.
+      factory for host commits.
 - [ ] Add `SlashCommand.provide(command, layer)` instead of an opaque `layer`
-  field on the command.
+      field on the command.
 - [ ] `fetchGuildName` receives `DiscordRest` per call. Pass the shape explicitly
-  or require the service.
+      or require the service.
 - [ ] Make `main = run()` a function or `Effect.suspend` so argv is not read at
-  import.
+      import.
 - [ ] Add namespace exports for stores, sessions, telemetry, clients, rest,
-  interactions, render, host, targets, commands, and Slack.
+      interactions, render, host, targets, commands, and Slack.
 - [ ] Update examples, templates, docs, and package READMEs after the API
-  stabilises.
+      stabilises.
 
 ## Keep as-is
 

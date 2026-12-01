@@ -103,6 +103,7 @@ export class DiscordGatewayClient extends Context.Service<
         const scope = yield* Scope.make();
         yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
         yield* Effect.addFinalizer(() => PubSub.shutdown(events));
+        yield* Effect.addFinalizer(() => core.closeRoots);
         const clientId = options.clientId;
         const devGuildId = Option.getOrUndefined(options.devGuildId);
         const intents = intentsOf(options.intents);

@@ -25,7 +25,7 @@ import {
 } from "../testing";
 import type { WorkerInteractionRef } from "../types";
 import * as Discord from "../vocabulary";
-import { type DiscordClientShape, makeDiscordClient } from "../client/core";
+import { type DiscordClientShape, makeDiscordClient, type MessageRootLike } from "../client/core";
 import { SlashCommand } from "../commands/slash-command";
 import { DiscordWorkerClient } from "./index";
 
@@ -252,6 +252,25 @@ describe("Worker profile", () => {
     );
 
     expect(client.sessions).toBe(store);
+  });
+
+  it("closes message roots when the layer scope ends", async () => {
+    let closed = false;
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const client = yield* DiscordWorkerClient;
+        client.addRoot({
+          uuid: "root-scope",
+          close: Effect.sync(() => {
+            closed = true;
+          }),
+          interactionListener: () => Effect.void,
+        } satisfies MessageRootLike);
+      }).pipe(Effect.scoped, Effect.provide(DiscordWorkerClient.layer())),
+    );
+
+    expect(closed).toBe(true);
   });
 
   it("mounts a component from a plain Worker command descriptor", async () => {

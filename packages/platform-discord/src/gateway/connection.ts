@@ -82,6 +82,7 @@ export class GatewayService extends Context.Service<GatewayService, GatewayServi
         const ready = yield* Deferred.make<GatewayReady, GatewayError>();
         const gatewayRef = yield* Ref.make<GatewayConnection | undefined>(undefined);
         const readyTimeout = options.readyTimeout ?? Duration.seconds(30);
+        yield* Effect.addFinalizer(() => PubSub.shutdown(events));
 
         const config = discordConfigLayer({
           token: options.token,
