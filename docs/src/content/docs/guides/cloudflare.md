@@ -152,7 +152,7 @@ export default {
           component: Counter,
         }),
       ],
-    }).pipe(Layer.provide(D1.layer(env.DB)));
+    }).pipe(Layer.provide(D1.layer(env.DB, { migrate: false })));
     const runtime = ManagedRuntime.make(
       Layer.merge(DiscordRest.layerFetch({ token: env.DISCORD_APP_TOKEN }), clientLayer),
     );

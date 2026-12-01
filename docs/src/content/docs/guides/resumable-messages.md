@@ -197,13 +197,16 @@ Endpoint URL. It verifies the Ed25519 signature, answers `PING`, and feeds the
 shared core and session store through `DiscordWorkerClient`:
 
 ```ts
-import { createInteractionsHandler } from "@arona/platform-discord";
+import { createInteractionsHandler, DiscordRest } from "@arona/platform-discord";
 import { DiscordWorkerClient } from "@arona/platform-discord/worker";
 
-const clientLayer = DiscordWorkerClient.layer({
-  build: config.build,
-  commands: [],
-}).pipe(Layer.provide(sqlite));
+const clientLayer = Layer.merge(
+  DiscordWorkerClient.layer({
+    build: config.build,
+    commands: [],
+  }).pipe(Layer.provide(sqlite)),
+  DiscordRest.layerFetch({ token: config.token }),
+);
 
 const handler = (request: Request) =>
   Effect.gen(function* () {
