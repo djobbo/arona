@@ -1,15 +1,19 @@
 import { Worker } from "@arona/platform-discord-alchemy";
-import { Config, Effect } from "effect";
+import { Redacted } from "effect";
 import { counter } from "./counter.ts";
 import { Cache, Database } from "./resources.ts";
 
-const env = Effect.runSync(
-  Config.all({
-    token: Config.Redacted("DISCORD_APP_TOKEN"),
-    publicKey: Config.NonEmptyString("DISCORD_PUBLIC_KEY"),
-    build: Config.String("BUILD_ID").pipe(Config.withDefault("dev")),
-  }),
-);
+const requireEnv = (name: string): string => {
+  const value = process.env[name];
+  if (value === undefined || value === "") throw new Error(`Missing ${name}`);
+  return value;
+};
+
+const env = {
+  token: Redacted.make(requireEnv("DISCORD_APP_TOKEN")),
+  publicKey: requireEnv("DISCORD_PUBLIC_KEY"),
+  build: process.env["BUILD_ID"] ?? "dev",
+};
 
 export default Worker("Api", {
   main: import.meta.url,

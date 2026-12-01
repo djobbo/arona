@@ -26,9 +26,17 @@ export interface DiscordCloudflareBindings {
 }
 
 /** The bound Cloudflare resources available to a custom client layer. */
+export interface CloudflareBindingValues {
+  readonly DB: D1DatabaseLike;
+  readonly KV?: KVNamespaceLike | undefined;
+  readonly DISCORD_APP_TOKEN: Redacted.Redacted<string>;
+  readonly DISCORD_PUBLIC_KEY: string;
+  readonly BUILD_ID?: string | undefined;
+}
+
 export class CloudflareBindings extends Context.Service<
   CloudflareBindings,
-  DiscordCloudflareRuntimeEnv
+  CloudflareBindingValues
 >()("@arona/platform-discord-alchemy/CloudflareBindings") {}
 
 export interface DiscordCloudflareWorkerOptions {
@@ -129,7 +137,10 @@ const clientLayer = (
   options: DiscordCloudflareWorkerOptions,
   runtime: DiscordCloudflareRuntimeEnv,
 ) => {
-  const bindings = Layer.succeed(CloudflareBindings, runtime);
+  const bindings = Layer.succeed(CloudflareBindings, {
+    ...runtime,
+    DISCORD_APP_TOKEN: Redacted.make(runtime.DISCORD_APP_TOKEN),
+  });
   if (options.clientLayer !== undefined) {
     return options.clientLayer.pipe(Layer.provide(bindings), Layer.orDie);
   }
