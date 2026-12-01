@@ -110,20 +110,19 @@ errors, and `fetchGuildName` receives the REST shape explicitly.
 
 ## Remaining after the platform audit
 
-- The `@effect/ui` patch/snapshot distribution is still unresolved for published
-  packages and templates.
-- HTTP cleanup is global: concurrent requests can close each other's roots.
-- REST `HttpClient` injection is not usable through the gateway or Alchemy
-  layers.
-- Publish/template `catalog:` resolution and the template UI snapshot still
-  drift from the workspace.
-- `CloudflareBindings` exposes a raw token string.
-- The `setSession` host binding is still a structural cast.
-- `mountBotMessage` still relies on a pre-composed layer because `AnyComponent`
-  erases the component's `R`; the layer option remains a documented exception.
-- `BotMessageRoot` remains publicly constructible.
-- Telemetry layer output types still hide their provided services.
-- Alchemy deploy-time config still uses `Effect.runSync`.
+- `MountWireOptions.layer` remains a documented composition exception because
+  `@effect/ui` erases the component's `R` through `AnyComponent`.
+- REST `HttpClient` injection is available on the gateway through
+  `DiscordGatewayClient.layerWithRest`; the Alchemy recipe still builds
+  `DiscordRest.layerFetch`.
+- The `setSession` host binding is still a structural cast rather than part of
+  the core host contract.
+- Non-pnpm scaffolded apps cannot apply the `@effect/ui` patch; pnpm templates
+  now carry `patchedDependencies` and the patch file.
+- `catalog:` resolution and the template `@effect/ui` snapshot are now aligned,
+  but published dev packages still depend on the upstream patched snapshot.
+
+## Suggested next pass
 
 ## Suggested next pass
 

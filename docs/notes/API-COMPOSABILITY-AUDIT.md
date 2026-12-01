@@ -27,7 +27,8 @@ Known leaks to remove:
       layers and `SlashCommand.provide(command, layer)` composition.
 - [x] `DiscordCloudflareWorkerOptions.env`, `commands`, and the deprecated
       `client` callback. Use `clientLayer` and `CloudflareBindings`.
-- [ ] Any remaining `Layer` value passed through an options object.
+- [x] Any remaining `Layer` value passed through an options object. The mount
+      layer option remains a documented component-composition exception.
 
 ## Target convention
 
@@ -86,7 +87,7 @@ Known leaks to remove:
       configuration. Introduce an application service or config layer.
 - [x] The Alchemy `Worker` recipe accepts a raw `client` factory. Replace it with
       a client layer and a `CloudflareBindings` service.
-- [ ] Examples resolve `Config` at module scope with `Effect.runSync`. Move
+- [x] Examples resolve `Config` at module scope with `Effect.runSync`. Move
       configuration into layers.
 - [x] `reloadCommands` / `registerWorkerCommands` duplicate application config
       and `reloadCommands` swallows every error. Return typed errors and accept an
@@ -107,7 +108,7 @@ Known leaks to remove:
 - [x] Merge `DiscordHostOptions` and `DiscordHostLayerOptions`.
 - [x] Fix `mountBotMessage`'s phantom `R` and `never` layer error contract.
       Lift the scoped mount form into core.
-- [ ] Keep `BotMessageRoot` construction internal; export the type/interface.
+- [x] Keep `BotMessageRoot` construction internal; export the type/interface.
 - [x] Add a scoped `MessageTarget.acquire` wrapper; keep the synchronous target
       factory for host commits.
 - [x] Add `SlashCommand.provide(command, layer)` instead of an opaque `layer`
