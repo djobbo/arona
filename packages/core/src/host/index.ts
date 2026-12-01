@@ -86,13 +86,26 @@ export class BotHost implements Renderer.Host<BotNode> {
    */
   prepareInteractionIds(): string | undefined {
     let ordinal = 0;
+    const keys = new Set<string>();
     for (const node of this.container.descendants()) {
       if (!this.#interactiveTags.has(node.tag)) continue;
+      const explicit = node.explicitCustomId;
       if (this.#session === null) {
-        node.customId = node.explicitCustomId ?? node.id;
+        const customId = explicit ?? node.id;
+        if (customId.length > MAX_INTERACTION_ID_LENGTH) {
+          return `Interaction id for <${node.tag}> is ${customId.length} characters; the limit is ${MAX_INTERACTION_ID_LENGTH}`;
+        }
+        node.customId = customId;
         continue;
       }
-      const key = node.explicitCustomId ?? `a${ordinal++}`;
+      if (explicit !== null && /^a\d+$/.test(explicit)) {
+        return `Explicit interaction id "${explicit}" uses the reserved auto-key namespace`;
+      }
+      const key = explicit ?? `a${ordinal++}`;
+      if (keys.has(key)) {
+        return `Duplicate interaction key "${key}"`;
+      }
+      keys.add(key);
       const customId = encodeInteractionId(this.#session.id, this.#session.version, key);
       if (customId.length > MAX_INTERACTION_ID_LENGTH) {
         return `Interaction id for <${node.tag}> is ${customId.length} characters; the limit is ${MAX_INTERACTION_ID_LENGTH}`;
