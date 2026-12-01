@@ -53,7 +53,7 @@ semantic commits.
       offer a self-contained `layerFetch` helper.
 - [x] Slack `SlackWebClient` is hidden on `message.arona` and render options.
       Promote it to a service provided by the Slack client layer.
-- [ ] `mountMessage` / `renderMessage` find the root client by duck-typing
+- [x] `mountMessage` / `renderMessage` find the root client by duck-typing
       `ref.client`. Introduce a `MessageRootClient` service.
 - [ ] `wire`, `build`, `devGuildId`, and `clientId` leak into public options.
       Use profile-specific layers, a `BuildId` reference, and an application service

@@ -36,6 +36,7 @@ import { makeLoginMachine, type LoginOutcome } from "./login";
 import { GatewayMessage } from "./message";
 import type { DiscordInteraction, DiscordMessage, DiscordUser } from "../model";
 import { RestInteraction, isRawInteraction } from "../http";
+import { MessageRootClient } from "../render/session";
 import { DiscordRest, type DiscordRestShape } from "../rest";
 import { nodeWire } from "../wire/node";
 
@@ -97,9 +98,8 @@ export class DiscordGatewayClient extends Context.Service<
   private static readonly build = <R>(
     options: DiscordGatewayClientOptions,
     sessions: Effect.Effect<MessageSessionStoreShape | undefined, never, R>,
-  ): Layer.Layer<DiscordGatewayClient, never, R> =>
-    Layer.effect(
-      DiscordGatewayClient,
+  ): Layer.Layer<DiscordGatewayClient | MessageRootClient, never, R> =>
+    Layer.effectContext(
       Effect.gen(function* () {
         const rest = yield* DiscordRest;
         const resolvedSessions = yield* sessions;
@@ -306,7 +306,11 @@ export class DiscordGatewayClient extends Context.Service<
           destroy,
         };
 
-        return DiscordGatewayClient.of(client);
+        return Context.add(
+          Context.make(DiscordGatewayClient, DiscordGatewayClient.of(client)),
+          MessageRootClient,
+          client,
+        );
       }),
     ).pipe(
       Layer.provide(
@@ -322,11 +326,12 @@ export class DiscordGatewayClient extends Context.Service<
   /** A resumable client; provide a `MessageSessionStore` layer. */
   static readonly layer = (
     options: DiscordGatewayClientOptions,
-  ): Layer.Layer<DiscordGatewayClient, never, MessageSessionStore> =>
+  ): Layer.Layer<DiscordGatewayClient | MessageRootClient, never, MessageSessionStore> =>
     DiscordGatewayClient.build(options, MessageSessionStore);
 
   /** A client without a session store; messages cannot resume. */
   static readonly layerEphemeral = (
     options: DiscordGatewayClientOptions,
-  ): Layer.Layer<DiscordGatewayClient> => DiscordGatewayClient.build(options, Effect.undefined);
+  ): Layer.Layer<DiscordGatewayClient | MessageRootClient> =>
+    DiscordGatewayClient.build(options, Effect.undefined);
 }

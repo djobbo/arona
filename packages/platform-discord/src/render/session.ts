@@ -12,6 +12,7 @@ import {
 import type { Renderer, View } from "@effect/ui";
 import {
   Clock,
+  Context,
   Effect,
   Exit,
   Layer,
@@ -27,19 +28,24 @@ import { type DiscordMessageTarget, makeDiscordMessageTarget, MessageTarget } fr
 import type { InteractionRef, MessageRenderOptions } from "../types";
 import type { DiscordWire } from "../wire";
 
-interface RootClient {
+interface MessageRootClientShape {
   addRoot(root: DiscordMessageRoot): unknown;
   removeInteractionListener(uuid: string): unknown;
   registerComponent?(key: string, component: AnyComponent): unknown;
 }
 
+/** The client capabilities a mounted message needs to register itself. */
+export class MessageRootClient extends Context.Service<MessageRootClient, MessageRootClientShape>()(
+  "@arona/platform-discord/MessageRootClient",
+) {}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-const isRootClient = (value: unknown): value is RootClient =>
+const isRootClient = (value: unknown): value is MessageRootClientShape =>
   isRecord(value) && "addRoot" in value && "removeInteractionListener" in value;
 
-const clientOf = (ref: InteractionRef): RootClient | undefined => {
+const clientOf = (ref: InteractionRef): MessageRootClientShape | undefined => {
   if (!isRecord(ref)) return undefined;
   const client = ref["client"];
   return isRootClient(client) ? client : undefined;
@@ -87,27 +93,32 @@ export const mountMessageWith = <
   const host = createHost(target, { wire });
   const layer = layerOf(target, host, options.layer);
 
-  return mountBotMessage<
-    DiscordHost,
-    DiscordMessage,
-    import("../types").MessageSnapshot,
-    DiscordInteraction,
-    Props
-  >({
-    component,
-    props,
-    host,
-    target,
-    container: host.container,
-    layer,
-    onInteraction: (interaction) =>
-      host.dispatchInteraction(interaction).pipe(
-        Effect.asVoid,
-        Effect.catchCause((cause) => Effect.logError("Discord interaction dispatch failed", cause)),
-      ),
-    client: clientOf(ref),
-    renderOptions: options,
-    ...(options.state === undefined ? {} : { state: options.state }),
+  return Effect.gen(function* () {
+    const contextual = yield* Effect.serviceOption(MessageRootClient);
+    return yield* mountBotMessage<
+      DiscordHost,
+      DiscordMessage,
+      import("../types").MessageSnapshot,
+      DiscordInteraction,
+      Props
+    >({
+      component,
+      props,
+      host,
+      target,
+      container: host.container,
+      layer,
+      onInteraction: (interaction) =>
+        host.dispatchInteraction(interaction).pipe(
+          Effect.asVoid,
+          Effect.catchCause((cause) =>
+            Effect.logError("Discord interaction dispatch failed", cause),
+          ),
+        ),
+      client: Option.getOrUndefined(contextual) ?? clientOf(ref),
+      renderOptions: options,
+      ...(options.state === undefined ? {} : { state: options.state }),
+    });
   });
 };
 

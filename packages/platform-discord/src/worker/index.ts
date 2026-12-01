@@ -19,6 +19,7 @@ import {
   makeDiscordClient,
 } from "../client/core";
 import type { SlashCommandJson } from "../commands/slash-command";
+import { MessageRootClient } from "../render/session";
 import type { DiscordWire } from "../wire";
 import { jsonWire } from "../wire/json";
 
@@ -44,9 +45,8 @@ export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, Di
   private static readonly build = <R>(
     options: DiscordWorkerClientOptions,
     sessions: Effect.Effect<MessageSessionStoreShape | undefined, never, R>,
-  ): Layer.Layer<DiscordWorkerClient, never, R> =>
-    Layer.effect(
-      DiscordWorkerClient,
+  ): Layer.Layer<DiscordWorkerClient | MessageRootClient, never, R> =>
+    Layer.effectContext(
       Effect.gen(function* () {
         const resolvedSessions = yield* sessions;
         const client = makeDiscordClient(
@@ -54,18 +54,23 @@ export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, Di
           resolvedSessions,
         );
         yield* Effect.addFinalizer(() => client.closeRoots);
-        return client;
+        return Context.add(
+          Context.make(DiscordWorkerClient, DiscordWorkerClient.of(client)),
+          MessageRootClient,
+          client,
+        );
       }),
     );
 
   /** A resumable client; provide a `MessageSessionStore` layer. */
   static readonly layer = (
     options: DiscordWorkerClientOptions = { build: Option.none() },
-  ): Layer.Layer<DiscordWorkerClient, never, MessageSessionStore> =>
+  ): Layer.Layer<DiscordWorkerClient | MessageRootClient, never, MessageSessionStore> =>
     DiscordWorkerClient.build(options, MessageSessionStore);
 
   /** A client without a session store; messages cannot resume. */
   static readonly layerEphemeral = (
     options: DiscordWorkerClientOptions = { build: Option.none() },
-  ): Layer.Layer<DiscordWorkerClient> => DiscordWorkerClient.build(options, Effect.undefined);
+  ): Layer.Layer<DiscordWorkerClient | MessageRootClient> =>
+    DiscordWorkerClient.build(options, Effect.undefined);
 }
