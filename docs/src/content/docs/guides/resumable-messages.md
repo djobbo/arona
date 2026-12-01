@@ -142,10 +142,9 @@ const client = yield * DiscordGatewayClient;
 client.registerComponent("counter", Counter);
 ```
 
-The client reads `MessageSessionStore` from the layer context. Provide a store
-layer to enable resume; without one, the client keeps the non-resumable
-behavior. Two clients that need different stores should be built from separate
-layers.
+`DiscordGatewayClient.layer` requires a `MessageSessionStore`. Use
+`DiscordGatewayClient.layerEphemeral` when the bot does not need resume.
+Two clients that need different stores should be built from separate layers.
 
 With a store in the layer context:
 

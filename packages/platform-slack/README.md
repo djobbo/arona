@@ -96,7 +96,8 @@ producing a malformed Block Kit payload.
 handle, and close it when the message should stop listening:
 
 ```ts
-const { message, root } = yield * mountMessage(ref, App, {}, { client });
+const { message, root } =
+  yield * mountMessage(ref, App, {}).pipe(Effect.provideService(SlackWebClient, client));
 
 yield * root.close; // idempotent
 ```
@@ -111,11 +112,12 @@ cache, and button listeners.
 and `fakeAction`:
 
 ```ts
-import { mountMessage } from "@arona/platform-slack";
+import { SlackWebClient, mountMessage } from "@arona/platform-slack";
 import { FakeSlackClient, fakeAction, messageRef } from "@arona/platform-slack/testing";
 
 const client = new FakeSlackClient();
-const { root } = yield * mountMessage(messageRef(), App, {}, { client });
+const { root } =
+  yield * mountMessage(messageRef(), App, {}).pipe(Effect.provideService(SlackWebClient, client));
 const { payload, acks } = fakeAction("button-action-id");
 yield * root.interactionListener(payload);
 ```

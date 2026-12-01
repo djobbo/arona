@@ -1,7 +1,7 @@
 import { Telemetry } from "@arona/core";
 import { DiscordGatewayClient, Intent } from "@arona/platform-discord";
 import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect, Option } from "effect";
+import { Config, Effect } from "effect";
 import { counter } from "./counter";
 
 const program = Effect.gen(function* () {
@@ -23,7 +23,6 @@ const program = Effect.gen(function* () {
         token: config.token,
         clientId: config.clientId,
         devGuildId: config.devGuildId,
-        build: Option.none(),
         intents: [Intent.Guilds],
         commands: [counter],
       }),

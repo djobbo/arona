@@ -2,7 +2,7 @@ import { Telemetry } from "@arona/core";
 import { DiscordGatewayClient, Intent } from "@arona/platform-discord";
 import * as SqliteStore from "@arona/store-sqlite";
 import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect, Layer, Option } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { search } from "./commands/search";
 
 const program = Effect.gen(function* () {
@@ -25,7 +25,6 @@ const program = Effect.gen(function* () {
         token: config.token,
         clientId: config.clientId,
         devGuildId: config.devGuildId,
-        build: Option.none(),
         intents: [Intent.Guilds],
         commands: [search],
       }).pipe(Layer.provide(SqliteStore.layer({ filename: config.database }))),

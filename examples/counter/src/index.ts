@@ -10,7 +10,7 @@ import {
   Text,
 } from "@arona/platform-discord";
 import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect, Option, Schema } from "effect";
+import { Config, Effect, Schema } from "effect";
 
 const Clicked = UiSchema.TaggedEnum({ Clicked: {} });
 const CounterProps = Schema.Struct({ start: Schema.optional(Schema.Int) });
@@ -62,7 +62,6 @@ const program = Effect.gen(function* () {
         token: config.token,
         clientId: config.clientId,
         devGuildId: config.devGuildId,
-        build: Option.none(),
         intents: [Intent.Guilds],
         commands: [counter],
       }),

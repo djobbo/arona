@@ -89,8 +89,8 @@ export default Alchemy.Stack(
 ```
 
 The helper reads `DB`, `KV`, and the Discord env at Worker start. If you need
-a custom store or a preconfigured client, pass `client: ({ db, kv, env }) => new
-DiscordWorkerClient(...)` instead of `commands`.
+a custom store or a preconfigured client, pass a `clientLayer` that reads
+`CloudflareBindings` instead of `commands`.
 
 ## Worker profile
 
