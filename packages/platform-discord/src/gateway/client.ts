@@ -99,10 +99,11 @@ export class DiscordGatewayClient extends Context.Service<
   DiscordGatewayClient,
   DiscordGatewayClientShape
 >()("@arona/platform-discord/DiscordGatewayClient") {
-  private static readonly build = <R>(
+  private static readonly build = <R, RR = never>(
     options: DiscordGatewayClientOptions,
     sessions: Effect.Effect<MessageSessionStoreShape | undefined, never, R>,
-  ): Layer.Layer<DiscordGatewayClient | MessageRootClient | InteractionsClient, never, R> =>
+    restLayer?: Layer.Layer<DiscordRest, never, RR>,
+  ): Layer.Layer<DiscordGatewayClient | MessageRootClient | InteractionsClient, never, R | RR> =>
     Layer.effectContext(
       Effect.gen(function* () {
         const rest = yield* DiscordRest;
@@ -331,13 +332,15 @@ export class DiscordGatewayClient extends Context.Service<
         );
       }),
     ).pipe(
-      Layer.provide(
-        DiscordRest.layerFetch({
-          token: options.token,
-          ...(options.apiBase === undefined ? {} : { apiBase: options.apiBase }),
-          ...(options.restTimeout === undefined ? {} : { timeout: options.restTimeout }),
-        }),
-      ),
+      restLayer === undefined
+        ? Layer.provide(
+            DiscordRest.layerFetch({
+              token: options.token,
+              ...(options.apiBase === undefined ? {} : { apiBase: options.apiBase }),
+              ...(options.restTimeout === undefined ? {} : { timeout: options.restTimeout }),
+            }),
+          )
+        : Layer.provide(restLayer),
       Layer.provide(NodeSocket.layerWebSocketConstructor),
     );
 
@@ -355,4 +358,18 @@ export class DiscordGatewayClient extends Context.Service<
     options: DiscordGatewayClientOptions,
   ): Layer.Layer<DiscordGatewayClient | MessageRootClient | InteractionsClient> =>
     DiscordGatewayClient.build(options, Effect.undefined);
+
+  /** A resumable client that reuses an externally provided REST client. */
+  static readonly layerWithRest = (
+    options: DiscordGatewayClientOptions,
+  ): Layer.Layer<
+    DiscordGatewayClient | MessageRootClient | InteractionsClient,
+    never,
+    MessageSessionStore | DiscordRest
+  > =>
+    DiscordGatewayClient.build(
+      options,
+      MessageSessionStore,
+      Layer.effect(DiscordRest, DiscordRest),
+    );
 }
