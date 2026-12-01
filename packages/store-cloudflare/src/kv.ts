@@ -78,6 +78,7 @@ const nowMillis = (): number => DateTime.toEpochMillis(DateTime.nowUnsafe());
 const put = (
   kv: KVNamespaceLike,
   session: MessageSession,
+  clock: () => number,
 ): Effect.Effect<void, SessionStoreError> =>
   Effect.tryPromise({
     try: () => {
@@ -87,7 +88,7 @@ const put = (
           : {
               // KV's minimum is 60 seconds. The stored timestamp is still
               // checked by the store, so this is only a cleanup hint.
-              expirationTtl: Math.max(60, Math.ceil((session.expiresAt - nowMillis()) / 1000)),
+              expirationTtl: Math.max(60, Math.ceil((session.expiresAt - clock()) / 1000)),
             };
       return kv.put(sessionKey(session.id), JSON.stringify(session), options);
     },
@@ -136,8 +137,9 @@ const writeLease = (
 const writeSession = (
   kv: KVNamespaceLike,
   session: MessageSession,
+  clock: () => number,
 ): Effect.Effect<void, SessionStoreError> =>
-  put(kv, session).pipe(Effect.andThen(writeMessageIndex(kv, session)));
+  put(kv, session, clock).pipe(Effect.andThen(writeMessageIndex(kv, session)));
 
 /**
  * A KV-backed session store.
@@ -158,7 +160,7 @@ export const kvSessionStore = (
       if (Option.isSome(existing)) {
         return yield* new SessionAlreadyExists({ id: session.id });
       }
-      yield* writeSession(kv, session);
+      yield* writeSession(kv, session, clock);
     }),
 
   get: (id) => read(kv, id),
@@ -186,7 +188,7 @@ export const kvSessionStore = (
       }
       const advanced = advanceSession(current, SessionMutation.update({ now, update }));
       if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
-      yield* writeSession(kv, advanced.session);
+      yield* writeSession(kv, advanced.session, clock);
       return advanced.session;
     }),
 
@@ -206,7 +208,7 @@ export const kvSessionStore = (
       }
       const advanced = advanceSession(current, SessionMutation.setState({ now: clock(), state }));
       if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
-      yield* writeSession(kv, advanced.session);
+      yield* writeSession(kv, advanced.session, clock);
       return advanced.session;
     }),
 
@@ -223,7 +225,7 @@ export const kvSessionStore = (
       );
       if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
       const previous = current.message?.id;
-      yield* writeSession(kv, advanced.session);
+      yield* writeSession(kv, advanced.session, clock);
       if (previous !== undefined && previous !== message.id) {
         yield* deleteMessageIndex(kv, previous);
       }
@@ -248,7 +250,7 @@ export const kvSessionStore = (
         return yield* Effect.die(new Error(`close(${id}) cannot fail`));
       // Keep the message index until sweep, matching the other stores: a late
       // interaction can still find the record and observe that it is closed.
-      yield* put(kv, advanced.session);
+      yield* put(kv, advanced.session, clock);
     }),
 
   sweep: (now, options = {}) =>
