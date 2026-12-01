@@ -9,6 +9,7 @@ import {
   ManagedRuntime,
   PubSub,
   Redacted,
+  Ref,
   Schema,
   Stream,
 } from "effect";
@@ -164,6 +165,23 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
           runtime.runPromise(effect);
 
         const app = new App(resolveAppOptions(options));
+        const started = yield* Ref.make(false);
+
+        const stopApp = Effect.gen(function* () {
+          const wasStarted = yield* Ref.getAndSet(started, false);
+          if (!wasStarted) return;
+          yield* Effect.tryPromise({
+            try: () => app.stop(),
+            catch: (cause) =>
+              new SlackClientError({
+                operation: "stop",
+                message: "Slack app failed to stop",
+                cause,
+              }),
+          }).pipe(Effect.ignoreCause);
+        });
+        yield* Effect.addFinalizer(() => stopApp);
+
         const interactionRoots = new Map<string, SlackMessageRootLike>();
         const byActionId = new Map<string, SlackMessageRootLike>();
         const idsByRoot = new Map<string, ReadonlyArray<string>>();
@@ -300,15 +318,18 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
           messages: Stream.fromPubSub(messages),
           handleAction,
           start: withSpan(
-            Effect.tryPromise({
-              try: () => app.start(),
-              catch: (cause) =>
-                new SlackClientError({
-                  operation: "start",
-                  message: "Slack app failed to start",
-                  cause,
-                }),
-            }).pipe(Effect.asVoid),
+            Effect.gen(function* () {
+              yield* Effect.tryPromise({
+                try: () => app.start(),
+                catch: (cause) =>
+                  new SlackClientError({
+                    operation: "start",
+                    message: "Slack app failed to start",
+                    cause,
+                  }),
+              });
+              yield* Ref.set(started, true);
+            }),
             TelemetrySpans.clientStart,
             { attributes: { "messaging.system": "slack" } },
           ),
@@ -318,15 +339,7 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
               concurrency: CLOSE_CONCURRENCY,
             });
             interactionRoots.clear();
-            yield* Effect.tryPromise({
-              try: () => app.stop(),
-              catch: (cause) =>
-                new SlackClientError({
-                  operation: "stop",
-                  message: "Slack app failed to stop",
-                  cause,
-                }),
-            }).pipe(Effect.asVoid);
+            yield* stopApp;
             yield* runtime.disposeEffect;
           }),
           addRoot(root) {
