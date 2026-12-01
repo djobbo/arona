@@ -1,4 +1,5 @@
 export {
+  CloudflareBindings,
   Worker,
   type DiscordCloudflareBindings,
   type DiscordCloudflareClientContext,

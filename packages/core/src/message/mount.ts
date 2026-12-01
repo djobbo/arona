@@ -40,6 +40,21 @@ export interface MountBotMessageOptions<Host, Message, Snapshot, Interaction, Pr
   readonly session?: RootSession | undefined;
 }
 
+/**
+ * Scoped form of `mountBotMessage`: the root closes when the surrounding Scope
+ * closes.
+ */
+export const mountBotMessageScoped = <Host, Message, Snapshot, Interaction, Props>(
+  options: MountBotMessageOptions<Host, Message, Snapshot, Interaction, Props>,
+): Effect.Effect<
+  {
+    readonly message: Message;
+    readonly root: BotMessageRoot<Host, Message, Snapshot, Interaction>;
+  },
+  MessageTargetError | MessageMountError,
+  Scope.Scope
+> => Effect.acquireRelease(mountBotMessage(options), ({ root }) => root.close);
+
 const textField = (value: unknown, field: string): string | undefined => {
   if (typeof value !== "object" || value === null) return undefined;
   const found = Object.getOwnPropertyDescriptor(value, field)?.value;

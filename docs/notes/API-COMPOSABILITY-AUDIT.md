@@ -58,7 +58,7 @@ semantic commits.
 - [ ] `wire`, `build`, `devGuildId`, and `clientId` leak into public options.
       Use profile-specific layers, a `BuildId` reference, and an application service
       or config layer.
-- [ ] The Alchemy `Worker` recipe accepts a raw `client` factory. Replace it with
+- [x] The Alchemy `Worker` recipe accepts a raw `client` factory. Replace it with
       a client layer and a `CloudflareBindings` service.
 - [ ] Examples resolve `Config` at module scope with `Effect.runSync`. Move
       configuration into layers.
