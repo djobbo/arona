@@ -65,7 +65,7 @@ semantic commits.
 - [ ] `reloadCommands` / `registerWorkerCommands` duplicate application config
       and `reloadCommands` swallows every error. Return typed errors and accept an
       application service.
-- [ ] `Telemetry.layer` erases its provided services, `flush` cannot be used
+- [x] `Telemetry.layer` erases its provided services, `flush` cannot be used
       with it at the type level, and the documented `enabled` default is not the
       implemented default.
 - [ ] `layerSqliteFile` should accept `clock` and busy-timeout options and

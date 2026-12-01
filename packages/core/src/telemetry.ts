@@ -556,7 +556,12 @@ const logsExporter = (
 };
 
 export const layer = (config: TelemetryConfig): TelemetryLayer => {
-  const enabled = config.enabled ?? config.console === true;
+  const hasEndpoint =
+    config.endpoint !== undefined ||
+    config.tracesEndpoint !== undefined ||
+    config.metricsEndpoint !== undefined ||
+    config.logsEndpoint !== undefined;
+  const enabled = config.enabled ?? (config.console === true || hasEndpoint);
   if (!enabled) return Layer.empty;
 
   const shared = sharedFromConfig(config);
@@ -576,10 +581,14 @@ export const layer = (config: TelemetryConfig): TelemetryLayer => {
   );
 };
 
-/** Flushes buffered telemetry. Requires the exporter layer. */
-export const flush: Effect.Effect<void, never, OtlpExporter.Flusher> = Effect.flatMap(
-  OtlpExporter.Flusher,
-  (flusher) => flusher.flush,
+/** Flushes buffered telemetry when a flusher is present. */
+export const flush: Effect.Effect<void> = Effect.serviceOption(OtlpExporter.Flusher).pipe(
+  Effect.flatMap(
+    Option.match({
+      onNone: () => Effect.void,
+      onSome: (flusher) => flusher.flush,
+    }),
+  ),
 );
 
 /** The environment-configured telemetry Layer. */

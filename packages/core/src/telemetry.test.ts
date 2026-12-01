@@ -108,6 +108,8 @@ describe("telemetry layers", () => {
       }),
     ));
 
+  it("flushes when no exporter layer is present", () => Effect.runPromise(Telemetry.flush));
+
   it("prints finished spans to the console", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     return Effect.runPromise(
