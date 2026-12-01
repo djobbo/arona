@@ -1,4 +1,4 @@
-import { UiSchema } from "@effect/ui";
+import { UiSchema } from "effect/ui";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { ActionRow, Button, Container, Section, Text, Thumbnail } from "../components";
@@ -159,7 +159,7 @@ describe("mountMessage", () => {
 
 describe("Effect services", () => {
   it("provides a layer to commands run by the component", async () => {
-    const { Command, UiSchema } = await import("@effect/ui");
+    const { Command, UiSchema } = await import("effect/ui");
     const { Context, Effect, Layer } = await import("effect");
 
     class Greeting extends Context.Service<Greeting, { readonly value: string }>()("Greeting") {}

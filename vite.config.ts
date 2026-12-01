@@ -11,7 +11,7 @@ export default defineConfig({
       // The strict preset promotes this to an error. Arona intentionally uses
       // unstable Effect APIs (effect/http, SecureRandom, the OTLP exporter),
       // so keep the diagnostic visible without failing every check.
-      // `@effect/ui` is allowed as an experimental API in tsconfig.base.json.
+      // `effect/ui` is allowed as an experimental API in tsconfig.base.json.
       "effecttsgo/unstable-api-usage": "warn",
       // Ratstack fence: an `any`/`unknown` error or requirements channel hides
       // the interface. Targeted overrides live at erased external boundaries

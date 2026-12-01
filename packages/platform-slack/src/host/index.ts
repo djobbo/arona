@@ -7,7 +7,7 @@ import {
   withSpan,
 } from "@arona/core";
 import { Effect, Schema } from "effect";
-import { Renderer } from "@effect/ui";
+import { Renderer } from "effect/ui";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import { actionIdOf, serializeBlocks } from "../serialize";

@@ -1,4 +1,4 @@
-import { Renderer } from "@effect/ui";
+import { Renderer } from "effect/ui";
 import {
   Cause,
   Deferred,
@@ -139,8 +139,10 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
 
       const program = Effect.gen(function* () {
         const root = yield* withSpan(
-          // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- @effect/ui erases the component's service type through AnyComponent; the supplied layer provides it here.
-          Renderer.mount(options.component, options.props, container, { state: options.state }),
+          // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- effect/ui erases the component's service type through AnyComponent; the supplied layer provides it here, and the caller supplies the concrete props.
+          Renderer.mount(options.component, options.props as never, container, {
+            state: options.state,
+          }),
           TelemetrySpans.messageMount,
           { attributes },
         );

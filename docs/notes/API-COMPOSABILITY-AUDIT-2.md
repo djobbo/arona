@@ -111,14 +111,14 @@ errors, and `fetchGuildName` receives the REST shape explicitly.
 ## Remaining after the platform audit
 
 - `MountWireOptions.layer` remains a documented composition exception because
-  `@effect/ui` erases the component's `R` through `AnyComponent`.
+  `effect/ui` erases the component's `R` through `AnyComponent`.
 - REST `HttpClient` injection is available on the gateway through
   `DiscordGatewayClient.layerWithRest`; the Alchemy recipe still builds
   `DiscordRest.layerFetch`.
-- Non-pnpm scaffolded apps cannot apply the `@effect/ui` patch; pnpm templates
-  now carry `patchedDependencies` and the patch file.
-- `catalog:` resolution and the template `@effect/ui` snapshot are now aligned,
-  but published dev packages still depend on the upstream patched snapshot.
+- The snapshot/resume change is carried by the local `djobbo/effect`
+  `effect-ui` branch; pnpm templates no longer carry a patch.
+- `catalog:` resolution points at the local `effect` build while the change is
+  developed; switch to the published `effect` release before merging.
 
 ## Suggested next pass
 

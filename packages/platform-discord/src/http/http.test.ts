@@ -1,5 +1,5 @@
 import { layerMemory, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
-import { UiSchema } from "@effect/ui";
+import { UiSchema } from "effect/ui";
 import { Effect, Option, Redacted, Schema } from "effect";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { createServer } from "node:http";

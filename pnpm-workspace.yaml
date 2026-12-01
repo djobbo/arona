@@ -5,13 +5,15 @@ packages:
 
 minimumReleaseAgeExclude:
   - "@astrojs/starlight@0.43.2"
-  - effect@4.1.6
   - "@cloudflare/workers-types@5.20261127.1"
 
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
   vite-plus: 1.8.0
-  effect: 4.1.6
+  # Local co-development build of djobbo/effect `effect-ui`.
+  # Rebuild with: cd /Users/djobbo/projects/effect && .tooling/node_modules/.bin/tsc -b packages/effect/tsconfig.json
+  # then:        cd packages/effect && pnpm pack --pack-destination ../../.tooling
+  effect: file:/Users/djobbo/projects/effect/.tooling/effect-4.1.7.tgz
   "@effect/platform-node": 4.1.6
   "@effect/ai-openai": 4.1.6
   "@effect/ai-typesafe": 4.1.6
@@ -19,7 +21,8 @@ catalog:
   "@xstate/effect": 1.0.0-beta.3
   traits: 0.5.17
   dfx: 1.1.2
-  "@effect/ui": https://pkg.pr.new/Effect-TS/ui/@effect/ui@c9f4f6ec6746
+  "@effect/ui-devtools": link:/Users/djobbo/projects/effect/packages/ui/devtools
+  "@effect/ui-opentui": link:/Users/djobbo/projects/effect/packages/ui/opentui
   typescript: ^5.8.3
   "@types/node": ^26.6.10
   fast-check: 4.11.0
@@ -33,9 +36,6 @@ allowBuilds:
   esbuild: true
   sharp: true
   "@resvg/resvg-js": true
-
-patchedDependencies:
-  "@effect/ui@0.0.0": patches/@effect__ui@0.0.0.patch
 
 permissions:
   traits:

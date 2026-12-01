@@ -1,4 +1,4 @@
-import { UiSchema } from "@effect/ui";
+import { UiSchema } from "effect/ui";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import {

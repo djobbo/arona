@@ -3,7 +3,7 @@ title: Overview
 description: An introduction to Arona.
 ---
 
-Arona bridges Discord and Slack bots with [`@effect/ui`](https://ui.effect.website/), so you can build interactive messages as composable, testable components.
+Arona bridges Discord and Slack bots with [`effect/ui`](https://ui.effect.website/), so you can build interactive messages as composable, testable components.
 
 Arona provides host implementations and vocabularies for Effect UI targeting Discord (Components V2) and Slack (Block Kit), plus typed slash commands, interaction routing, modals, selects, and message lifecycle management.
 
@@ -14,14 +14,14 @@ Discord bots need to re-render a message whenever a button or select changes. Ar
 - **Elm-style components**: a component defines its props, Model, messages, and a pure `update`, then renders markup with a typed `h`.
 - **Typed end to end**: Arona's Discord API types flow through the vocabulary, command options, and interaction payloads.
 - **Effect services**: queries, API calls, and side effects are Effects you can provide and test with Layers.
-- **Host agnostic core**: `@arona/platform-discord` implements a custom `@effect/ui` host, so the same component patterns can target another chat platform.
+- **Host agnostic core**: `@arona/platform-discord` implements a custom `effect/ui` host, so the same component patterns can target another chat platform.
 
 ## Show me the code!
 
 Here's a simple bot that responds to the `/counter` command with an interactive counter:
 
 ```ts
-import { UiSchema } from "@effect/ui";
+import { UiSchema } from "effect/ui";
 import {
   ActionRow,
   DiscordGatewayClient,
@@ -100,7 +100,7 @@ NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));
 
 ## How it works
 
-Each platform package registers a custom `@effect/ui` host. The host stores the rendered tree as plain data, serializes it into the platform's payloads (Discord Components V2 or Slack Block Kit), and routes each interaction back to the element that generated its id. When a view handler sends a message, Effect UI updates the Model and re-renders only the affected component.
+Each platform package registers a custom `effect/ui` host. The host stores the rendered tree as plain data, serializes it into the platform's payloads (Discord Components V2 or Slack Block Kit), and routes each interaction back to the element that generated its id. When a view handler sends a message, Effect UI updates the Model and re-renders only the affected component.
 
 The renderer, message lifecycle, and node tree live in `@arona/core`; `@arona/platform-discord` and `@arona/platform-slack` provide only their platform host, target, vocabulary, and components. See [`packages/platform-slack/README.md`](https://github.com/djobbo/arona/blob/master/packages/platform-slack/README.md) for Slack's explicit `Blocks`/`Section`/`Actions` composition rules.
 
@@ -212,7 +212,7 @@ Select menus come in all Discord variants: `Select`/`Option` for strings, `UserS
 
 Arona does not insert structural components for you. Use `Fragment` when a view needs several top-level components, such as a section plus action rows. Buttons and selects must be placed in an `ActionRow`; media and canvas items must be placed in a `Gallery`; and modal fields must be placed in a `Label`. Top-level `Button`, `Select`, `Media`, `Canvas`, or a modal field throws a descriptive error instead of being wrapped implicitly.
 
-Components that own behavior are headless `@effect/ui` components. `Select` and `Modal` define a Model, a message type, and a `parts` record. The caller draws those parts:
+Components that own behavior are headless `effect/ui` components. `Select` and `Modal` define a Model, a message type, and a `parts` record. The caller draws those parts:
 
 ```ts
 ActionRow(h, {
@@ -228,7 +228,7 @@ ActionRow(h, {
 });
 ```
 
-This is the same pattern `@effect/ui` uses for its own kit: the component owns ids, defaults, validation, and interaction behavior; the consumer owns layout, labels, and the messages that leave the component.
+This is the same pattern `effect/ui` uses for its own kit: the component owns ids, defaults, validation, and interaction behavior; the consumer owns layout, labels, and the messages that leave the component.
 
 ### Modal fields
 

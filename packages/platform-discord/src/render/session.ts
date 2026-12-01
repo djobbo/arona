@@ -10,7 +10,7 @@ import {
   type MessageSession,
   type MessageSessionStoreShape,
 } from "@arona/core";
-import type { Renderer, View } from "@effect/ui";
+import type { Renderer, View } from "effect/ui";
 import {
   Clock,
   Effect,

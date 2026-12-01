@@ -1,7 +1,7 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
 import { BotHost as BaseBotHost, MessageTargetError, TelemetrySpans, withSpan } from "@arona/core";
 import { Effect } from "effect";
-import { Renderer } from "@effect/ui";
+import { Renderer } from "effect/ui";
 import { DiscordInteractionKind, discordInteractionKind, type DiscordInteraction } from "../model";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";

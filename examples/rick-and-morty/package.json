@@ -14,7 +14,6 @@
     "@arona/core": "workspace:*",
     "@arona/platform-discord": "workspace:*",
     "@arona/store-sqlite": "workspace:*",
-    "@effect/ui": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

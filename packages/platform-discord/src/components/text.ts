@@ -1,4 +1,4 @@
-import type { View } from "@effect/ui";
+import type { View } from "effect/ui";
 import type * as Discord from "../vocabulary";
 
 /** A Discord text display. Children are rendered as markdown. */

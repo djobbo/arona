@@ -1,4 +1,4 @@
-import type { View } from "@effect/ui";
+import type { View } from "effect/ui";
 import type * as Slack from "../vocabulary";
 
 /** A Slack plain-text element. It must be placed inside a Section. */

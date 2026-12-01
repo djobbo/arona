@@ -1,4 +1,4 @@
-import { Renderer } from "@effect/ui";
+import { Renderer } from "effect/ui";
 import { Data, Effect, Layer } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { DiscordHost } from "./index";

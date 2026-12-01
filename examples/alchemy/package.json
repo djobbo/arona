@@ -17,7 +17,6 @@
     "@arona/platform-discord": "workspace:*",
     "@arona/platform-discord-alchemy": "workspace:*",
     "@arona/store-cloudflare": "workspace:*",
-    "@effect/ui": "catalog:",
     "alchemy": "2.0.0-beta.87",
     "effect": "catalog:"
   },

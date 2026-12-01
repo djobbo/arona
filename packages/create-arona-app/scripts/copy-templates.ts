@@ -85,10 +85,6 @@ async function copyTemplates() {
     const templateContent = await fs.readFile(join(__dirname, "readme-template.md"), "utf-8");
     for (const template of templates) {
       const templatePath = join(TEMPLATES_DIR, template);
-      await fs.copy(
-        join(ROOT_DIR, "patches", "@effect__ui@0.0.0.patch"),
-        join(templatePath, "patches", "@effect__ui@0.0.0.patch"),
-      );
       await fs.writeFile(join(templatePath, "README.md"), templateContent);
       await prepareTemplate(templatePath);
     }

@@ -1,5 +1,5 @@
 import { layerMemory, MessageSessionStore } from "@arona/core";
-import { Command, UiSchema } from "@effect/ui";
+import { Command, UiSchema } from "effect/ui";
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { ActionRow, Button, Container, Text } from "../components";

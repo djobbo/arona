@@ -1,5 +1,5 @@
 import { Actions, Blocks, Button, Divider, Section, Text, component } from "@arona/platform-slack";
-import { UiSchema } from "@effect/ui";
+import { UiSchema } from "effect/ui";
 import { Schema } from "effect";
 
 const AppMessage = UiSchema.TaggedEnum({

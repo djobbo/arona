@@ -1,4 +1,4 @@
-import type { View } from "@effect/ui";
+import type { View } from "effect/ui";
 import type { DiscordColor } from "../color";
 import type * as Discord from "../vocabulary";
 

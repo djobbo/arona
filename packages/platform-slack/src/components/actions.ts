@@ -1,4 +1,4 @@
-import type { View } from "@effect/ui";
+import type { View } from "effect/ui";
 import type * as Slack from "../vocabulary";
 
 export interface ActionsOptions<Msg, C extends View.Children<Msg>> {

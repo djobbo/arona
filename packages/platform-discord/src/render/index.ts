@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import type { View } from "@effect/ui";
+import type { View } from "effect/ui";
 import type { AnyComponent } from "@arona/core";
 import { nodeWire } from "../wire/node";
 import {

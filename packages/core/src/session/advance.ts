@@ -1,4 +1,4 @@
-import type { Renderer } from "@effect/ui";
+import type { Renderer } from "effect/ui";
 import { Data } from "effect";
 import {
   GONE,

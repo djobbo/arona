@@ -25,7 +25,7 @@
 ## Rendering
 
 - `renderMessage` / `mountMessage`
-- custom `@effect/ui` hosts (`DiscordHost`, `SlackHost`)
+- custom `effect/ui` hosts (`DiscordHost`, `SlackHost`)
 - Components V2 and Slack Block Kit serialization
 - interaction routing by generated ids
 - modals and modal submit values

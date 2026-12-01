@@ -1,5 +1,5 @@
 import { mountBotMessage, type AnyComponent } from "@arona/core";
-import type { View } from "@effect/ui";
+import type { View } from "effect/ui";
 import { Effect, Layer, Option, Schema, type Layer as LayerType } from "effect";
 import { create as createHost, SlackHost } from "../host";
 import type { SlackMessageRoot } from "../host/root";

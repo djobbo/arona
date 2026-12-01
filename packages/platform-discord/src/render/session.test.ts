@@ -4,7 +4,7 @@ import {
   type MessageSession,
   type MessageSessionStoreShape,
 } from "@arona/core";
-import { UiSchema } from "@effect/ui";
+import { UiSchema } from "effect/ui";
 import { Effect, Option, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { ActionRow, Button, Container, Text } from "../components";

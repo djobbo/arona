@@ -1,6 +1,6 @@
 # Arona
 
-Arona is a framework for building interactive chat bots with [Effect](https://github.com/Effect-TS/effect) and [`@effect/ui`](https://github.com/Effect-TS/ui). It ships custom Effect UI hosts for Discord and Slack, so message components are Schema-defined, purely updated, and serialized to each platform's native message format.
+Arona is a framework for building interactive chat bots with [Effect](https://github.com/Effect-TS/effect) and [`effect/ui`](https://github.com/Effect-TS/effect/tree/main/packages/ui). It ships custom Effect UI hosts for Discord and Slack, so message components are Schema-defined, purely updated, and serialized to each platform's native message format.
 
 ## 🚀 Quick Start
 
@@ -11,7 +11,7 @@ pnpm install
 pnpm dev
 ```
 
-> `@effect/ui` is experimental and currently published from pkg.pr.new snapshots. The templates pin a snapshot until the packages reach npm.
+> `effect/ui` is experimental and ships as part of `effect` 4.1.7. This branch links a local `effect` build while the devtools are developed; see `docs/notes/LOCAL-EFFECT.md`.
 
 ## 📦 Packages
 
@@ -26,7 +26,7 @@ pnpm dev
 ## 💻 Usage
 
 ```ts
-import { UiSchema } from "@effect/ui";
+import { UiSchema } from "effect/ui";
 import {
   ActionRow,
   DiscordGatewayClient,
@@ -154,7 +154,7 @@ Slack uses explicit `Blocks`, `Section`, `Actions`, and `Button` containers. See
 
 ## 🧠 How it works
 
-Arona implements an `@effect/ui` `Renderer.Host` for each platform:
+Arona implements an `effect/ui` `Renderer.Host` for each platform:
 
 1. A component's view builds a typed element tree with the platform vocabulary (`h.container`, `h.text`, `h.button`, ...).
 2. The host serializes the tree into Components V2 or Block Kit payloads.
