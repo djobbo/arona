@@ -1,7 +1,7 @@
 import { TelemetryMetrics, count, withSpan, TelemetrySpans } from "@arona/core";
 import { Effect, Option, Schema } from "effect";
 import { ApplicationCommandOptionType } from "../model";
-import { DiscordRest } from "../rest";
+import { DiscordRest, type DiscordRestError } from "../rest";
 
 export interface ReloadCommandsOptions {
   readonly clientId: string;
@@ -163,7 +163,7 @@ const summaryDetails = (summaries: ReadonlyArray<string>): string =>
 /** Replaces the application's command list with the provided commands. */
 export const reloadCommands = (
   options: ReloadCommandsOptions,
-): Effect.Effect<void, never, DiscordRest> =>
+): Effect.Effect<void, DiscordRestError, DiscordRest> =>
   Effect.gen(function* () {
     const rest = yield* DiscordRest;
     const devGuildId = Option.getOrUndefined(options.devGuildId);
@@ -207,18 +207,16 @@ export const reloadCommands = (
         }
         yield* count(TelemetryMetrics.commandsReloaded, 1, attributes);
         yield* Effect.logInfo(`✅ Successfully reloaded ${countText}${target}.`);
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.gen(function* () {
-            yield* count(TelemetryMetrics.commandErrors, 1, {
-              ...attributes,
-              "arona.stage": "reload",
-            });
-            yield* Effect.logError("Failed to reload application commands", cause);
-          }),
-        ),
-      ),
+      }),
       TelemetrySpans.commandsReload,
       { attributes },
+    ).pipe(
+      Effect.tapError(() =>
+        count(TelemetryMetrics.commandErrors, 1, {
+          ...attributes,
+          "arona.stage": "reload",
+        }),
+      ),
+      Effect.tapCause((cause) => Effect.logError("Failed to reload application commands", cause)),
     );
   });

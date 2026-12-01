@@ -218,7 +218,10 @@ export class DiscordGatewayClient extends Context.Service<
             devGuildId: options.devGuildId,
             ...(guildName === undefined ? {} : { guildName }),
             commands: core.commands,
-          }).pipe(Effect.provideService(DiscordRest, rest));
+          }).pipe(
+            Effect.provideService(DiscordRest, rest),
+            Effect.catchCause((cause) => Effect.logError("Discord command reload failed", cause)),
+          );
         });
 
         const connect = createEffectLogic({
