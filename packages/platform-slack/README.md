@@ -38,7 +38,7 @@ yield *
 ```
 
 `AronaSlackClient` attaches itself to every incoming message as
-`message.arona`, so the renderer can find Slack's Web API client. The first
+`SlackWebClient` and `MessageRootClient` services. The first
 render is posted as a thread reply by default; pass `replyInThread: false` to
 post in the channel instead.
 
