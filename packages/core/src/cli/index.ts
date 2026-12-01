@@ -63,4 +63,4 @@ export const run = (
   });
 
 /** The executable entry point used by `bin/cli.js`. */
-export const main = run();
+export const main: ReturnType<typeof run> = Effect.suspend(() => run());

@@ -88,7 +88,7 @@ semantic commits.
       field on the command.
 - [ ] `fetchGuildName` receives `DiscordRest` per call. Pass the shape explicitly
       or require the service.
-- [ ] Make `main = run()` a function or `Effect.suspend` so argv is not read at
+- [x] Make `main = run()` a function or `Effect.suspend` so argv is not read at
       import.
 - [ ] Add namespace exports for stores, sessions, telemetry, clients, rest,
       interactions, render, host, targets, commands, and Slack.
