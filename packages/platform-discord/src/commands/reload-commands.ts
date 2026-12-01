@@ -1,12 +1,14 @@
 import { TelemetryMetrics, count, withSpan, TelemetrySpans } from "@arona/core";
 import { Effect, Option, Schema } from "effect";
 import { ApplicationCommandOptionType } from "../model";
-import { DiscordRest, type DiscordRestError } from "../rest";
+import { DiscordApplication } from "../client/core";
+import { DiscordRest, DiscordRestError, type DiscordRestShape } from "../rest";
 
 export interface ReloadCommandsOptions {
-  readonly clientId: string;
-  /** Pass `Config.option(...)` directly; `None` registers commands globally. */
-  readonly devGuildId: Option.Option<string>;
+  /** Defaults to `DiscordApplication.clientId`. */
+  readonly clientId?: string | undefined;
+  /** Defaults to `DiscordApplication.devGuildId`; `None` registers globally. */
+  readonly devGuildId?: Option.Option<string> | undefined;
   /** Resolved guild name, used for logs and span attributes when available. */
   readonly guildName?: string | undefined;
   readonly commands: ReadonlyArray<CommandDefinition>;
@@ -45,7 +47,7 @@ export const commandRoute = ({
   clientId,
   devGuildId,
 }: Pick<ReloadCommandsOptions, "clientId" | "devGuildId">): `/${string}` => {
-  const guildId = Option.getOrUndefined(devGuildId);
+  const guildId = Option.getOrUndefined(devGuildId ?? Option.none());
   return guildId
     ? `/applications/${clientId}/guilds/${guildId}/commands`
     : `/applications/${clientId}/commands`;
@@ -117,13 +119,14 @@ export const commandSummaries = (
 /** Resolves the development guild name without requiring a gateway session. */
 export const fetchGuildName = ({
   devGuildId,
+  rest,
 }: {
   readonly devGuildId: Option.Option<string>;
-}): Effect.Effect<string | undefined, never, DiscordRest> =>
+  readonly rest: DiscordRestShape;
+}): Effect.Effect<string | undefined, never> =>
   Effect.gen(function* () {
     const guildId = Option.getOrUndefined(devGuildId);
     if (guildId === undefined) return undefined;
-    const rest = yield* DiscordRest;
     return yield* rest.getGuild(guildId).pipe(
       Effect.map((guild) => (typeof guild.name === "string" ? guild.name : undefined)),
       Effect.catchCause(() => Effect.undefined),
@@ -136,9 +139,13 @@ const optionalEntry = <Key extends string, Value>(
 ): { [K in Key]?: Value } =>
   value === undefined ? {} : ({ [key]: value } as { [K in Key]?: Value });
 
-const commandTarget = (guildName: string | undefined, devGuildId: string | undefined): string => {
+const commandTarget = (
+  guildName: string | undefined,
+  devGuildId: Option.Option<string> | undefined,
+): string => {
   if (guildName === undefined) return "";
-  const suffix = devGuildId === undefined ? "" : ` (${devGuildId})`;
+  const guildId = Option.getOrUndefined(devGuildId ?? Option.none());
+  const suffix = guildId === undefined ? "" : ` (${guildId})`;
   return ` in ${guildName}${suffix}`;
 };
 
@@ -166,9 +173,19 @@ export const reloadCommands = (
 ): Effect.Effect<void, DiscordRestError, DiscordRest> =>
   Effect.gen(function* () {
     const rest = yield* DiscordRest;
-    const devGuildId = Option.getOrUndefined(options.devGuildId);
+    const application = yield* DiscordApplication;
+    const clientId = options.clientId ?? application.clientId;
+    if (clientId === undefined) {
+      return yield* new DiscordRestError({
+        operation: "reloadCommands",
+        message: "reloadCommands requires clientId or DiscordApplication.clientId",
+        cause: new Error("Missing Discord application id"),
+      });
+    }
+    const devGuildIdOption = options.devGuildId ?? application.devGuildId ?? Option.none<string>();
+    const devGuildId = Option.getOrUndefined(devGuildIdOption);
     const resolvedGuildName =
-      options.guildName ?? (yield* fetchGuildName({ devGuildId: options.devGuildId }));
+      options.guildName ?? (yield* fetchGuildName({ devGuildId: devGuildIdOption, rest }));
     const summaries = yield* Effect.try({
       try: () => commandSummaries(options.commands),
       catch: (cause) =>
@@ -177,7 +194,7 @@ export const reloadCommands = (
           cause,
         }),
     }).pipe(Effect.orElseSucceed(() => []));
-    const target = commandTarget(resolvedGuildName, devGuildId);
+    const target = commandTarget(resolvedGuildName, devGuildIdOption);
     const attributes = commandAttributes(options, devGuildId, summaries, resolvedGuildName);
     const details = summaryDetails(summaries);
     const countText = `${options.commands.length} application (/) command${plural(options.commands.length)}`;
@@ -201,9 +218,9 @@ export const reloadCommands = (
           return;
         }
         if (devGuildId === undefined) {
-          yield* rest.bulkSetApplicationCommands(options.clientId, bodies);
+          yield* rest.bulkSetApplicationCommands(clientId, bodies);
         } else {
-          yield* rest.bulkSetGuildApplicationCommands(options.clientId, devGuildId, bodies);
+          yield* rest.bulkSetGuildApplicationCommands(clientId, devGuildId, bodies);
         }
         yield* count(TelemetryMetrics.commandsReloaded, 1, attributes);
         yield* Effect.logInfo(`✅ Successfully reloaded ${countText}${target}.`);

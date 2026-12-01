@@ -18,6 +18,7 @@ import { MessageRootClient, MessageSessionStore, type MessageSessionStoreShape }
 import { Context, Effect, Layer } from "effect";
 import {
   BuildId,
+  InteractionsClient,
   type DiscordClientOptions,
   type DiscordClientShape,
   type RegisteredCommand,
@@ -46,7 +47,7 @@ export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, Di
   private static readonly build = <R>(
     options: DiscordWorkerClientOptions,
     sessions: Effect.Effect<MessageSessionStoreShape | undefined, never, R>,
-  ): Layer.Layer<DiscordWorkerClient | MessageRootClient, never, R> =>
+  ): Layer.Layer<DiscordWorkerClient | MessageRootClient | InteractionsClient, never, R> =>
     Layer.effectContext(
       Effect.gen(function* () {
         const resolvedSessions = yield* sessions;
@@ -54,8 +55,12 @@ export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, Di
         const client = makeDiscordClient({ ...options, build, wire: jsonWire }, resolvedSessions);
         yield* Effect.addFinalizer(() => client.closeRoots);
         return Context.add(
-          Context.make(DiscordWorkerClient, DiscordWorkerClient.of(client)),
-          MessageRootClient,
+          Context.add(
+            Context.make(DiscordWorkerClient, DiscordWorkerClient.of(client)),
+            MessageRootClient,
+            client,
+          ),
+          InteractionsClient,
           client,
         );
       }),
@@ -64,13 +69,16 @@ export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, Di
   /** A resumable client; provide a `MessageSessionStore` layer. */
   static readonly layer = (
     options: DiscordWorkerClientOptions = {},
-  ): Layer.Layer<DiscordWorkerClient | MessageRootClient, never, MessageSessionStore> =>
-    DiscordWorkerClient.build(options, MessageSessionStore);
+  ): Layer.Layer<
+    DiscordWorkerClient | MessageRootClient | InteractionsClient,
+    never,
+    MessageSessionStore
+  > => DiscordWorkerClient.build(options, MessageSessionStore);
 
   /** A client without a session store; messages cannot resume. */
   static readonly layerEphemeral = (
     options: DiscordWorkerClientOptions = {},
-  ): Layer.Layer<DiscordWorkerClient | MessageRootClient> =>
+  ): Layer.Layer<DiscordWorkerClient | MessageRootClient | InteractionsClient> =>
     DiscordWorkerClient.build(options, Effect.undefined);
 }
 

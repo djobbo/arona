@@ -228,7 +228,7 @@ describe("Worker profile", () => {
     );
     const customId = findButtonCustomId(channel.sent[0]);
     await Effect.runPromise(first.root.close);
-    await Effect.runPromise(client.releaseSessionRoots);
+    await Effect.runPromise(client.closeRoots);
 
     const restarted = makeDiscordClient({ build: Option.some("test") }, store);
     restarted.registerComponent("WorkerCounter", Counter as AnyComponent);

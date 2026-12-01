@@ -29,6 +29,8 @@ import {
 } from "../commands/reload-commands";
 import {
   BuildId,
+  DiscordApplication,
+  InteractionsClient,
   type DiscordClientOptions,
   type DiscordClientShape,
   makeDiscordClient,
@@ -55,9 +57,10 @@ export const DiscordGatewayEvent = Data.taggedEnum<DiscordGatewayEvent>();
 export interface DiscordGatewayClientOptions extends DiscordClientOptions {
   /** Bot token. Pass a `Config.Redacted` value directly. */
   readonly token: Redacted.Redacted<string>;
-  readonly clientId: string;
-  /** Pass `Config.option(...)` directly; `None` registers commands globally. */
-  readonly devGuildId: Option.Option<string>;
+  /** Defaults to the `DiscordApplication` reference. */
+  readonly clientId?: string | undefined;
+  /** Defaults to the `DiscordApplication` reference; `None` registers globally. */
+  readonly devGuildId?: Option.Option<string> | undefined;
   /** A bitfield or a list of intent bits. */
   readonly intents: number | ReadonlyArray<number>;
   /** Shard count to request from dfx. Defaults to one shard. */
@@ -99,7 +102,7 @@ export class DiscordGatewayClient extends Context.Service<
   private static readonly build = <R>(
     options: DiscordGatewayClientOptions,
     sessions: Effect.Effect<MessageSessionStoreShape | undefined, never, R>,
-  ): Layer.Layer<DiscordGatewayClient | MessageRootClient, never, R> =>
+  ): Layer.Layer<DiscordGatewayClient | MessageRootClient | InteractionsClient, never, R> =>
     Layer.effectContext(
       Effect.gen(function* () {
         const rest = yield* DiscordRest;
@@ -108,11 +111,17 @@ export class DiscordGatewayClient extends Context.Service<
         const core = makeDiscordClient({ ...options, build, wire: nodeWire }, resolvedSessions);
         const events = yield* PubSub.unbounded<DiscordGatewayEvent>();
         const scope = yield* Scope.make();
-        yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
         yield* Effect.addFinalizer(() => PubSub.shutdown(events));
+        yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
         yield* Effect.addFinalizer(() => core.closeRoots);
-        const clientId = options.clientId;
-        const devGuildId = Option.getOrUndefined(options.devGuildId);
+        const clientId = options.clientId ?? (yield* DiscordApplication).clientId;
+        if (clientId === undefined) {
+          return yield* Effect.die(
+            new Error("DiscordGatewayClient requires a clientId or DiscordApplication.clientId"),
+          );
+        }
+        const devGuildId =
+          options.devGuildId ?? (yield* DiscordApplication).devGuildId ?? Option.none();
         const intents = intentsOf(options.intents);
         const gatewayScope = yield* Ref.make<Scope.Closeable | undefined>(undefined);
 
@@ -202,19 +211,22 @@ export class DiscordGatewayClient extends Context.Service<
         const reloadCommands: Effect.Effect<void, never> = Effect.gen(function* () {
           const summaries = commandSummaries(core.commands);
           const guildName = yield* fetchGuildName({
-            devGuildId: options.devGuildId,
-          }).pipe(Effect.provideService(DiscordRest, rest));
+            devGuildId,
+            rest,
+          });
           yield* Effect.annotateCurrentSpan({
             "messaging.system": "discord",
             "arona.client.id": clientId,
             "arona.commands.count": core.commands.length,
             ...(summaries.length === 0 ? {} : { "arona.commands": summaries.join(", ") }),
-            ...(devGuildId === undefined ? {} : { "arona.guild.id": devGuildId }),
+            ...(Option.getOrUndefined(devGuildId) === undefined
+              ? {}
+              : { "arona.guild.id": Option.getOrUndefined(devGuildId) }),
             ...(guildName === undefined ? {} : { "arona.guild.name": guildName }),
           });
           yield* reloadApplicationCommands({
             clientId,
-            devGuildId: options.devGuildId,
+            devGuildId,
             ...(guildName === undefined ? {} : { guildName }),
             commands: core.commands,
           }).pipe(
@@ -309,8 +321,12 @@ export class DiscordGatewayClient extends Context.Service<
         };
 
         return Context.add(
-          Context.make(DiscordGatewayClient, DiscordGatewayClient.of(client)),
-          MessageRootClient,
+          Context.add(
+            Context.make(DiscordGatewayClient, DiscordGatewayClient.of(client)),
+            MessageRootClient,
+            client,
+          ),
+          InteractionsClient,
           client,
         );
       }),
@@ -328,12 +344,15 @@ export class DiscordGatewayClient extends Context.Service<
   /** A resumable client; provide a `MessageSessionStore` layer. */
   static readonly layer = (
     options: DiscordGatewayClientOptions,
-  ): Layer.Layer<DiscordGatewayClient | MessageRootClient, never, MessageSessionStore> =>
-    DiscordGatewayClient.build(options, MessageSessionStore);
+  ): Layer.Layer<
+    DiscordGatewayClient | MessageRootClient | InteractionsClient,
+    never,
+    MessageSessionStore
+  > => DiscordGatewayClient.build(options, MessageSessionStore);
 
   /** A client without a session store; messages cannot resume. */
   static readonly layerEphemeral = (
     options: DiscordGatewayClientOptions,
-  ): Layer.Layer<DiscordGatewayClient | MessageRootClient> =>
+  ): Layer.Layer<DiscordGatewayClient | MessageRootClient | InteractionsClient> =>
     DiscordGatewayClient.build(options, Effect.undefined);
 }

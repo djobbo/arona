@@ -75,9 +75,10 @@ describe("reload command helpers", () => {
   it("does not fetch a guild name without a dev guild", async () => {
     await expect(
       Effect.runPromise(
-        fetchGuildName({ devGuildId: Option.none() }).pipe(
-          Effect.provide(DiscordRest.layerFetch({ token: Redacted.make("t") })),
-        ),
+        Effect.gen(function* () {
+          const rest = yield* DiscordRest;
+          return yield* fetchGuildName({ devGuildId: Option.none(), rest });
+        }).pipe(Effect.provide(DiscordRest.layerFetch({ token: Redacted.make("t") }))),
       ),
     ).resolves.toBeUndefined();
   });

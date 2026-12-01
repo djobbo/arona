@@ -13,4 +13,9 @@ export {
   RestOptions,
   type RestInteractionOptions,
 } from "./interaction";
-export { createInteractionsHandler, type DiscordInteractionsHandlerOptions } from "./handler";
+export {
+  createInteractionsHandler,
+  Interactions,
+  type DiscordInteractionsHandlerOptions,
+  type InteractionsShape,
+} from "./handler";
