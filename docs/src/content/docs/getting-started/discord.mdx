@@ -4,7 +4,7 @@ description: Register a Discord application, configure the token, and run a bot.
 ---
 
 import { Code } from "@astrojs/starlight/components";
-import clientExample from "../../../../../packages/create-arona-app/templates/default/src/index.ts?raw";
+import clientExample from "../../../../../examples/default/src/index.ts?raw";
 import commandExample from "../../../../../examples/rick-and-morty/src/commands/search.ts?raw";
 
 A Discord bot is an application, a token, and a gateway connection. Arona adds
@@ -44,9 +44,10 @@ pnpm dev
 ```
 
 The process logs in, reloads the command list, and starts the gateway. The
-scaffolded `default` template wires telemetry and the devtools layer:
+scaffolded `default` template is copied from this example, which wires
+telemetry and the devtools layer:
 
-<Code code={clientExample} lang="ts" title="src/index.ts" />
+<Code code={clientExample} lang="ts" title="examples/default/src/index.ts" />
 
 A command is one definition. Options declare the params type and the Discord
 metadata at the same time:
