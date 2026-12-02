@@ -1,0 +1,15 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "allowJs": false,
+    "checkJs": false,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["../packages/*/src/**/*.ts"],
+  "exclude": [
+    "../packages/*/dist/**",
+    "../packages/*/src/**/*.test.ts",
+    "../packages/*/src/**/*.bench.ts"
+  ]
+}

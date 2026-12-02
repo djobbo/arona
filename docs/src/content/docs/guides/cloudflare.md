@@ -1,6 +1,8 @@
 ---
 title: Cloudflare D1 and KV
 description: Durable Arona session stores for Cloudflare, including Alchemy wiring.
+sidebar:
+  order: 3
 ---
 
 `@arona/store-cloudflare` provides two `MessageSessionStore` implementations for

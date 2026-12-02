@@ -2,6 +2,8 @@
 
 Arona is a framework for building interactive chat bots with [Effect](https://github.com/Effect-TS/effect) and [`effect/ui`](https://github.com/Effect-TS/effect/tree/main/packages/ui). It ships custom Effect UI hosts for Discord and Slack, so message components are Schema-defined, purely updated, and serialized to each platform's native message format.
 
+Guides and the generated API reference live at <https://djobbo.github.io/arona/>.
+
 ## 🚀 Quick Start
 
 ```bash

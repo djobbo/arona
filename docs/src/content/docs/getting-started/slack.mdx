@@ -1,0 +1,88 @@
+---
+title: Create a Slack bot
+description: Register a Slack app, enable Socket Mode, and run a Block Kit bot.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import clientExample from "../../../../../examples/slack/src/index.ts?raw";
+import appExample from "../../../../../examples/slack/src/app.ts?raw";
+
+A Slack bot is an app, two tokens, and a Socket Mode connection. Arona renders
+the same components as Blocks.
+
+## Create the app
+
+1. Open the [Slack API dashboard](https://api.slack.com/apps) and select
+   **Create New App**.
+2. Choose **From scratch**, name the app, and pick your workspace.
+3. Open **Socket Mode** and turn it on. Socket Mode needs no public URL.
+4. Create an app-level token with the `connections:write` scope. Copy the
+   `xapp-` token.
+5. Open **OAuth & Permissions**. Add these bot token scopes:
+   - `chat:write`
+   - `channels:history`
+   - `groups:history`
+   - `im:history`
+   - `mpim:history`
+6. Open **Event Subscriptions** and subscribe to these bot events:
+   - `message.channels`
+   - `message.groups`
+   - `message.im`
+   - `message.mpim`
+7. Select **Install to Workspace**. Copy the `xoxb-` bot token.
+
+The history scopes let the bot read messages. `chat:write` lets it post the
+rendered message. The message events feed `client.messages`.
+
+## Configure the environment
+
+Create `.env` in the project root:
+
+```bash
+SLACK_BOT_TOKEN=xoxb-your-bot-token
+SLACK_APP_TOKEN=xapp-your-app-token
+SLACK_PORT=3000
+```
+
+`SLACK_PORT` is the local receiver port. Socket Mode ignores it.
+
+## Run the bot
+
+```bash
+pnpm dev
+```
+
+<Code code={clientExample} lang="ts" title="src/index.ts" />
+
+The client publishes every incoming message on `client.messages`. The example
+matches text that contains `hi`. It renders `App` as a thread reply.
+
+## Render blocks
+
+Slack has no root block. Group more than one block in `Blocks`:
+
+<Code code={appExample} lang="ts" title="src/app.ts" />
+
+Composition is explicit:
+
+- `Text` and `Markdown` must appear inside a `Section`.
+- `Button` must appear inside `Actions`, or be the `Section` accessory.
+- `Section` must contain a `Text` or `Markdown` child.
+- `Actions` must contain at least one `Button`.
+
+An invalid tree fails when the host serializes it. Arona does not silently
+drop or wrap a block.
+
+## Reply in the channel
+
+The first render is a thread reply. Pass `replyInThread: false` to post in the
+channel instead:
+
+```ts
+yield * renderMessage(message, App, {}, { replyInThread: false });
+```
+
+## Next
+
+- [Create a Discord bot](../discord/) with the same component model.
+- Read [Components](../../guides/components/) for selects, modals, and forms.

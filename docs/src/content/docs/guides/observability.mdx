@@ -1,0 +1,51 @@
+---
+title: Observability
+description: Traces, metrics, and console spans for bot operations.
+---
+
+Arona records spans, counters, and duration histograms for message mounts, sends
+and edits, close, interactions, slash commands, Slack events, and command
+reloads. Metrics use the `arona.*` namespace.
+
+## Local console output
+
+Print finished spans instead of exporting them:
+
+```bash
+ARONA_TELEMETRY_CONSOLE=true pnpm dev
+```
+
+Console spans are indented and include duration and attributes. They replace
+the OTLP trace exporter. Metrics and logs still use a configured endpoint.
+
+## OTLP export
+
+Set the standard variables and provide the layer:
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 pnpm dev
+```
+
+```ts
+import { Telemetry } from "@arona/core";
+
+const Observability = Telemetry.layer({
+  endpoint: "http://localhost:4318",
+  serviceName: "my-bot",
+});
+```
+
+`Telemetry.layerFromEnv` reads the standard `OTEL_*` variables. The scaffolded
+templates use it in production and the console layer in development.
+
+## Instrument your own effects
+
+Use `Telemetry.withSpan` to get the same span and operation metrics:
+
+```ts
+import { Telemetry } from "@arona/core";
+
+Telemetry.withSpan(program, "refresh-cache");
+```
+
+Telemetry is a Layer. Exporters flush and close with the application Scope.

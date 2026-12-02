@@ -1,0 +1,60 @@
+---
+title: Why Arona
+description: Build interactive Discord and Slack messages as typed components.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import counterExample from "../../../../../examples/counter/src/index.ts?raw";
+
+Arona builds interactive chat messages with [`effect/ui`](https://ui.effect.website/).
+You write one component. Arona renders it on Discord and on Slack.
+
+## The problem
+
+A chat message is not a document. It changes after every click.
+
+A button press arrives as an interaction. The bot must find the message, update
+its state, and edit the message. Most bots spread that work across handlers,
+caches, and ad-hoc payload code.
+
+Arona makes the message a component with a Model. The interaction updates the
+Model. The view re-renders. The host edits the message.
+
+## The model
+
+A component has four parts:
+
+- Props: the values the command passes in.
+- Model: the state the component owns.
+- Message: the events the view can send.
+- View: a pure function from Model to elements.
+
+`update` is pure. It returns the next Model. The host sends the new state to the
+platform. There is no React runtime, no hooks, and no JSX step.
+
+## One component, two platforms
+
+Each platform package provides a host and a vocabulary:
+
+- `@arona/platform-discord` renders Discord Components V2.
+- `@arona/platform-slack` renders Slack Block Kit.
+
+`@arona/core` owns the renderer, the message lifecycle, sessions, and telemetry.
+Platform packages only add their host, target, vocabulary, and components.
+
+## A complete bot
+
+This file is `examples/counter`. The workspace type-checks it, so it compiles:
+
+<Code code={counterExample} lang="ts" title="examples/counter/src/index.ts" />
+
+The command, the component, and the client fit in one file. Start the process and
+the bot logs in and registers `/counter`.
+
+## Next
+
+- [Install Arona](../installation/) and scaffold an app.
+- [Create a Discord bot](../discord/).
+- [Create a Slack bot](../slack/).
+- Read [Commands](../../guides/commands/) and [Components](../../guides/components/)
+  to build beyond the counter.

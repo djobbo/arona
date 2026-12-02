@@ -1,6 +1,8 @@
 ---
 title: SQLite
 description: A Node session store with the same compare-and-swap schema as Cloudflare D1.
+sidebar:
+  order: 4
 ---
 
 `@arona/store-sqlite` is a `MessageSessionStore` on Node's built-in `node:sqlite`.

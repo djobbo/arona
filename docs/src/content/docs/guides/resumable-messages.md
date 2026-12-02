@@ -1,6 +1,8 @@
 ---
 title: Resumable messages
 description: Persist Effect UI state so a message survives a process restart or a serverless invocation.
+sidebar:
+  order: 2
 ---
 
 A normal Arona message keeps its component models inside the running renderer
