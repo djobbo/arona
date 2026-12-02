@@ -1,4 +1,5 @@
 import {
+  isActive,
   MessageRootClient,
   MessageSessionStore,
   parseInteractionId,
@@ -10,7 +11,7 @@ import {
   type SessionStoreError,
 } from "@arona/core";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
-import { Clock, Context, Effect, Option, type Layer } from "effect";
+import { Clock, Context, Effect, Option, Predicate, type Layer } from "effect";
 import { DiscordInteractionKind, discordInteractionKind, type DiscordInteraction } from "../model";
 import { mountSessionMessageWith } from "../render/session";
 import type { DiscordMessageRoot } from "../host/root";
@@ -140,7 +141,7 @@ export interface DiscordClientShape extends CommandClient {
 export const isWorkerInteractionRef = (
   value: unknown,
 ): value is import("../types").WorkerInteractionRef =>
-  typeof value === "object" && value !== null && "reply" in value;
+  Predicate.isObject(value) && "reply" in value;
 
 const interactionType = (interaction: DiscordInteraction): string =>
   DiscordInteractionKind.$match(discordInteractionKind(interaction), {
@@ -275,9 +276,6 @@ export const makeDiscordClient = (
       return root;
     });
 
-  const sessionIsActive = (session: MessageSession, now: number): boolean =>
-    session.status !== "closed" && (session.expiresAt === undefined || session.expiresAt > now);
-
   const sessionMatchesBuild = (session: MessageSession): boolean =>
     session.build === "" || build === "" || session.build === build;
 
@@ -307,7 +305,7 @@ export const makeDiscordClient = (
       if (Option.isNone(found)) return undefined;
       const now = yield* Clock.currentTimeMillis;
       const session = found.value;
-      return sessionIsActive(session, now) && sessionMatchesBuild(session) ? session : undefined;
+      return isActive(session, now) && sessionMatchesBuild(session) ? session : undefined;
     });
 
   const rootForSession = (

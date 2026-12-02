@@ -1,9 +1,23 @@
 import { SessionConflict, type MessageSession, type MessageSessionStoreShape } from "@arona/core";
-import { Cause, Effect, Exit, Option } from "effect";
+import { Cause, Effect, Exit, Option, Scope } from "effect";
+import type { SqlClient } from "effect/sql";
 import { describe, expect, it } from "vite-plus/test";
-import { d1SessionStore, migrateD1 } from "../d1";
+import { d1SessionStore, migrateD1, openD1 } from "../d1";
 import { kvSessionStore } from "../kv";
 import { MemoryKV, SqliteD1 } from "./fakes";
+
+const withD1 = async <A>(
+  db: SqliteD1,
+  run: (client: SqlClient.SqlClient) => Promise<A>,
+): Promise<A> => {
+  const scope = Scope.makeUnsafe();
+  const client = await Effect.runPromise(Effect.provideService(openD1(db), Scope.Scope, scope));
+  try {
+    return await run(client);
+  } finally {
+    await Effect.runPromise(Scope.close(scope, Exit.void));
+  }
+};
 
 const session = (id: string): MessageSession => ({
   id,
@@ -107,18 +121,26 @@ const paging = (store: MessageSessionStoreShape) =>
 describe("@arona/store-cloudflare", () => {
   it("pages active sessions and sweeps in bounded batches on D1", async () => {
     const db = new SqliteD1();
-    await Effect.runPromise(migrateD1(db));
-    await Effect.runPromise(paging(d1SessionStore(db)));
+    await withD1(db, async (client) => {
+      await Effect.runPromise(migrateD1(client));
+      await Effect.runPromise(paging(d1SessionStore(client)));
+    });
   });
 
   it("pages active sessions and sweeps in bounded batches on KV", async () => {
     await Effect.runPromise(paging(kvSessionStore(new MemoryKV())));
   });
 
+  it("tags KV as eventually consistent", () => {
+    expect(kvSessionStore(new MemoryKV()).consistency).toBe("eventual");
+  });
+
   it("runs the session lifecycle on D1 SQLite", async () => {
     const db = new SqliteD1();
-    await Effect.runPromise(migrateD1(db));
-    await Effect.runPromise(lifecycle(d1SessionStore(db)));
+    await withD1(db, async (client) => {
+      await Effect.runPromise(migrateD1(client));
+      await Effect.runPromise(lifecycle(d1SessionStore(client)));
+    });
   });
 
   it("runs the session lifecycle on a KV namespace", async () => {

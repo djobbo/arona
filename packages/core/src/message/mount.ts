@@ -5,6 +5,7 @@ import {
   Effect,
   Exit,
   Option,
+  Predicate,
   type Layer as LayerType,
   Schema,
   Scope,
@@ -12,12 +13,14 @@ import {
 import { Controllables, toControllable } from "./control";
 import {
   BotMessageRoot,
+  componentNameOf,
   MessageRootClient,
+  platformOf,
   type MessageRenderOptions,
   type RootSession,
 } from "./index";
 import type { BotMessageTarget, MessageTarget } from "./target";
-import { MessageTargetError } from "./target";
+import { MessageErrorCode, MessageRepair, MessageTargetError } from "./target";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry";
 import type { AnyComponent } from "../component";
 import type { HostSession } from "../host";
@@ -29,6 +32,8 @@ export class MessageMountError extends Schema.TaggedError<
 >()("MessageMountError", {
   message: Schema.String,
   cause: Schema.Defect(),
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
 }) {}
 
 /**
@@ -169,19 +174,15 @@ interface SessionBindable {
   setSession(session: RootSession): void;
 }
 
-const isSessionBindable = (value: unknown): value is SessionBindable => {
-  if (typeof value !== "object" || value === null || !("setSession" in value)) return false;
-  return typeof value.setSession === "function";
-};
+const isSessionBindable = (value: unknown): value is SessionBindable =>
+  Predicate.isObject(value) && typeof value["setSession"] === "function";
 
 interface Committable {
   readonly commit: () => void;
 }
 
-const isCommittable = (value: unknown): value is Committable => {
-  if (typeof value !== "object" || value === null || !("commit" in value)) return false;
-  return typeof value.commit === "function";
-};
+const isCommittable = (value: unknown): value is Committable =>
+  Predicate.isObject(value) && typeof value["commit"] === "function";
 
 /**
  * Bridges `Renderer.mount`'s conditional `PropsInput` limitation: the mount
@@ -190,16 +191,6 @@ const isCommittable = (value: unknown): value is Committable => {
  */
 const mountProps = (props: unknown): Component.PropsInput<unknown> =>
   props as Component.PropsInput<unknown>;
-
-const textField = (value: unknown, field: string): string | undefined => {
-  if (typeof value !== "object" || value === null) return undefined;
-  const found = Object.getOwnPropertyDescriptor(value, field)?.value;
-  return typeof found === "string" && found.length > 0 ? found : undefined;
-};
-
-const platformOf = (host: unknown): string => textField(host, "platform") ?? "unknown";
-
-const componentNameOf = (component: unknown): string => textField(component, "name") ?? "unknown";
 
 /**
  * Shared message lifecycle for node-based bot platforms.
@@ -260,6 +251,8 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
             new MessageMountError({
               message: "Message renderer stopped before it mounted",
               cause: Cause.squash(cause),
+              code: MessageErrorCode.mount,
+              repair: MessageRepair.mount,
             }),
           ).pipe(Effect.andThen(Effect.failCause(cause))),
         ),

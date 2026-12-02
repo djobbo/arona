@@ -580,3 +580,50 @@ describe("lease protocol", () => {
     );
   });
 });
+
+/* -------------------------------------------------------------------------- */
+/* Witness coverage                                                           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A property whose antecedent never occurs is vacuously true. Checking that the
+ * operation generator reaches every modelled operation is the cheap mechanical
+ * version of "did this test actually run the branch it claims to?"
+ */
+describe("operation coverage", () => {
+  const expected = [
+    "acquire",
+    "advance",
+    "attach",
+    "close",
+    "create",
+    "get",
+    "release",
+    "renew",
+    "setState",
+    "sweep",
+    "update",
+  ];
+
+  it("the arbitrary reaches every modelled operation", () => {
+    const seen = new Set<string>();
+    fc.assert(
+      fc.property(fc.array(opArb, { maxLength: 20 }), (ops) => {
+        for (const op of ops) seen.add(op._tag);
+        return true;
+      }),
+    );
+    expect([...seen].sort()).toEqual(expected);
+  });
+
+  it("the machine tables expose every declared event", () => {
+    expect(sessionMachine.events).toEqual([
+      "stateStored",
+      "interactionStored",
+      "messageAttached",
+      "close",
+      "sweep",
+    ]);
+    expect(targetMachine.events).toEqual(["drain", "sent", "failed", "close"]);
+  });
+});

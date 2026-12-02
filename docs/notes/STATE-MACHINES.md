@@ -111,3 +111,22 @@ connection and returns a `Succeeded`/`Failed` outcome in the machine context.
 Leaving `connecting` interrupts that actor, so a late gateway result cannot
 overwrite a destroyed or retried login. `login` itself waits on a terminal
 snapshot (`ready`, `failed` or `destroyed`) rather than a separate `Deferred`.
+
+## Buffered interaction
+
+A session interaction can arrive while another process holds the writer lease.
+It used to be dropped immediately ("session is busy; retry the interaction"),
+which loses a press the user already made. The wait is now explicit:
+
+```
+   idle ──arrive──▶ waiting ──start──▶ running ──finish──▶ idle
+                       │
+                       └──expire──▶ idle
+```
+
+`withLeaseWithin` runs the `waiting` state until a deadline (1 second by
+default, configurable through `interactionWindowMs` and `interactionRetryMs`).
+`start` means the lease was acquired and the handler runs; `expire` means the
+window closed and the press is dropped with a warning. The deadline is well
+inside Discord's three-second callback budget, so waiting is safer than losing
+the action.

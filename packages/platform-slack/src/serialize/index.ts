@@ -8,23 +8,7 @@ import type {
   SectionBlock,
   TextObject,
 } from "@slack/types";
-import { type BotNode } from "@arona/core";
-
-const stringValue = (node: BotNode, name: string): string | undefined => {
-  const found = node.props[name] ?? node.attrs[name];
-  if (typeof found === "string") return found;
-  if (typeof found === "number" || typeof found === "boolean") {
-    return String(found);
-  }
-  return undefined;
-};
-
-const booleanValue = (node: BotNode, name: string): boolean | undefined => {
-  const found = node.props[name] ?? node.attrs[name];
-  if (found === undefined || found === null) return undefined;
-  if (typeof found === "boolean") return found;
-  return found !== "false";
-};
+import { type BotNode, booleanValue, stringValue } from "@arona/core";
 
 const textOf = (node: BotNode): string => node.textContent();
 

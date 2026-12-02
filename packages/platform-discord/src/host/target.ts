@@ -1,5 +1,12 @@
-import { type BotMessageTarget, MessageTargetError, makeBotMessageTarget } from "@arona/core";
-import { Effect } from "effect";
+import {
+  type BotMessageTarget,
+  MessageErrorCode,
+  MessageRepair,
+  type MessageTargetError,
+  makeBotMessageTarget,
+  messageTargetError,
+} from "@arona/core";
+import { Effect, Predicate } from "effect";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import type {
@@ -16,25 +23,22 @@ import type { InteractionRef, MessageRenderOptions, MessageSnapshot } from "../t
 const MESSAGE_FLAGS = MessageFlags.IsComponentsV2;
 const EPHEMERAL_FLAG = MessageFlags.Ephemeral;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
 const isInteraction = (ref: unknown): ref is DiscordInteraction =>
-  isRecord(ref) && typeof ref["isRepliable"] === "function" && "reply" in ref;
+  Predicate.isObject(ref) && typeof ref["isRepliable"] === "function" && "reply" in ref;
 
 const isMessage = (ref: unknown): ref is DiscordMessage =>
-  !isInteraction(ref) && isRecord(ref) && "edit" in ref && "reply" in ref;
+  !isInteraction(ref) && Predicate.isObject(ref) && "edit" in ref && "reply" in ref;
 
 const isSendable = (
   ref: unknown,
 ): ref is {
   send(payload: ReplyPayload): Effect.Effect<DiscordMessage, DiscordMessageError>;
-} => isRecord(ref) && "send" in ref;
+} => Predicate.isObject(ref) && "send" in ref;
 
 const messageOfResponse = (response: unknown): DiscordMessage | undefined => {
-  if (!isRecord(response)) return undefined;
+  if (!Predicate.isObject(response)) return undefined;
   const resource = response["resource"];
-  if (!isRecord(resource)) return undefined;
+  if (!Predicate.isObject(resource)) return undefined;
   const message = resource["message"];
   if (isMessage(message)) return message;
   return isMessage(response) ? response : undefined;
@@ -50,7 +54,7 @@ type ReplyPayload = {
 const targetError =
   (message: string) =>
   (error: DiscordMessageError): MessageTargetError =>
-    new MessageTargetError({ message, cause: error });
+    messageTargetError(message, error, MessageErrorCode.send, MessageRepair.send);
 
 /** The Discord message target for one rendered message. */
 export type DiscordMessageTarget = BotMessageTarget<DiscordMessage, MessageSnapshot>;
@@ -106,10 +110,10 @@ export const makeDiscordMessageTarget = (
               const message = messageOfResponse(response);
               return message === undefined
                 ? Effect.fail(
-                    new MessageTargetError({
-                      message: "Discord did not return a message",
-                      cause: new Error("Missing response message"),
-                    }),
+                    messageTargetError(
+                      "Discord did not return a message",
+                      new Error("Missing response message"),
+                    ),
                   )
                 : Effect.succeed(message);
             }),
@@ -117,10 +121,12 @@ export const makeDiscordMessageTarget = (
         }
 
         return Effect.fail(
-          new MessageTargetError({
-            message: "Unsupported Discord message reference",
-            cause: new Error("Unsupported reference"),
-          }),
+          messageTargetError(
+            "Unsupported Discord message reference",
+            new Error("Unsupported reference"),
+            MessageErrorCode.unsupported,
+            MessageRepair.unsupported,
+          ),
         );
       }
 
@@ -138,7 +144,10 @@ export const makeDiscordMessageTarget = (
   const target = makeBotMessageTarget<DiscordMessage, MessageSnapshot>({
     platform: "discord",
     send,
+    // The host computes this during its single commit walk. The fallback keeps
+    // a snapshot built by a caller without a fingerprint correct.
     fingerprint: (snapshot) =>
+      snapshot.fingerprint ??
       JSON.stringify({
         components: snapshot.components,
         files: snapshot.files.map((file) => file.name),

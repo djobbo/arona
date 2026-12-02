@@ -64,8 +64,13 @@ resume the message, and a stale interaction is rejected by the session version.
 
 Available stores:
 
-- `@arona/store-sqlite`: Node's built-in SQLite.
+- `@arona/store-sqlite`: Effect SQL with the node SQLite adapter.
 - `@arona/store-cloudflare`: D1 and KV for Workers.
+
+D1 and SQLite expose `consistency: "strong"`; KV exposes `"eventual"` because it
+has no atomic compare-and-set. Mounting a resumable session on KV fails with
+`SessionStoreInconsistent` rather than allowing two workers to overwrite each
+other; use D1 when concurrency matters.
 
 See [Resumable messages](../resumable-messages/) for the protocol and the
 store setup.

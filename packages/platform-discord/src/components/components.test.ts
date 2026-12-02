@@ -1,5 +1,5 @@
 import { UiSchema } from "effect/ui";
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import {
   ActionRow,
@@ -32,9 +32,6 @@ import { buildJsonModal as buildModal } from "../wire/json";
 import { mountMessage } from "../render";
 import { FakeChannel, asDiscordInteraction, findComponent } from "../testing";
 import * as Discord from "../vocabulary";
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
 
 describe("Discord components", () => {
   it("renders select menus with options and dispatches changes", async () => {
@@ -396,7 +393,7 @@ describe("new component helpers", () => {
     const modal = buildModal(modalNode);
     expect(modal.components?.map((component) => component.type)).toEqual([10, 18, 18, 18, 18, 18]);
     const labels = (modal.components ?? []).slice(1).flatMap((component) => {
-      if (!isRecord(component) || !isRecord(component["component"])) return [];
+      if (!Predicate.isObject(component) || !Predicate.isObject(component["component"])) return [];
       const type = component["component"]["type"];
       return typeof type === "number" ? [{ component: { type } }] : [];
     });

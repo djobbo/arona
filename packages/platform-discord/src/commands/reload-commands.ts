@@ -1,8 +1,9 @@
 import { TelemetryMetrics, count, withSpan, TelemetrySpans } from "@arona/core";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Predicate, Schema } from "effect";
 import { ApplicationCommandOptionType } from "../model";
 import { DiscordApplication } from "../client/core";
 import { DiscordRest, DiscordRestError, type DiscordRestShape } from "../rest";
+import { optionalField } from "../wire/optional";
 
 export interface ReloadCommandsOptions {
   /** Defaults to `DiscordApplication.clientId`. */
@@ -32,11 +33,8 @@ interface CommandJson {
   readonly options?: ReadonlyArray<CommandOptionJson>;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
 const isCommandJson = (value: unknown): value is CommandJson =>
-  isRecord(value) &&
+  Predicate.isObject(value) &&
   typeof value["name"] === "string" &&
   (value["options"] === undefined || Array.isArray(value["options"]));
 
@@ -133,12 +131,6 @@ export const fetchGuildName = ({
     );
   });
 
-const optionalEntry = <Key extends string, Value>(
-  key: Key,
-  value: Value | undefined,
-): { [K in Key]?: Value } =>
-  value === undefined ? {} : ({ [key]: value } as { [K in Key]?: Value });
-
 const commandTarget = (
   guildName: string | undefined,
   devGuildId: Option.Option<string> | undefined,
@@ -157,9 +149,9 @@ const commandAttributes = (
 ): Readonly<Record<string, unknown>> => ({
   "messaging.system": "discord",
   "arona.commands.count": options.commands.length,
-  ...optionalEntry("arona.commands", summaries.length === 0 ? undefined : summaries.join(", ")),
-  ...optionalEntry("arona.guild.id", devGuildId),
-  ...optionalEntry("arona.guild.name", guildName),
+  ...optionalField("arona.commands", summaries.length === 0 ? undefined : summaries.join(", ")),
+  ...optionalField("arona.guild.id", devGuildId),
+  ...optionalField("arona.guild.name", guildName),
 });
 
 const plural = (count: number): string => (count === 1 ? "" : "s");

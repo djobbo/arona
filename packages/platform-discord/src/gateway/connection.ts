@@ -1,18 +1,8 @@
 import { layer as discordConfigLayer } from "dfx/DiscordConfig";
 import { DiscordGateway, DiscordLive } from "dfx/gateway";
 import * as Discord from "dfx/types";
-import {
-  Context,
-  Deferred,
-  Duration,
-  Effect,
-  Layer,
-  PubSub,
-  Redacted,
-  Ref,
-  Schema,
-  Stream,
-} from "effect";
+import { makeEventBus } from "@arona/core";
+import { Context, Deferred, Duration, Effect, Layer, Redacted, Ref, Schema, Stream } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as Socket from "effect/socket/Socket";
 
@@ -44,10 +34,16 @@ export class GatewayError extends Schema.TaggedError<
 >()("GatewayError", {
   message: Schema.String,
   cause: Schema.Defect(),
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
 }) {}
 
-export const gatewayError = (message: string, cause?: unknown): GatewayError =>
-  new GatewayError({ message, cause: cause ?? new Error(message) });
+export const gatewayError = (
+  message: string,
+  cause?: unknown,
+  code: string = "gateway/connect",
+  repair: string = "Check the token, intents and network; the client can retry login.",
+): GatewayError => new GatewayError({ message, cause: cause ?? new Error(message), code, repair });
 
 const isDispatchPayload = (payload: Discord.GatewayReceivePayload): payload is GatewayDispatch =>
   payload.op === Discord.GatewayOpcodes.Dispatch;
@@ -78,11 +74,16 @@ export class GatewayService extends Context.Service<GatewayService, GatewayServi
     Layer.effect(
       GatewayService,
       Effect.gen(function* () {
-        const events = yield* PubSub.unbounded<GatewayDispatch>();
+        const events = yield* makeEventBus<GatewayDispatch>({
+          // Losing an interaction or a user message is much worse than dropping
+          // a state dispatch such as presence or typing.
+          isCritical: (dispatch) =>
+            dispatch.t === Discord.GatewayDispatchEvents.InteractionCreate ||
+            dispatch.t === Discord.GatewayDispatchEvents.MessageCreate,
+        });
         const ready = yield* Deferred.make<GatewayReady, GatewayError>();
         const gatewayRef = yield* Ref.make<GatewayConnection | undefined>(undefined);
         const readyTimeout = options.readyTimeout ?? Duration.seconds(30);
-        yield* Effect.addFinalizer(() => PubSub.shutdown(events));
 
         const config = discordConfigLayer({
           token: options.token,
@@ -105,7 +106,7 @@ export class GatewayService extends Context.Service<GatewayService, GatewayServi
                   if (dispatch.t === Discord.GatewayDispatchEvents.Ready) {
                     yield* Deferred.succeed(ready, dispatch.d);
                   }
-                  yield* PubSub.publish(events, dispatch);
+                  yield* events.publish(dispatch);
                 }),
               ),
               Effect.forkScoped,
@@ -121,7 +122,7 @@ export class GatewayService extends Context.Service<GatewayService, GatewayServi
         yield* Effect.forkScoped(run);
 
         return GatewayService.of({
-          events: Stream.fromPubSub(events),
+          events: events.events,
           ready: Effect.timeoutOrElse(Deferred.await(ready), {
             duration: readyTimeout,
             orElse: () => Effect.fail(gatewayError("Gateway did not become ready")),

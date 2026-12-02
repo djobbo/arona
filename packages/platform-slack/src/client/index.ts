@@ -1,4 +1,4 @@
-import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
+import { TelemetryMetrics, TelemetrySpans, count, makeEventBus, withSpan } from "@arona/core";
 import { App, type AppOptions } from "@slack/bolt";
 import { MessageRootClient, type MessageRootClientShape } from "@arona/core";
 import {
@@ -8,7 +8,7 @@ import {
   Effect,
   Layer,
   ManagedRuntime,
-  PubSub,
+  Predicate,
   Redacted,
   Ref,
   Schema,
@@ -30,6 +30,8 @@ export class SlackClientError extends Schema.TaggedError<
   operation: Schema.String,
   message: Schema.String,
   cause: Schema.Defect(),
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
 }) {}
 
 /**
@@ -81,15 +83,10 @@ const resolveAppOptions = (options: AronaSlackClientOptions): AppOptions => {
 };
 
 const isSlackActionPayload = (value: unknown): value is SlackActionPayload =>
-  typeof value === "object" &&
-  value !== null &&
-  "action" in value &&
-  typeof value.action === "object" &&
-  value.action !== null &&
-  "action_id" in value.action &&
-  typeof value.action.action_id === "string" &&
-  "ack" in value &&
-  typeof value.ack === "function";
+  Predicate.isObject(value) &&
+  Predicate.isObject(value["action"]) &&
+  Predicate.isString(value["action"]["action_id"]) &&
+  typeof value["ack"] === "function";
 
 export class SlackWebClient extends Context.Service<SlackWebClient, SlackWebClientShape>()(
   "@arona/platform-slack/SlackWebClient",
@@ -120,7 +117,14 @@ const makeWebClient = (app: App, timeout: Duration.Duration): SlackWebClientShap
   ): Effect.Effect<A, SlackClientError> =>
     Effect.tryPromise({
       try: run,
-      catch: (cause) => new SlackClientError({ operation, message: `${label} failed`, cause }),
+      catch: (cause) =>
+        new SlackClientError({
+          operation,
+          message: `${label} failed`,
+          cause,
+          code: "slack/client",
+          repair: "Check the bot token and scopes, then retry the Slack call.",
+        }),
     }).pipe(
       Effect.timeoutOrElse({
         duration: timeout,
@@ -130,6 +134,9 @@ const makeWebClient = (app: App, timeout: Duration.Duration): SlackWebClientShap
               operation,
               message: `${label} timed out after ${Duration.toMillis(timeout)}ms`,
               cause: new Error("Slack provider timeout"),
+              code: "slack/timeout",
+              repair:
+                "Increase SlackClientTimeout or check network reachability; the timeout stops the wait, not the remote call.",
             }),
           ),
       }),
@@ -192,8 +199,13 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
           idsByRoot.set(root.uuid, ids);
           for (const id of ids) byActionId.set(id, root);
         };
-        const messages = yield* PubSub.unbounded<SlackMessageEvent>();
-        yield* Effect.addFinalizer(() => PubSub.shutdown(messages));
+        // Slack actions are handled before this bus; the stream only carries
+        // message events, so coalescing under backpressure never drops an
+        // interaction.
+        const messages = yield* makeEventBus<SlackMessageEvent>({
+          capacity: 1_024,
+          isCritical: () => false,
+        });
         const webClient = makeWebClient(app, timeout);
 
         let slackClient: AronaSlackClientShape;
@@ -299,7 +311,7 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
 
         app.message(/.*/, (args) => {
           const message = (args as { readonly message: SlackMessageEvent }).message;
-          return runBolt(PubSub.publish(messages, message).pipe(Effect.asVoid));
+          return runBolt(messages.publish(message));
         });
 
         app.action(/.*/, (args) => {
@@ -321,7 +333,7 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
 
         const client: AronaSlackClientShape = {
           webClient,
-          messages: Stream.fromPubSub(messages),
+          messages: messages.events,
           handleAction,
           start: withSpan(
             Effect.gen(function* () {

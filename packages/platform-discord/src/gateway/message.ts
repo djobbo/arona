@@ -5,22 +5,6 @@ import type { DiscordMember } from "../model";
 import type { DiscordPayload, DiscordRestShape } from "../rest";
 import { RestMessage } from "../http";
 
-interface RawMessage {
-  readonly id?: string | undefined;
-  readonly channel_id?: string | undefined;
-  readonly guild_id?: string | undefined;
-  readonly content?: string | undefined;
-  readonly author?:
-    | {
-        readonly id?: string | undefined;
-        readonly username?: string | undefined;
-        readonly bot?: boolean | undefined;
-      }
-    | undefined;
-  readonly member?: unknown;
-  readonly flags?: number | undefined;
-}
-
 const RawMessageSchema = Schema.Struct({
   id: Schema.optional(Schema.String),
   channel_id: Schema.optional(Schema.String),
@@ -36,6 +20,8 @@ const RawMessageSchema = Schema.Struct({
   member: Schema.optional(Schema.Unknown),
   flags: Schema.optional(Schema.Finite),
 });
+
+type RawMessage = typeof RawMessageSchema.Type;
 
 /** Validates a gateway payload before it is exposed as a message. */
 const rawMessageOf = (value: unknown): RawMessage =>

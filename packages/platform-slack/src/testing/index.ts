@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import type { KnownBlock } from "@slack/types";
 import type { ChatPostMessageResponse, ChatUpdateResponse } from "@slack/web-api";
 import type {
@@ -44,31 +44,28 @@ export const blocksOf = (
   request: SlackPostMessageRequest | SlackUpdateRequest | undefined,
 ): ReadonlyArray<KnownBlock> => request?.blocks ?? [];
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-const hasString = (record: Record<string, unknown>, key: string): boolean =>
-  typeof record[key] === "string";
+const hasString = (record: { readonly [key: PropertyKey]: unknown }, key: PropertyKey): boolean =>
+  Predicate.isString(record[key]);
 
 const isSlackAction = (value: unknown): boolean =>
-  isRecord(value) && hasString(value, "type") && hasString(value, "action_id");
+  Predicate.isObject(value) && hasString(value, "type") && hasString(value, "action_id");
 
 const isSlackActionBody = (value: unknown): boolean =>
-  isRecord(value) &&
+  Predicate.isObject(value) &&
   value["type"] === "block_actions" &&
-  isRecord(value["user"]) &&
+  Predicate.isObject(value["user"]) &&
   hasString(value["user"], "id") &&
   hasString(value["user"], "username");
 
-const hasActionHandlers = (value: Record<string, unknown>): boolean =>
+const hasActionHandlers = (value: { readonly [key: PropertyKey]: unknown }): boolean =>
   typeof value["ack"] === "function" &&
   typeof value["respond"] === "function" &&
   typeof value["say"] === "function";
 
 const isSlackActionPayload = (value: unknown): value is SlackActionPayload =>
-  isRecord(value) &&
+  Predicate.isObject(value) &&
   isSlackAction(value["action"]) &&
-  isRecord(value["payload"]) &&
+  Predicate.isObject(value["payload"]) &&
   isSlackActionBody(value["body"]) &&
   hasActionHandlers(value);
 

@@ -7,7 +7,7 @@ import {
   MessageSessionStore,
   SessionStoreError,
   nowMillis,
-  type MessageSessionStoreShape,
+  type StrongMessageSessionStore,
 } from "./schema";
 
 export {
@@ -22,20 +22,35 @@ export {
   SessionAlreadyExists,
   SessionClosed,
   SessionConflict,
+  SessionErrorCode,
   SessionExpired,
   SessionLeaseLost,
   SessionMessageRef,
   SessionNotFound,
+  SessionRepair,
   SessionStoreError,
+  SessionStoreInconsistent,
+  asStrongStore,
   encodeInteractionId,
+  isStrongStore,
   makeSessionId,
+  nowMillis,
   parseInteractionId,
+  sessionAlreadyExists,
+  sessionClosed,
+  sessionConflict,
+  sessionExpired,
+  sessionLeaseLost,
+  sessionNotFound,
   sessionPageLimit,
+  storeError,
+  type Consistency,
   type MessageSession,
   type MessageSessionStoreShape,
   type SessionPage,
   type SessionPageOptions,
   type SessionSweepPage,
+  type StrongMessageSessionStore,
 } from "./schema";
 
 export {
@@ -44,7 +59,10 @@ export {
   advanceError,
   advanceSession,
   checkSessionMutable,
+  isActive,
 } from "./advance";
+
+export { applySqlSessionSchema, migrateSqlSessionStore, sqlSessionStore } from "./sql";
 
 /** A per-process store, useful for tests and a single gateway. */
 export const layerMemory = (
@@ -55,7 +73,7 @@ export const layerMemory = (
 /** A memory store with an injected clock, for deterministic tests. */
 export const makeMemoryStore = (
   clock: () => number = nowMillis,
-): Effect.Effect<MessageSessionStoreShape> => memoryStore(clock);
+): Effect.Effect<StrongMessageSessionStore> => memoryStore(clock);
 
 /** A directory of JSON session files. */
 export const layerFile = (
@@ -68,5 +86,5 @@ export const layerFile = (
 export const makeFileStore = (
   directory: string,
   clock: () => number = nowMillis,
-): Effect.Effect<MessageSessionStoreShape, SessionStoreError, FileSystemService | PathService> =>
+): Effect.Effect<StrongMessageSessionStore, SessionStoreError, FileSystemService | PathService> =>
   fileStore(directory, clock);

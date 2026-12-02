@@ -1,3 +1,4 @@
+import { stringValue } from "@arona/core";
 import type { DiscordAttachment, DiscordInteraction } from "../model";
 import type { DiscordNode } from "../node";
 import type { ModalSubmitValues } from "../types";
@@ -21,13 +22,6 @@ export const inputCustomId = (node: DiscordNode): string =>
   node.customId ?? stringValue(node, "customId") ?? node.id;
 
 const fieldName = (node: DiscordNode): string => stringValue(node, "name") ?? inputCustomId(node);
-
-const stringValue = (node: DiscordNode, name: string): string | undefined => {
-  const found = node.props[name] ?? node.attrs[name];
-  if (typeof found === "string") return found;
-  if (typeof found === "number" || typeof found === "boolean") return String(found);
-  return undefined;
-};
 
 const collectionKeys = (
   collection: { keys(): IterableIterator<string> } | null | undefined,
@@ -111,11 +105,13 @@ export const modalValues = (
   return { values, selections, mentionables, checkboxes, radioGroups, files };
 };
 
-/** Collects every modal in a rendered tree. */
-export const collectModals = (root: DiscordNode): DiscordNode[] => {
-  const out: DiscordNode[] = [];
-  for (const node of root.descendants()) {
-    if (node.tag === "modal") out.push(node);
-  }
-  return out;
-};
+/**
+ * Collects every modal in a rendered tree.
+ *
+ * `nodes` is the host's pre-order list when it already walked the tree; the
+ * filter keeps document order, so a commit needs one traversal, not two.
+ */
+export const collectModals = (
+  root: DiscordNode,
+  nodes: ReadonlyArray<DiscordNode> = [...root.descendants()],
+): DiscordNode[] => nodes.filter((node) => node.tag === "modal");

@@ -54,6 +54,41 @@ export const InteractionIdParts = Schema.Struct({
 });
 export type InteractionIdParts = typeof InteractionIdParts.Type;
 
+/**
+ * Stable, machine-readable codes for session failures.
+ *
+ * Codes are for logs, metrics and API responses; the tag names and messages
+ * stay free to change. Pair every code with {@link SessionRepair}.
+ */
+export const SessionErrorCode = {
+  store: "session/store",
+  notFound: "session/not-found",
+  conflict: "session/conflict",
+  alreadyExists: "session/already-exists",
+  closed: "session/closed",
+  expired: "session/expired",
+  leaseLost: "session/lease-lost",
+  inconsistentStore: "session/inconsistent-store",
+} as const;
+
+export type SessionErrorCode = (typeof SessionErrorCode)[keyof typeof SessionErrorCode];
+
+/**
+ * What a caller should do next. This is the "information scent" half of an
+ * error: the tag says what failed, this says where to go.
+ */
+export const SessionRepair = {
+  store: "Check the store connection and retry the operation.",
+  notFound: "Start a new session or resume from the stored message id.",
+  conflict:
+    "Re-read the session and retry against the stored version; the client heals automatically.",
+  alreadyExists: "Use a new session id or resume the existing session.",
+  closed: "Mount a new message; a closed session cannot be mutated.",
+  expired: "Start a new session; sweep may remove the expired record.",
+  leaseLost: "Another writer holds the session; retry after its lease expires.",
+  inconsistentStore: "Use a store with compare-and-set (SQLite or D1) for resumable sessions.",
+} as const;
+
 /** A store could not complete an operation. */
 export class SessionStoreError extends Schema.TaggedError<
   SessionStoreError,
@@ -61,6 +96,8 @@ export class SessionStoreError extends Schema.TaggedError<
 >()("SessionStoreError", {
   message: Schema.String,
   cause: Schema.optional(Schema.Defect()),
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
 }) {}
 
 /** A session id was not found. */
@@ -69,6 +106,8 @@ export class SessionNotFound extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SessionNotFound", {
   id: Schema.String,
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
 }) {}
 
 /** The caller's expected version is not the stored version. */
@@ -79,6 +118,8 @@ export class SessionConflict extends Schema.TaggedError<
   id: Schema.String,
   expected: Schema.Int,
   actual: Schema.Int,
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
 }) {}
 
 /** A new session reused an existing id. */
@@ -87,6 +128,8 @@ export class SessionAlreadyExists extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SessionAlreadyExists", {
   id: Schema.String,
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
 }) {}
 
 /** The session is closed and rejects mutations. */
@@ -95,6 +138,8 @@ export class SessionClosed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SessionClosed", {
   id: Schema.String,
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
 }) {}
 
 /** The session has expired but `sweep` has not removed it yet. */
@@ -104,6 +149,8 @@ export class SessionExpired extends Schema.TaggedError<
 >()("SessionExpired", {
   id: Schema.String,
   expiresAt: Schema.Finite,
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
 }) {}
 
 /** The interaction lost its writer lease before it could store state. */
@@ -113,6 +160,24 @@ export class SessionLeaseLost extends Schema.TaggedError<
 >()("SessionLeaseLost", {
   id: Schema.String,
   owner: Schema.String,
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
+}) {}
+
+/**
+ * The store cannot honor the session protocol.
+ *
+ * KV is eventually consistent and has no atomic compare-and-set, so a
+ * concurrent writer can overwrite another. Mounting a resumable session with
+ * leases on such a store is refused instead of silently corrupting state.
+ */
+export class SessionStoreInconsistent extends Schema.TaggedError<
+  SessionStoreInconsistent,
+  { readonly brand: unique symbol }
+>()("SessionStoreInconsistent", {
+  consistency: Schema.String,
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
 }) {}
 
 export type MutationError =
@@ -122,6 +187,9 @@ export type MutationError =
   | SessionClosed
   | SessionExpired
   | SessionLeaseLost;
+
+/** The consistency a store can offer a concurrent writer. */
+export type Consistency = "strong" | "eventual";
 
 /** Default rows returned by a session page. */
 export const DEFAULT_SESSION_PAGE_LIMIT = 100;
@@ -157,6 +225,11 @@ export const sessionPageLimit = (limit: number | undefined): number => {
 
 /** The service shape of a message session store. */
 export interface MessageSessionStoreShape {
+  /**
+   * `strong` stores provide compare-and-set; `eventual` stores (KV) do not and
+   * must not be used for concurrent writers.
+   */
+  readonly consistency: Consistency;
   create(session: MessageSession): Effect.Effect<void, SessionStoreError | SessionAlreadyExists>;
   get(id: string): Effect.Effect<Option.Option<MessageSession>, SessionStoreError>;
   /**
@@ -259,7 +332,89 @@ export const parseInteractionId = (
 };
 
 export const storeError = (message: string, cause: unknown): SessionStoreError =>
-  new SessionStoreError({ message, cause });
+  new SessionStoreError({
+    message,
+    cause,
+    code: SessionErrorCode.store,
+    repair: SessionRepair.store,
+  });
+
+/** A store that carries a strong consistency guarantee. */
+export type StrongMessageSessionStore = MessageSessionStoreShape & {
+  readonly consistency: "strong";
+};
+
+/** Whether the store can serialize concurrent writers. */
+export const isStrongStore = (
+  store: MessageSessionStoreShape,
+): store is StrongMessageSessionStore => store.consistency === "strong";
+
+/**
+ * Narrows a store to one that supports the lease/CAS protocol.
+ *
+ * The lease path is typed against {@link StrongMessageSessionStore}, so a
+ * direct caller with an eventual store gets a type error. This runtime check
+ * covers stores read from the context, where the service type is wide.
+ */
+export const asStrongStore = (
+  store: MessageSessionStoreShape,
+): Effect.Effect<StrongMessageSessionStore, SessionStoreInconsistent> =>
+  isStrongStore(store)
+    ? Effect.succeed(store)
+    : Effect.fail(
+        new SessionStoreInconsistent({
+          consistency: store.consistency,
+          code: SessionErrorCode.inconsistentStore,
+          repair: SessionRepair.inconsistentStore,
+        }),
+      );
+
+/** Builds a session error with its code and repair hint. */
+export const sessionNotFound = (id: string): SessionNotFound =>
+  new SessionNotFound({
+    id,
+    code: SessionErrorCode.notFound,
+    repair: SessionRepair.notFound,
+  });
+
+export const sessionConflict = (id: string, expected: number, actual: number): SessionConflict =>
+  new SessionConflict({
+    id,
+    expected,
+    actual,
+    code: SessionErrorCode.conflict,
+    repair: SessionRepair.conflict,
+  });
+
+export const sessionAlreadyExists = (id: string): SessionAlreadyExists =>
+  new SessionAlreadyExists({
+    id,
+    code: SessionErrorCode.alreadyExists,
+    repair: SessionRepair.alreadyExists,
+  });
+
+export const sessionClosed = (id: string): SessionClosed =>
+  new SessionClosed({
+    id,
+    code: SessionErrorCode.closed,
+    repair: SessionRepair.closed,
+  });
+
+export const sessionExpired = (id: string, expiresAt: number): SessionExpired =>
+  new SessionExpired({
+    id,
+    expiresAt,
+    code: SessionErrorCode.expired,
+    repair: SessionRepair.expired,
+  });
+
+export const sessionLeaseLost = (id: string, owner: string): SessionLeaseLost =>
+  new SessionLeaseLost({
+    id,
+    owner,
+    code: SessionErrorCode.leaseLost,
+    repair: SessionRepair.leaseLost,
+  });
 
 /** Uses Effect's DateTime module rather than the ambient `Date` clock. */
 export const nowMillis = (): number => DateTime.toEpochMillis(DateTime.nowUnsafe());

@@ -24,8 +24,9 @@ The D1 schema lives in
 `packages/store-cloudflare/migrations/0001_message_sessions.sql`. Apply it with
 Wrangler's migration flow, or let Alchemy apply it on deploy.
 
-If you prefer runtime setup, `migrateD1(db)` applies the same statements.
-Prefer deploy-time migrations in production.
+If you prefer runtime setup, `openD1(env.DB)` yields a scoped Effect SQL client
+and `migrateD1(client)` applies the same statements. Prefer deploy-time
+migrations in production.
 
 ## Alchemy v2
 

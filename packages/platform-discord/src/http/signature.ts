@@ -1,13 +1,8 @@
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
+import { Hex } from "effect/encoding";
 
-const hexToBytes = (hex: string): Uint8Array<ArrayBuffer> => {
-  if (hex.length % 2 !== 0) throw new Error("Invalid hex string");
-  const out = new Uint8Array(new ArrayBuffer(hex.length / 2));
-  for (let index = 0; index < out.length; index++) {
-    out[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
-  }
-  return out;
-};
+const hexToBytes = (hex: string): Uint8Array<ArrayBuffer> =>
+  Hex.decode(hex).pipe(Result.getOrThrow) as Uint8Array<ArrayBuffer>;
 
 /**
  * Ed25519 verification for Discord's interaction headers.

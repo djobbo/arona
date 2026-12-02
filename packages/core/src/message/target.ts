@@ -1,12 +1,30 @@
-import { Cause, Deferred, Effect, Exit, Schema, Semaphore, type Scope } from "effect";
+import { Cause, Deferred, Effect, Exit, Latch, Schema, Semaphore, type Scope } from "effect";
 import {
   targetMachine,
   targetModeMachine,
-  transition,
+  transitionOrThrow,
   type TargetMode,
   type TargetState,
 } from "../state-machine";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry";
+
+/** Stable codes for message failures. */
+export const MessageErrorCode = {
+  send: "message/send",
+  closed: "message/closed",
+  mount: "message/mount",
+  unsupported: "message/unsupported",
+} as const;
+
+export type MessageErrorCode = (typeof MessageErrorCode)[keyof typeof MessageErrorCode];
+
+/** What a caller can do about a message failure. */
+export const MessageRepair = {
+  send: "Retry the edit; a failed send does not advance the message version.",
+  closed: "Mount a new message; a closed target cannot send.",
+  mount: "Check the application layer and the component tree, then mount again.",
+  unsupported: "Use a URL or the Node profile that supports uploaded files.",
+} as const;
 
 /** A target could not create or edit a platform message. */
 export class MessageTargetError extends Schema.TaggedError<
@@ -15,7 +33,23 @@ export class MessageTargetError extends Schema.TaggedError<
 >()("MessageTargetError", {
   message: Schema.String,
   cause: Schema.Defect(),
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
 }) {}
+
+/** Builds a target error with its code and repair hint. */
+export const messageTargetError = (
+  message: string,
+  cause?: unknown,
+  code: string = MessageErrorCode.send,
+  repair: string = MessageRepair.send,
+): MessageTargetError =>
+  new MessageTargetError({
+    message,
+    cause: cause ?? new Error(message),
+    code,
+    repair,
+  });
 
 /** What a platform target must provide to the shared message lifecycle. */
 export interface MessageTarget<Message, Snapshot> {
@@ -69,8 +103,12 @@ export interface BotMessageTargetOptions<Message, Snapshot> {
   readonly platform: string;
   /** Creates the first message or edits the existing one. */
   readonly send: (snapshot: Snapshot) => Effect.Effect<Message, MessageTargetError>;
-  /** A stable string used to skip snapshots that produce no visible change. */
-  readonly fingerprint: (snapshot: Snapshot) => string;
+  /**
+   * A stable string used to skip snapshots that produce no visible change.
+   * Defaults to `JSON.stringify`; hosts that already walked their tree should
+   * pass the structural fingerprint they computed.
+   */
+  readonly fingerprint?: ((snapshot: Snapshot) => string) | undefined;
   /** Continues an existing message instead of creating one. */
   readonly seed?: { readonly message: Message; readonly skipInitial?: boolean } | undefined;
 }
@@ -99,13 +137,15 @@ export const makeBotMessageTarget = <Message, Snapshot>(
   let skipInitial = options.seed === undefined ? false : (options.seed.skipInitial ?? true);
   let started = false;
   let pendingFailure: MessageTargetError | null = null;
-  let idleWaiters: Array<Deferred.Deferred<void>> = [];
+  let idleLatch = Latch.makeUnsafe(false);
   let mode: TargetMode = "live";
   let resumeLatch: Deferred.Deferred<void> | null = null;
   // A paused repaint must not overlap the edit already in flight. Both paths
   // take this permit, so a historical snapshot is sent after the live edit
   // settles and before the run loop can pick the next live one.
   const sendLock = Semaphore.makeUnsafe(1);
+  const fingerprintOf =
+    options.fingerprint ?? ((snapshot: Snapshot): string => JSON.stringify(snapshot));
 
   const wake = (): void => {
     const current = latch;
@@ -116,28 +156,19 @@ export const makeBotMessageTarget = <Message, Snapshot>(
 
   const isClosed = (): boolean => state === "closed";
 
+  const idle = (): boolean => state !== "sending" && latest === null && pendingFailure === null;
+
   const wakeIdle = (): void => {
-    if (state === "sending" || latest !== null || pendingFailure !== null) return;
-    const waiters = idleWaiters;
-    idleWaiters = [];
-    for (const waiter of waiters) Deferred.doneUnsafe(waiter, Effect.void);
+    if (!idle()) return;
+    const latch = idleLatch;
+    idleLatch = Latch.makeUnsafe(false);
+    Latch.openUnsafe(latch);
   };
 
   const awaitIdle: Effect.Effect<void> = Effect.suspend(() => {
-    if (state !== "sending" && latest === null && pendingFailure === null) return Effect.void;
-    const waiter = Deferred.makeUnsafe<void>();
-    idleWaiters.push(waiter);
-    if (state !== "sending" && latest === null && pendingFailure === null) {
-      idleWaiters = idleWaiters.filter((candidate) => candidate !== waiter);
-      Deferred.doneUnsafe(waiter, Effect.void);
-    }
-    return Deferred.await(waiter).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          idleWaiters = idleWaiters.filter((candidate) => candidate !== waiter);
-        }),
-      ),
-    );
+    if (idle()) return Effect.void;
+    const latch = idleLatch;
+    return Latch.await(latch);
   });
 
   const awaitWork: Effect.Effect<void> = Effect.suspend(() => {
@@ -196,7 +227,7 @@ export const makeBotMessageTarget = <Message, Snapshot>(
     });
 
   const finishSending = (event: "sent" | "failed"): void => {
-    if (state === "sending") state = transition(targetMachine, state, event) ?? "idle";
+    if (state === "sending") state = transitionOrThrow(targetMachine, state, event);
     wakeIdle();
   };
 
@@ -236,13 +267,13 @@ export const makeBotMessageTarget = <Message, Snapshot>(
   };
 
   const pause = (): void => {
-    if (state === "closed") return;
-    mode = transition(targetModeMachine, mode, "pause") ?? "paused";
+    if (state === "closed" || mode === "paused") return;
+    mode = transitionOrThrow(targetModeMachine, mode, "pause");
   };
 
   const resume = (): void => {
-    if (state === "closed") return;
-    mode = transition(targetModeMachine, mode, "resume") ?? "live";
+    if (state === "closed" || mode === "live") return;
+    mode = transitionOrThrow(targetModeMachine, mode, "resume");
     const current = resumeLatch;
     resumeLatch = null;
     if (current !== null) Deferred.doneUnsafe(current, Effect.void);
@@ -250,10 +281,12 @@ export const makeBotMessageTarget = <Message, Snapshot>(
   };
 
   const closedBeforePaint = (): MessageTargetError =>
-    new MessageTargetError({
-      message: "Message closed before it could paint",
-      cause: new Error("Message target closed"),
-    });
+    messageTargetError(
+      "Message closed before it could paint",
+      new Error("Message target closed"),
+      MessageErrorCode.closed,
+      MessageRepair.closed,
+    );
 
   const paint = (snapshot: Snapshot): Effect.Effect<Message, MessageTargetError> =>
     sendLock.withPermits(1)(
@@ -268,7 +301,7 @@ export const makeBotMessageTarget = <Message, Snapshot>(
         // Paint is a send as far as `whenIdle` and the send lifecycle are
         // concerned, so a caller cannot observe the target as idle while the
         // historical snapshot is still in flight.
-        if (state === "idle") state = transition(targetMachine, state, "drain") ?? "sending";
+        if (state === "idle") state = transitionOrThrow(targetMachine, state, "drain");
         const exit = yield* Effect.exit(
           withSpan(options.send(snapshot), TelemetrySpans.messageSend, {
             kind: "client",
@@ -309,7 +342,7 @@ export const makeBotMessageTarget = <Message, Snapshot>(
 
   const close = (): void => {
     if (state === "closed") return;
-    state = transition(targetMachine, state, "close") ?? "closed";
+    state = transitionOrThrow(targetMachine, state, "close");
     latest = null;
     pendingFailure = null;
     if (!settled) {
@@ -317,10 +350,12 @@ export const makeBotMessageTarget = <Message, Snapshot>(
       Deferred.doneUnsafe(
         ready,
         Exit.fail(
-          new MessageTargetError({
-            message: "Message closed before it was created",
-            cause: new Error("Message target closed"),
-          }),
+          messageTargetError(
+            "Message closed before it was created",
+            new Error("Message target closed"),
+            MessageErrorCode.closed,
+            MessageRepair.closed,
+          ),
         ),
       );
     }
@@ -343,7 +378,7 @@ export const makeBotMessageTarget = <Message, Snapshot>(
         const failure = pendingFailure;
         if (failure !== null && latest === null) {
           pendingFailure = null;
-          if (state === "idle") state = transition(targetMachine, state, "drain") ?? "sending";
+          if (state === "idle") state = transitionOrThrow(targetMachine, state, "drain");
           yield* count(TelemetryMetrics.messageErrors, 1, {
             "messaging.system": options.platform,
             "messaging.operation": message === null ? "send" : "edit",
@@ -355,7 +390,7 @@ export const makeBotMessageTarget = <Message, Snapshot>(
 
         const snapshot = latest;
         if (snapshot === null) continue;
-        const fingerprint = options.fingerprint(snapshot);
+        const fingerprint = fingerprintOf(snapshot);
         if (consumeInitialSnapshot(fingerprint) || fingerprint === lastSent) {
           latest = null;
           wakeIdle();
@@ -363,7 +398,7 @@ export const makeBotMessageTarget = <Message, Snapshot>(
         }
         // Claim `sending` before dropping the queued snapshot, so `whenIdle`
         // cannot observe a gap where nothing looks in flight.
-        if (state === "idle") state = transition(targetMachine, state, "drain") ?? "sending";
+        if (state === "idle") state = transitionOrThrow(targetMachine, state, "drain");
         latest = null;
         yield* sendSnapshot(snapshot, fingerprint);
       }
@@ -387,7 +422,7 @@ export const makeBotMessageTarget = <Message, Snapshot>(
     },
     get whenIdle() {
       return Effect.gen(function* () {
-        while (state === "sending" || latest !== null || pendingFailure !== null) {
+        while (!idle()) {
           yield* awaitIdle;
         }
       });

@@ -1,6 +1,6 @@
 // fallow-ignore-file unused-class-member -- renderer host contract called by effect/ui
 import type { Renderer, View } from "effect/ui";
-import { Deferred, Duration, Effect } from "effect";
+import { Duration, Effect, Latch } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { BotNode } from "../message/node";
 import { encodeInteractionId, MAX_INTERACTION_ID_LENGTH } from "../session";
@@ -39,7 +39,7 @@ export class BotHost implements Renderer.Host<BotNode> {
   #counter = 0;
   #session: HostSession | null = null;
   #commits = 0;
-  #waiters: Array<Deferred.Deferred<void>> = [];
+  #commitLatch = Latch.makeUnsafe(false);
 
   /** How many commits this host has completed. */
   get commits(): number {
@@ -84,10 +84,10 @@ export class BotHost implements Renderer.Host<BotNode> {
    * Returns a message when an id exceeds the platform limit. Callers surface
    * that message as a target failure instead of throwing from the renderer.
    */
-  prepareInteractionIds(): string | undefined {
+  prepareInteractionIds(nodes: ReadonlyArray<BotNode> = this.nodes()): string | undefined {
     let ordinal = 0;
     const keys = new Set<string>();
-    for (const node of this.container.descendants()) {
+    for (const node of nodes) {
       if (!this.#interactiveTags.has(node.tag)) continue;
       const explicit = node.explicitCustomId;
       if (this.#session === null) {
@@ -123,8 +123,8 @@ export class BotHost implements Renderer.Host<BotNode> {
    * Marks every interactive node disabled, so a painted copy shows the
    * state without offering controls that cannot route to a live root.
    */
-  freeze(): void {
-    for (const node of this.container.descendants()) {
+  freeze(nodes: ReadonlyArray<BotNode> = this.nodes()): void {
+    for (const node of nodes) {
       if (this.#interactiveTags.has(node.tag)) {
         node.props = { ...node.props, disabled: true };
       }
@@ -137,29 +137,34 @@ export class BotHost implements Renderer.Host<BotNode> {
    */
   protected recordCommit(): void {
     this.#commits++;
-    const waiters = this.#waiters;
-    this.#waiters = [];
-    for (const waiter of waiters) Deferred.doneUnsafe(waiter, Effect.void);
+    const latch = this.#commitLatch;
+    this.#commitLatch = Latch.makeUnsafe(false);
+    Latch.openUnsafe(latch);
   }
 
   /** Waits until a commit after `after` has run, or the timeout elapses. */
   waitForCommit(after: number, timeoutMs = 100): Effect.Effect<void> {
-    return Effect.suspend(() => {
-      if (this.#commits > after) return Effect.void;
-      const waiter = Deferred.makeUnsafe<void>();
-      this.#waiters.push(waiter);
-      return Deferred.await(waiter).pipe(
-        Effect.timeoutOrElse({
-          duration: Duration.millis(timeoutMs),
-          orElse: () => Effect.void,
-        }),
-        Effect.ensuring(
-          Effect.sync(() => {
-            this.#waiters = this.#waiters.filter((candidate) => candidate !== waiter);
-          }),
-        ),
-      );
-    });
+    return Effect.suspend(() =>
+      this.#commits > after
+        ? Effect.void
+        : Latch.await(this.#commitLatch).pipe(
+            Effect.timeoutOrElse({
+              duration: Duration.millis(timeoutMs),
+              orElse: () => Effect.void,
+            }),
+          ),
+    );
+  }
+
+  /**
+   * Every node in document order.
+   *
+   * Hosts walk the tree several times per commit (ids, routing, serialization).
+   * Taking one list and passing it to the other steps keeps those walks in
+   * sync and avoids re-traversing the whole tree for each concern.
+   */
+  nodes(): ReadonlyArray<BotNode> {
+    return [...this.container.descendants()];
   }
 
   createElement(tag: string): BotNode {

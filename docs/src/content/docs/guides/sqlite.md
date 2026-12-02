@@ -5,10 +5,10 @@ sidebar:
   order: 4
 ---
 
-`@arona/store-sqlite` is a `MessageSessionStore` on Node's built-in `node:sqlite`.
-It uses the same table and version checks as `@arona/store-cloudflare`'s D1
-store. A gateway process can restart and resume messages, and the version check
-rejects a stale interaction.
+`@arona/store-sqlite` is a `MessageSessionStore` on Effect SQL with the node
+SQLite adapter. It uses the same table and version checks as
+`@arona/store-cloudflare`'s D1 store. A gateway process can restart and resume
+messages, and the version check rejects a stale interaction.
 
 The package needs Node 22.18 or newer, which is the runtime Arona already requires.
 
@@ -46,19 +46,27 @@ The Rick and Morty example does this and reads the path from
 every open; pass `{ migrate: false }` to skip them.
 
 `openSqlite`, `migrateSqlite`, `sqliteSessionStore`, and `SqliteStore.layerFrom`
-remain available when you want to own the database lifetime yourself:
+remain available when you want to own the client lifetime yourself:
 
 ```ts
 import * as SqliteStore from "@arona/store-sqlite";
+import { Effect } from "effect";
 
-const db = SqliteStore.open(".arona/sessions.sqlite");
-yield * SqliteStore.migrate(db);
-const sessions = SqliteStore.make(db);
+const sessions =
+  yield *
+  Effect.scoped(
+    Effect.gen(function* () {
+      const sql = yield* SqliteStore.open(".arona/sessions.sqlite");
+      yield* SqliteStore.migrate(sql);
+      return SqliteStore.make(sql);
+    }),
+  );
 ```
 
-`openSqlite` creates parent directories, sets a busy timeout, and enables WAL
-for file databases. `SqliteStore.layerFrom(db, { migrate: true })` provides
-`MessageSessionStore` for an already-open database and does not close it.
+`openSqlite` creates parent directories, opens a scoped SQLite client, sets a
+busy timeout, and enables WAL for file databases. `SqliteStore.layerFrom(sql,
+{ migrate: true })` provides `MessageSessionStore` for an already-open client
+and does not close it.
 
 ## Schema
 

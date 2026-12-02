@@ -38,6 +38,33 @@ The TypeScript checker in `packages/core/src/invariants.property.test.ts` is a
 second, independent implementation: a plain-JavaScript reference lifecycle
 driven by fast-check. It also checks I7 and I13.
 
+## Consistency model
+
+The system is deliberately optimistic end-to-end. Name the linearization point
+so "eventually consistent" is a decision, not a surprise:
+
+| Store                  | `consistency` | Linearization point                          |
+| ---------------------- | ------------- | -------------------------------------------- |
+| memory (`layerMemory`) | `strong`      | one `Ref.modify` over sessions/index/leases  |
+| file (`layerFile`)     | `strong`      | temp-file rename after a local CAS check     |
+| SQLite / D1 (`sql`)    | `strong`      | the `UPDATE ... WHERE version = ?` statement |
+| KV (`layerKv`)         | `eventual`    | none; KV has no atomic compare-and-set       |
+
+Consequences:
+
+- A store write is the linearization point for a session. The platform message
+  is an eventually consistent projection of that write: the host paints the
+  optimistic version first and `recoverConflict` re-points it at the stored
+  version if a CAS fails (I6, I20).
+- Reads are read-your-writes locally until a conflict; `version` is monotonic
+  and is the only ordering token callers should compare.
+- `SessionStoreInconsistent` (`session/inconsistent-store`) is returned when the
+  lease path receives a store whose `consistency` is not `strong`. `withLeaseOn`
+  and `withLeaseWithin` are typed against `StrongMessageSessionStore`, and
+  `mountSessionMessage` narrows at the boundary, so KV cannot silently
+  overwrite a concurrent writer. KV remains usable for a single writer that
+  does not mount resumable sessions.
+
 ## Invariants that are conventions, not proofs
 
 - Effects are the unit of async work; stores never call each other.

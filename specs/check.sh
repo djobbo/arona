@@ -9,4 +9,7 @@ if [[ ! -f "$JAR" ]]; then
 fi
 
 JAVA_BIN="${JAVA_HOME:+$JAVA_HOME/bin/}java"
-exec "$JAVA_BIN" -cp "$JAR" tlc2.TLC -config SessionStore.cfg SessionStore.tla
+# -coverage 1 prints how often each action fired. An action with zero hits is a
+# dead branch: the model proves nothing about it, so the coverage report is part
+# of the check rather than an optional extra.
+exec "$JAVA_BIN" -cp "$JAR" tlc2.TLC -coverage 1 -config SessionStore.cfg SessionStore.tla

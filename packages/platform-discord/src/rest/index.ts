@@ -49,6 +49,8 @@ export class DiscordRestError extends Schema.TaggedError<
   operation: Schema.String,
   message: Schema.String,
   cause: Schema.Defect(),
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
 }) {}
 
 const attachmentBody = (
@@ -155,6 +157,8 @@ const makeRest = (): Effect.Effect<DiscordRestShape, never, DiscordREST> =>
               operation,
               message: `Discord REST operation ${operation} failed`,
               cause,
+              code: "discord/rest",
+              repair: "Check the bot token, permissions and API base, then retry.",
             }),
         ),
         Effect.timeoutOrElse({
@@ -165,6 +169,9 @@ const makeRest = (): Effect.Effect<DiscordRestShape, never, DiscordREST> =>
                 operation,
                 message: `Discord REST operation ${operation} timed out after ${Duration.toMillis(timeout)}ms`,
                 cause: new Error("Discord REST timeout"),
+                code: "discord/rest-timeout",
+                repair:
+                  "Increase DiscordRestTimeout or check network reachability; the timeout stops the wait, not the remote call.",
               }),
             ),
         }),

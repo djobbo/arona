@@ -1,10 +1,9 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Predicate, Record as R, Schema } from "effect";
 import * as MessageLog from "effect/ui/MessageLog";
 
 type Json = Schema.Json;
 
-const isObject = (value: unknown): value is Record<string, Json> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const isObject = Schema.is(Schema.JsonObject);
 
 const resolve = (schema: Json | undefined, definitions: Record<string, Json>): Json | undefined =>
   isObject(schema) && typeof schema.$ref === "string"
@@ -34,8 +33,7 @@ const most = 64;
 
 // Other log placeholders do not require secrets.
 const holdsPlaceholder = (value: unknown): boolean =>
-  typeof value === "object" &&
-  value !== null &&
+  Predicate.isObjectOrArray(value) &&
   ((isObject(value) && Object.keys(value).length === 1 && value["~redacted"] === true) ||
     Object.values(value).some(holdsPlaceholder));
 
@@ -97,8 +95,9 @@ const exampleOf = (
       }
       return undefined;
     }
-    if (Array.isArray(schema.allOf)) {
-      const { allOf, ...rest } = schema;
+    const allOf = schema.allOf;
+    if (Array.isArray(allOf)) {
+      const { allOf: _, ...rest } = schema as Record<string, Json>;
       return walk(Object.assign(rest, ...allOf));
     }
     if (isObject(schema.not)) return undefined;
@@ -179,11 +178,8 @@ export const documentOf = (schema: Schema.Top): Document => {
   const document = Schema.toJsonSchemaDocument(Schema.toCodecJson(schema));
   return {
     schema: Schema.decodeUnknownSync(Schema.Json)(document.schema),
-    definitions: Object.fromEntries(
-      Object.entries(document.definitions).map(([name, definition]) => [
-        name,
-        Schema.decodeUnknownSync(Schema.Json)(definition),
-      ]),
+    definitions: R.map(document.definitions, (definition) =>
+      Schema.decodeUnknownSync(Schema.Json)(definition),
     ),
   };
 };
@@ -247,7 +243,9 @@ export const messageSchema = (
         return Effect.succeed(none("No value fits this schema."));
       }
       // Validate the JSON round-trip too: serialization turns -0 into 0.
-      const message = Schema.decodeUnknownSync(Schema.Json)(JSON.parse(JSON.stringify(candidate)));
+      const message = Schema.decodeSync(Schema.fromJsonString(Schema.Json))(
+        JSON.stringify(candidate),
+      );
       const tagged = typeof name === "string" ? { tag: name } : {};
       const entry = (shown: unknown, status?: { invalid: string }): Example => {
         if (shown === undefined) {

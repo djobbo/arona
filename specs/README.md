@@ -32,8 +32,12 @@ Invariants checked:
 
 - `TypeOK`
 - `StateRequiresActive` — pending has no state; closed may keep its last state
-- `NoLostUpdate` — every interaction write bumps the version exactly once
-- `LeaseMutualExclusion` — at most one writer believes it holds the lease
+- `VersionAccounting` — `version = writes + closes`; every bump is counted
+  exactly once. This replaces `NoLostUpdate == writes <= version`, which could
+  not fail by construction because `Write` incremented both counters together.
+- `LeaseMutualExclusion` — at most one writer believes it holds the lease, and
+  `leaseHolders` agrees with `leaseOwner` (the old cardinality check alone was
+  preserved by construction)
 - `RemovedOnlyWhenGone`
 
 Temporal properties checked:
@@ -42,9 +46,18 @@ Temporal properties checked:
 - `ClosedTerminal` — closed only becomes gone
 - `LeaseOwnershipChangeRequiresExpiry` — ownership can change hands only after
   the previous lease expired
+- `EventuallyWrites` — under `FairWrite`, a writer commits
+- `EventuallyAcquires` — under `FairAcquire`, a writer gets the lease
+
+`Spec` now includes `Fairness` (`WF_vars` for acquire, write and release).
+Without it the model could always choose `Tick` and the liveness properties
+would say nothing. `check.sh` runs TLC with `-coverage 1`, so a zero-hit action
+is visible in the report instead of silently proving nothing.
 
 The search is bounded by `MaxNow = 5`, `MaxVersion = 4`, `TTL = 2` and two
-writers. Exhaustive for that box, not for unbounded runs.
+writers. Exhaustive for that box, not for unbounded runs. Re-run `check.sh`
+after changing the model; the state count in this note is from the run before
+the fairness and liveness properties were added.
 
 ## What this does and does not prove
 

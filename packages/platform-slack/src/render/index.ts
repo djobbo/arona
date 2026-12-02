@@ -20,6 +20,8 @@ export class SlackRenderError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SlackRenderError", {
   message: Schema.String,
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
 }) {}
 
 /** Message rendering options plus Layers to use. */
@@ -40,6 +42,8 @@ const webClientOf = (): Effect.Effect<SlackWebClientShape, SlackRenderError> =>
     return client === undefined
       ? yield* new SlackRenderError({
           message: "Slack rendering requires a SlackWebClient layer",
+          code: "slack/render",
+          repair: "Provide AronaSlackClient.layer, which supplies SlackWebClient.",
         })
       : client;
   });

@@ -1,5 +1,13 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
-import { BotHost as BaseBotHost, MessageTargetError, TelemetrySpans, withSpan } from "@arona/core";
+import {
+  BotHost as BaseBotHost,
+  MessageErrorCode,
+  MessageRepair,
+  TelemetrySpans,
+  fingerprintNodes,
+  messageTargetError,
+  withSpan,
+} from "@arona/core";
 import { Effect } from "effect";
 import { Renderer } from "effect/ui";
 import { DiscordInteractionKind, discordInteractionKind, type DiscordInteraction } from "../model";
@@ -97,18 +105,18 @@ export class DiscordHost extends BaseBotHost {
     this.#wire = wire;
   }
 
-  #indexInteractiveNodes(): void {
+  #indexInteractiveNodes(nodes: ReadonlyArray<DiscordNode>): void {
     this.#nodesByCustomId.clear();
-    for (const node of this.container.descendants()) {
+    for (const node of nodes) {
       if (node.customId && (node.tag === "modal" || Object.keys(node.handlers).length > 0)) {
         this.#nodesByCustomId.set(node.customId, node);
       }
     }
   }
 
-  #collectPendingModals(): boolean {
+  #collectPendingModals(nodes: ReadonlyArray<DiscordNode>): boolean {
     let openingModal = false;
-    for (const node of this.#wire.collectModals(this.container)) {
+    for (const node of this.#wire.collectModals(this.container, nodes)) {
       if (node.modalShown) continue;
       node.modalShown = true;
       const interaction = this.interaction;
@@ -136,8 +144,10 @@ export class DiscordHost extends BaseBotHost {
   }
 
   commit(): void {
-    const invalid = this.prepareInteractionIds();
-    this.#indexInteractiveNodes();
+    // One traversal feeds ids, routing, modal collection and the fingerprint.
+    const nodes = this.nodes();
+    const invalid = this.prepareInteractionIds(nodes);
+    this.#indexInteractiveNodes(nodes);
     if (invalid !== undefined) {
       this.#onCommitError?.(invalid);
       this.#indexListener?.(this.interactionIds());
@@ -146,11 +156,14 @@ export class DiscordHost extends BaseBotHost {
     }
 
     try {
-      const openingModal = this.#collectPendingModals();
+      const openingModal = this.#collectPendingModals(nodes);
       // A modal is the interaction response. Do not also edit the message, or
       // Discord will have already acknowledged the interaction when showModal
       // runs.
-      if (!openingModal) this.#onCommit?.(this.#wire.serializeMessage(this.container));
+      if (!openingModal) {
+        const snapshot = this.#wire.serializeMessage(this.container);
+        this.#onCommit?.({ ...snapshot, fingerprint: fingerprintNodes(nodes) });
+      }
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
       this.#onCommitError?.(message);
@@ -165,8 +178,9 @@ export class DiscordHost extends BaseBotHost {
    * cannot route.
    */
   snapshot(inert = false): MessageSnapshot {
-    if (inert) this.freeze();
-    return this.#wire.serializeMessage(this.container);
+    const nodes = this.nodes();
+    if (inert) this.freeze(nodes);
+    return { ...this.#wire.serializeMessage(this.container), fingerprint: fingerprintNodes(nodes) };
   }
 
   /** Routes an interaction to the rendered node that owns it. */
@@ -308,10 +322,7 @@ export function create(
     onCommit: (snapshot) => target.queue(snapshot),
     onCommitError: (message) =>
       target.fail(
-        new MessageTargetError({
-          message,
-          cause: new Error(message),
-        }),
+        messageTargetError(message, new Error(message), MessageErrorCode.send, MessageRepair.send),
       ),
   });
 }
@@ -333,10 +344,12 @@ export function createWithWire(
       onCommit: (snapshot) => target.queue(snapshot),
       onCommitError: (message) =>
         target.fail(
-          new MessageTargetError({
+          messageTargetError(
             message,
-            cause: new Error(message),
-          }),
+            new Error(message),
+            MessageErrorCode.send,
+            MessageRepair.send,
+          ),
         ),
     },
     wire,

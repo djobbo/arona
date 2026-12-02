@@ -2,7 +2,7 @@ import { Effect, FileSystem, Option, Path, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import type { FileSystem as FileSystemService } from "effect/FileSystem";
 import type { Path as PathService } from "effect/Path";
-import { LeaseEvent, isExpired, leaseOwnerAt, leaseTransition, type Lease } from "../state-machine";
+import { LeaseEvent, leaseOwnerAt, leaseTransition, type Lease } from "../state-machine";
 import {
   SessionAdvance,
   SessionMutation,
@@ -14,17 +14,18 @@ import {
 import {
   MessageSessionSchema,
   SessionAlreadyExists,
-  SessionConflict,
-  SessionLeaseLost,
-  SessionNotFound,
   SessionStoreError,
   hasPlatformReason,
   leaseStateOf,
   nowMillis,
+  sessionAlreadyExists,
+  sessionConflict,
+  sessionLeaseLost,
+  sessionNotFound,
   sessionPageLimit,
   storeError,
   type MessageSession,
-  type MessageSessionStoreShape,
+  type StrongMessageSessionStore,
   type MutationError,
 } from "./schema";
 
@@ -36,7 +37,7 @@ const StoredSessionSchema = Schema.Struct({
 });
 
 const parseStored = (text: string): MessageSession => {
-  const parsed = Schema.decodeUnknownSync(StoredSessionSchema)(JSON.parse(text));
+  const parsed = Schema.decodeSync(Schema.fromJsonString(StoredSessionSchema))(text);
   if (parsed.format !== FORMAT) {
     throw new Error(`Unsupported session store format ${String(parsed.format)}`);
   }
@@ -53,7 +54,7 @@ const parseStored = (text: string): MessageSession => {
 export const fileStore = (
   directory: string,
   clock: () => number = nowMillis,
-): Effect.Effect<MessageSessionStoreShape, SessionStoreError, FileSystemService | PathService> =>
+): Effect.Effect<StrongMessageSessionStore, SessionStoreError, FileSystemService | PathService> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -107,7 +108,7 @@ export const fileStore = (
         .pipe(
           Effect.mapError((cause) =>
             hasPlatformReason(cause, "AlreadyExists")
-              ? new SessionAlreadyExists({ id: session.id })
+              ? sessionAlreadyExists(session.id)
               : storeError(`Could not create session ${session.id}`, cause),
           ),
         );
@@ -116,7 +117,7 @@ export const fileStore = (
       Effect.filterOrFail(
         read(id),
         (session): session is MessageSession => session !== undefined,
-        () => new SessionNotFound({ id }),
+        () => sessionNotFound(id),
       );
 
     const mutate = (
@@ -130,17 +131,13 @@ export const fileStore = (
         const advanced = advanceSession(current, mutation);
         if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
         if (current.version !== expectedVersion) {
-          return yield* new SessionConflict({
-            id,
-            expected: expectedVersion,
-            actual: current.version,
-          });
+          return yield* sessionConflict(id, expectedVersion, current.version);
         }
         if (leaseOwner !== undefined) {
           const now = clock();
           const held = yield* readLease(id);
           if (leaseOwnerAt(leaseStateOf(held), now) !== leaseOwner) {
-            return yield* new SessionLeaseLost({ id, owner: leaseOwner });
+            return yield* sessionLeaseLost(id, leaseOwner);
           }
         }
         yield* write(advanced.session);
@@ -228,6 +225,7 @@ export const fileStore = (
       );
 
     return {
+      consistency: "strong",
       create: (session) => writeNew(session),
       get: (id) => read(id).pipe(Effect.map(Option.fromNullishOr)),
       update: (id, expectedVersion, update, leaseOwner) =>
@@ -268,7 +266,7 @@ export const fileStore = (
 
           for (const entry of page) {
             const session = yield* readNamed(entry.name, entry.id);
-            if (session.status !== "closed" && !isExpired(session, now)) continue;
+            if (isActive(session, now)) continue;
             yield* removeLease(session.id);
             yield* fs
               .remove(fileOf(session.id), { force: true })
@@ -307,7 +305,7 @@ export const fileStore = (
         Effect.gen(function* () {
           const now = clock();
           const found = yield* read(id);
-          if (found === undefined) return yield* new SessionNotFound({ id });
+          if (found === undefined) return yield* sessionNotFound(id);
           const blocked = checkSessionMutable(found, now);
           if (blocked !== undefined) return yield* blocked;
           const current = yield* readLease(id);
@@ -331,7 +329,7 @@ export const fileStore = (
         Effect.gen(function* () {
           const now = clock();
           const found = yield* read(id);
-          if (found === undefined) return yield* new SessionNotFound({ id });
+          if (found === undefined) return yield* sessionNotFound(id);
           const blocked = checkSessionMutable(found, now);
           if (blocked !== undefined) return yield* blocked;
           const current = yield* readLease(id);

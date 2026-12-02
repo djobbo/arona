@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { makeMemoryStore, type MessageSession, type MessageSessionStoreShape } from "@arona/core";
-import { Cause, Data, Effect, Exit, Option } from "effect";
+import { Cause, Data, Effect, Exit, Option, Scope } from "effect";
+import type { SqlClient } from "effect/sql";
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import { migrateSqlite, openSqlite, sqliteSessionStore } from "../sqlite";
@@ -22,6 +23,21 @@ const capture = async <A, E>(effect: Effect.Effect<A, E, never>): Promise<Captur
     ok: false,
     errorName: Option.isSome(error) && error.value instanceof Error ? error.value.name : "Defect",
   };
+};
+
+const withClient = async <A>(
+  filename: string,
+  run: (client: SqlClient.SqlClient) => Promise<A>,
+): Promise<A> => {
+  const scope = Scope.makeUnsafe();
+  const client = await Effect.runPromise(
+    Effect.provideService(openSqlite(filename), Scope.Scope, scope),
+  );
+  try {
+    return await run(client);
+  } finally {
+    await Effect.runPromise(Scope.close(scope, Exit.void));
+  }
 };
 
 const normSession = (session: MessageSession) => ({
@@ -146,10 +162,9 @@ describe("sqlite store conformance", () => {
       fc.asyncProperty(fc.array(opArb, { maxLength: 50 }), async (ops) => {
         const clock = { now: 1_000 };
         const memoryStore = await Effect.runPromise(makeMemoryStore(() => clock.now));
-        const db = openSqlite(":memory:");
-        try {
-          await Effect.runPromise(migrateSqlite(db));
-          const sqlite = sqliteSessionStore(db, () => clock.now);
+        await withClient(":memory:", async (client) => {
+          await Effect.runPromise(migrateSqlite(client));
+          const sqlite = sqliteSessionStore(client, () => clock.now);
           const stores: ReadonlyArray<[string, MessageSessionStoreShape]> = [
             ["memory", memoryStore],
             ["sqlite", sqlite],
@@ -179,9 +194,7 @@ describe("sqlite store conformance", () => {
               expect(result, `${name} get(${id}) diverged`).toEqual(baseline);
             }
           }
-        } finally {
-          db.close();
-        }
+        });
       }),
       { numRuns: 120, endOnFailure: true },
     );

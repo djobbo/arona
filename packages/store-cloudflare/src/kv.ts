@@ -2,18 +2,20 @@ import {
   advanceError,
   advanceSession,
   checkSessionMutable,
+  isActive,
   MessageSessionSchema,
   MessageSessionStore,
   type MessageSession,
   type MessageSessionStoreShape,
   SessionAdvance,
-  SessionAlreadyExists,
-  SessionConflict,
   SessionMutation,
-  SessionLeaseLost,
-  SessionNotFound,
   SessionStoreError,
+  sessionAlreadyExists,
+  sessionConflict,
+  sessionLeaseLost,
+  sessionNotFound,
   sessionPageLimit,
+  storeError as coreStoreError,
 } from "@arona/core";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import type { KVNamespaceLike } from "./types";
@@ -31,8 +33,7 @@ interface Lease {
   readonly until: number;
 }
 
-const fail = (message: string, cause: unknown): SessionStoreError =>
-  new SessionStoreError({ message, cause });
+const fail = (message: string, cause: unknown): SessionStoreError => coreStoreError(message, cause);
 
 const readKey = (
   kv: KVNamespaceLike,
@@ -154,11 +155,13 @@ export const kvSessionStore = (
   kv: KVNamespaceLike,
   clock: () => number = nowMillis,
 ): MessageSessionStoreShape => ({
+  // KV has no atomic compare-and-set, so it cannot serialize concurrent writers.
+  consistency: "eventual",
   create: (session) =>
     Effect.gen(function* () {
       const existing = yield* read(kv, session.id);
       if (Option.isSome(existing)) {
-        return yield* new SessionAlreadyExists({ id: session.id });
+        return yield* sessionAlreadyExists(session.id);
       }
       yield* writeSession(kv, session, clock);
     }),
@@ -169,21 +172,17 @@ export const kvSessionStore = (
     Effect.gen(function* () {
       const now = clock();
       const found = yield* read(kv, id);
-      if (Option.isNone(found)) return yield* new SessionNotFound({ id });
+      if (Option.isNone(found)) return yield* sessionNotFound(id);
       const current = found.value;
       const blocked = checkSessionMutable(current, now);
       if (blocked !== undefined) return yield* blocked;
       if (current.version !== expectedVersion) {
-        return yield* new SessionConflict({
-          id,
-          expected: expectedVersion,
-          actual: current.version,
-        });
+        return yield* sessionConflict(id, expectedVersion, current.version);
       }
       if (leaseOwner !== undefined) {
         const held = yield* readLease(kv, id);
         if (held === undefined || held.owner !== leaseOwner || held.until <= now) {
-          return yield* new SessionLeaseLost({ id, owner: leaseOwner });
+          return yield* sessionLeaseLost(id, leaseOwner);
         }
       }
       const advanced = advanceSession(current, SessionMutation.update({ now, update }));
@@ -195,16 +194,12 @@ export const kvSessionStore = (
   setState: (id, expectedVersion, state) =>
     Effect.gen(function* () {
       const found = yield* read(kv, id);
-      if (Option.isNone(found)) return yield* new SessionNotFound({ id });
+      if (Option.isNone(found)) return yield* sessionNotFound(id);
       const current = found.value;
       const blocked = checkSessionMutable(current, clock());
       if (blocked !== undefined) return yield* blocked;
       if (current.version !== expectedVersion) {
-        return yield* new SessionConflict({
-          id,
-          expected: expectedVersion,
-          actual: current.version,
-        });
+        return yield* sessionConflict(id, expectedVersion, current.version);
       }
       const advanced = advanceSession(current, SessionMutation.setState({ now: clock(), state }));
       if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
@@ -215,7 +210,7 @@ export const kvSessionStore = (
   attachMessage: (id, message) =>
     Effect.gen(function* () {
       const found = yield* read(kv, id);
-      if (Option.isNone(found)) return yield* new SessionNotFound({ id });
+      if (Option.isNone(found)) return yield* sessionNotFound(id);
       const current = found.value;
       const blocked = checkSessionMutable(current, clock());
       if (blocked !== undefined) return yield* blocked;
@@ -244,7 +239,7 @@ export const kvSessionStore = (
   close: (id) =>
     Effect.gen(function* () {
       const found = yield* read(kv, id);
-      if (Option.isNone(found)) return yield* new SessionNotFound({ id });
+      if (Option.isNone(found)) return yield* sessionNotFound(id);
       const advanced = advanceSession(found.value, SessionMutation.close({ now: clock() }));
       if (!SessionAdvance.$is("ok")(advanced))
         return yield* Effect.die(new Error(`close(${id}) cannot fail`));
@@ -266,8 +261,7 @@ export const kvSessionStore = (
         const found = yield* readKey(kv, key.name, key.name);
         if (Option.isNone(found)) continue;
         const session = found.value;
-        const expired = session.expiresAt !== undefined && session.expiresAt <= now;
-        if (session.status !== "closed" && !expired) continue;
+        if (isActive(session, now)) continue;
 
         yield* Effect.tryPromise({
           try: () => kv.delete(sessionKey(session.id)),
@@ -303,12 +297,7 @@ export const kvSessionStore = (
         const found = yield* readKey(kv, key.name, key.name);
         if (Option.isNone(found)) continue;
         const session = found.value;
-        if (
-          session.status !== "closed" &&
-          (session.expiresAt === undefined || session.expiresAt > now)
-        ) {
-          sessions.push(session);
-        }
+        if (isActive(session, now)) sessions.push(session);
       }
 
       return {
@@ -320,7 +309,7 @@ export const kvSessionStore = (
   acquire: (id, owner, ttlMs) =>
     Effect.gen(function* () {
       const session = yield* read(kv, id);
-      if (Option.isNone(session)) return yield* new SessionNotFound({ id });
+      if (Option.isNone(session)) return yield* sessionNotFound(id);
       const now = clock();
       const blocked = checkSessionMutable(session.value, now);
       if (blocked !== undefined) return yield* blocked;
@@ -333,7 +322,7 @@ export const kvSessionStore = (
   renew: (id, owner, ttlMs) =>
     Effect.gen(function* () {
       const session = yield* read(kv, id);
-      if (Option.isNone(session)) return yield* new SessionNotFound({ id });
+      if (Option.isNone(session)) return yield* sessionNotFound(id);
       const now = clock();
       const blocked = checkSessionMutable(session.value, now);
       if (blocked !== undefined) return yield* blocked;

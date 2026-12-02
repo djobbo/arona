@@ -5,13 +5,15 @@ import {
   isExpired,
   sessionAllows,
   sessionMachine,
-  transition,
+  transitionOrThrow,
   type SessionEvent,
   type SessionStatus,
 } from "../state-machine";
 import {
   SessionClosed,
   SessionExpired,
+  sessionClosed,
+  sessionExpired,
   type MessageSession,
   type SessionMessageRef,
 } from "./schema";
@@ -22,9 +24,9 @@ export const checkSessionMutable = (
 ): SessionClosed | SessionExpired | undefined => {
   // Closed wins over expired: a closed record is terminal, and the error
   // should not change just because the clock passed `expiresAt`.
-  if (session.status === "closed") return new SessionClosed({ id: session.id });
+  if (session.status === "closed") return sessionClosed(session.id);
   if (isExpired(session, now)) {
-    return new SessionExpired({ id: session.id, expiresAt: session.expiresAt! });
+    return sessionExpired(session.id, session.expiresAt!);
   }
   return undefined;
 };
@@ -61,9 +63,11 @@ export const SessionAdvance = Data.taggedEnum<SessionAdvance>();
  * cannot drift between memory, file, D1 and KV.
  */
 const statusAfter = (current: MessageSession, event: SessionEvent): SessionStatus => {
-  const next = transition(sessionMachine, current.status, event);
-  if (next === undefined || next === GONE) return current.status;
-  return next;
+  // The caller has already checked mutability and expiry, so an illegal edge
+  // here means the declaration and the store disagree. Throw instead of
+  // silently keeping the old status.
+  const next = transitionOrThrow(sessionMachine, current.status, event);
+  return next === GONE ? current.status : next;
 };
 
 export const advanceSession = (
@@ -140,6 +144,4 @@ export const advanceError = (
   id: string,
   advance: SessionAdvanceFailure,
 ): SessionClosed | SessionExpired =>
-  SessionAdvance.$is("closed")(advance)
-    ? new SessionClosed({ id })
-    : new SessionExpired({ id, expiresAt: advance.expiresAt });
+  SessionAdvance.$is("closed")(advance) ? sessionClosed(id) : sessionExpired(id, advance.expiresAt);

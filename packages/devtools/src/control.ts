@@ -22,7 +22,11 @@ import { codecOf, messageSchema } from "./schema";
 /** A control request could not be answered on this host. */
 class ControlError extends Schema.TaggedError<ControlError, { readonly brand: unique symbol }>()(
   "ControlError",
-  { message: Schema.String },
+  {
+    message: Schema.String,
+    code: Schema.optional(Schema.String),
+    repair: Schema.optional(Schema.String),
+  },
 ) {}
 
 const [UpdatedOutcome, FailedOutcome, IgnoredOutcome, UnknownOutcome] = Control.Outcome.members;

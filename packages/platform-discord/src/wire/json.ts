@@ -1,3 +1,12 @@
+import {
+  arrayValue,
+  booleanValue,
+  nodeValue,
+  numberValue,
+  stringArrayValue,
+  stringValue,
+} from "@arona/core";
+import { Predicate } from "effect";
 import { resolveDiscordColor } from "../color";
 import { EMPTY_STRING } from "../constants";
 import { collectModals, inputCustomId, isModalField, modalValues } from "./modal";
@@ -25,13 +34,8 @@ interface Emit {
   readonly encoder: AttachmentEncoder | undefined;
 }
 
-const value = (node: DiscordNode, name: string): unknown => node.props[name] ?? node.attrs[name];
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
 const isMessageComponent = (value: unknown): value is DiscordComponent =>
-  isRecord(value) && typeof value["type"] === "number";
+  Predicate.isObject(value) && typeof value["type"] === "number";
 
 const messageComponents = (values: Json[]): ReadonlyArray<DiscordComponent> => {
   const out: DiscordComponent[] = [];
@@ -44,41 +48,10 @@ const messageComponents = (values: Json[]): ReadonlyArray<DiscordComponent> => {
 
 const uploadedUrl = (attachment: MessageAttachment): string => `attachment://${attachment.name}`;
 
-const stringValue = (node: DiscordNode, name: string): string | undefined => {
-  const found = value(node, name);
-  if (typeof found === "string") return found;
-  if (typeof found === "number" || typeof found === "boolean") return String(found);
-  return undefined;
-};
-
-const numberValue = (node: DiscordNode, name: string): number | undefined => {
-  const found = value(node, name);
-  if (found === undefined || found === null || found === "") return undefined;
-  const parsed = Number(found);
-  return Number.isFinite(parsed) ? parsed : undefined;
-};
-
-const booleanValue = (node: DiscordNode, name: string): boolean | undefined => {
-  const found = value(node, name);
-  if (found === undefined || found === null) return undefined;
-  if (typeof found === "boolean") return found;
-  return found !== "false";
-};
-
-const arrayValue = (node: DiscordNode, name: string): ReadonlyArray<unknown> | undefined => {
-  const found = value(node, name);
-  return Array.isArray(found) ? found : undefined;
-};
-
-const stringArrayValue = (node: DiscordNode, name: string): ReadonlyArray<string> | undefined => {
-  const found = arrayValue(node, name);
-  return found?.filter((item): item is string => typeof item === "string");
-};
-
 const labelOf = (node: DiscordNode): string => node.textContent();
 
 const emojiValue = (node: DiscordNode): unknown => {
-  const emoji = value(node, "emoji");
+  const emoji = nodeValue(node, "emoji");
   if (typeof emoji === "string") return { name: emoji };
   return emoji;
 };
@@ -91,7 +64,7 @@ const buttonStyles: Record<string, number> = {
 };
 
 const buttonStyle = (node: DiscordNode): number => {
-  const found = value(node, "style");
+  const found = nodeValue(node, "style");
   if (typeof found === "number" && (found === 1 || found === 2 || found === 3 || found === 4)) {
     return found;
   }
@@ -101,7 +74,7 @@ const buttonStyle = (node: DiscordNode): number => {
 };
 
 const textInputStyle = (node: DiscordNode): number => {
-  const found = value(node, "style");
+  const found = nodeValue(node, "style");
   return found === "Paragraph" || found === 2 ? 2 : 1;
 };
 
@@ -118,7 +91,7 @@ const mediaItem = (node: DiscordNode, emit: Emit): Json | null => {
       ...(spoiler !== undefined ? { spoiler } : {}),
     };
   }
-  const file = value(node, "file") as AttachmentData | undefined;
+  const file = nodeValue(node, "file") as AttachmentData | undefined;
   if (file !== undefined) {
     if (emit.encoder === undefined) {
       throw new Error(
@@ -148,7 +121,7 @@ const thumbnailItem = (node: DiscordNode, emit: Emit): Json | null => {
       ...(spoiler !== undefined ? { spoiler } : {}),
     };
   }
-  const file = value(node, "file") as AttachmentData | undefined;
+  const file = nodeValue(node, "file") as AttachmentData | undefined;
   if (file === undefined) return null;
   if (emit.encoder === undefined) {
     throw new Error(
@@ -413,7 +386,7 @@ const serializeFile = (node: DiscordNode, emit: Emit): Json | null => {
     const spoiler = booleanValue(node, "spoiler");
     return { type: 13, file: { url }, ...(spoiler === undefined ? {} : { spoiler }) };
   }
-  const file = value(node, "file") as AttachmentData | undefined;
+  const file = nodeValue(node, "file") as AttachmentData | undefined;
   if (file === undefined) {
     throw new Error(
       `File ${node.id} requires a url in the Worker profile; uploaded buffers are not supported`,

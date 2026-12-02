@@ -1,5 +1,5 @@
 import { type View } from "effect/ui";
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import type { DiscordInteraction } from "../model";
 import * as Discord from "../vocabulary";
 
@@ -16,13 +16,10 @@ export interface CommandProviderProps {
   readonly interaction: DiscordInteraction;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
 const isCommandProviderProps = (value: unknown): value is CommandProviderProps => {
-  if (!isRecord(value)) return false;
+  if (!Predicate.isObject(value)) return false;
   const interaction = value["interaction"];
-  return isRecord(interaction) && typeof interaction["isChatInputCommand"] === "function";
+  return Predicate.isObject(interaction) && typeof interaction["isChatInputCommand"] === "function";
 };
 
 /**

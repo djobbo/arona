@@ -16,20 +16,23 @@ import {
   isActive,
 } from "./advance";
 import {
-  SessionAlreadyExists,
   SessionClosed,
-  SessionConflict,
   SessionExpired,
-  SessionLeaseLost,
   SessionNotFound,
   SessionStoreError,
   hget,
   leaseStateOf,
   nowMillis,
+  sessionAlreadyExists,
+  sessionClosed,
+  sessionConflict,
+  sessionExpired,
+  sessionLeaseLost,
+  sessionNotFound,
   sessionPageLimit,
   type MessageSession,
-  type MessageSessionStoreShape,
   type MutationError,
+  type StrongMessageSessionStore,
 } from "./schema";
 
 type MutationOutcome = Data.TaggedEnum<{
@@ -88,16 +91,16 @@ const outcomeError = (
 ): undefined | MutationError =>
   MutationOutcome.$match(outcome, {
     ok: () => undefined,
-    missing: () => new SessionNotFound({ id }),
-    conflict: (outcome) => new SessionConflict({ id, expected, actual: outcome.actual }),
-    closed: () => new SessionClosed({ id }),
-    expired: (outcome) => new SessionExpired({ id, expiresAt: outcome.expiresAt }),
-    leaseLost: () => new SessionLeaseLost({ id, owner: leaseOwner ?? "" }),
+    missing: () => sessionNotFound(id),
+    conflict: (outcome) => sessionConflict(id, expected, outcome.actual),
+    closed: () => sessionClosed(id),
+    expired: (outcome) => sessionExpired(id, outcome.expiresAt),
+    leaseLost: () => sessionLeaseLost(id, leaseOwner ?? ""),
   });
 
 export const memoryStore = (
   clock: () => number = nowMillis,
-): Effect.Effect<MessageSessionStoreShape> =>
+): Effect.Effect<StrongMessageSessionStore> =>
   Effect.gen(function* () {
     const ref = yield* Ref.make<MemoryState>(emptyMemory());
 
@@ -186,12 +189,13 @@ export const memoryStore = (
           ];
         });
         if (LeaseOutcome.$is("lease")(outcome)) return outcome.ok;
-        if (LeaseOutcome.$is("missing")(outcome)) return yield* new SessionNotFound({ id });
-        if (LeaseOutcome.$is("closed")(outcome)) return yield* new SessionClosed({ id });
-        return yield* new SessionExpired({ id, expiresAt: outcome.expiresAt });
+        if (LeaseOutcome.$is("missing")(outcome)) return yield* sessionNotFound(id);
+        if (LeaseOutcome.$is("closed")(outcome)) return yield* sessionClosed(id);
+        return yield* sessionExpired(id, outcome.expiresAt);
       });
 
     return {
+      consistency: "strong",
       create: (session) =>
         Ref.modify(ref, (state): readonly [boolean, MemoryState] => {
           if (HashMap.has(state.sessions, session.id)) return [false, state];
@@ -205,7 +209,7 @@ export const memoryStore = (
           ];
         }).pipe(
           Effect.flatMap((created) =>
-            created ? Effect.void : Effect.fail(new SessionAlreadyExists({ id: session.id })),
+            created ? Effect.void : Effect.fail(sessionAlreadyExists(session.id)),
           ),
         ),
       get: (id) =>
@@ -264,9 +268,7 @@ export const memoryStore = (
               : state,
           ];
         }).pipe(
-          Effect.flatMap((found) =>
-            found ? Effect.void : Effect.fail(new SessionNotFound({ id })),
-          ),
+          Effect.flatMap((found) => (found ? Effect.void : Effect.fail(sessionNotFound(id)))),
         ),
       sweep: (now, options = {}) =>
         Ref.modify(ref, (state) => {
@@ -288,7 +290,7 @@ export const memoryStore = (
             if (session === undefined) continue;
             examined += 1;
             last = id;
-            if (session.status !== "closed" && !isExpired(session, now)) continue;
+            if (isActive(session, now)) continue;
 
             sessions = HashMap.remove(sessions, id);
             leases = HashMap.remove(leases, id);

@@ -6,7 +6,7 @@ import {
   DiscordRest,
   type WorkerCommand,
 } from "@arona/platform-discord/worker";
-import { Context, Effect, Layer, Option, Redacted } from "effect";
+import { Context, Effect, Layer, Option, Predicate, Redacted } from "effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 /** The env values the Worker reads at runtime. */
@@ -66,16 +66,13 @@ export interface DiscordCloudflareWorkerOptions {
     | undefined;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
 const isD1DatabaseLike = (value: unknown): value is D1DatabaseLike =>
-  isRecord(value) && typeof value["prepare"] === "function";
+  Predicate.isObject(value) && typeof value["prepare"] === "function";
 
 const kvMethods = ["get", "put", "delete", "list"] as const;
 
 const isKVNamespaceLike = (value: unknown): value is KVNamespaceLike =>
-  isRecord(value) && kvMethods.every((method) => typeof value[method] === "function");
+  Predicate.isObject(value) && kvMethods.every((method) => typeof value[method] === "function");
 
 const requiredString = (env: Record<string, unknown>, key: string): string => {
   const value = env[key];

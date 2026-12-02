@@ -7,7 +7,8 @@ import {
   type MessageSession,
   type MessageSessionStoreShape,
 } from "@arona/core";
-import { Cause, Effect, Exit, Option } from "effect";
+import { Cause, Effect, Exit, Option, Scope } from "effect";
+import type { SqlClient } from "effect/sql";
 import { describe, expect, it } from "vite-plus/test";
 import { migrationsDir } from "../migrations";
 import {
@@ -30,6 +31,21 @@ const session = (id: string): MessageSession => ({
   createdAt: 1,
   updatedAt: 1,
 });
+
+const withClient = async <A>(
+  filename: string,
+  run: (client: SqlClient.SqlClient) => Promise<A>,
+): Promise<A> => {
+  const scope = Scope.makeUnsafe();
+  const client = await Effect.runPromise(
+    Effect.provideService(openSqlite(filename), Scope.Scope, scope),
+  );
+  try {
+    return await run(client);
+  } finally {
+    await Effect.runPromise(Scope.close(scope, Exit.void));
+  }
+};
 
 const lifecycle = (store: MessageSessionStoreShape) =>
   Effect.gen(function* () {
@@ -119,43 +135,37 @@ const paging = (store: MessageSessionStoreShape) =>
 
 describe("@arona/store-sqlite", () => {
   it("pages active sessions and sweeps in bounded batches", async () => {
-    const db = openSqlite(":memory:");
-    try {
-      await Effect.runPromise(migrateSqlite(db));
-      await Effect.runPromise(paging(sqliteSessionStore(db)));
-    } finally {
-      db.close();
-    }
+    await withClient(":memory:", async (client) => {
+      await Effect.runPromise(migrateSqlite(client));
+      await Effect.runPromise(paging(sqliteSessionStore(client)));
+    });
   });
 
   it("runs the session lifecycle on SQLite", async () => {
-    const db = openSqlite(":memory:");
-    try {
-      await Effect.runPromise(migrateSqlite(db));
-      await Effect.runPromise(lifecycle(sqliteSessionStore(db)));
-    } finally {
-      db.close();
-    }
+    await withClient(":memory:", async (client) => {
+      await Effect.runPromise(migrateSqlite(client));
+      await Effect.runPromise(lifecycle(sqliteSessionStore(client)));
+    });
   });
 
   it("keeps a session across a reopened file and a second migration", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "arona-sqlite-"));
     const filename = path.join(directory, "nested", "sessions.sqlite");
     try {
-      const db = openSqlite(filename);
-      const store = await Effect.runPromise(
-        MessageSessionStore.pipe(Effect.provide(layerSqlite(db, { migrate: true }))),
-      );
-      await Effect.runPromise(store.create(session("kept")));
-      db.close();
+      await withClient(filename, async (client) => {
+        const store = await Effect.runPromise(
+          MessageSessionStore.pipe(Effect.provide(layerSqlite(client, { migrate: true }))),
+        );
+        await Effect.runPromise(store.create(session("kept")));
+      });
 
-      const reopened = openSqlite(filename);
-      const again = await Effect.runPromise(
-        MessageSessionStore.pipe(Effect.provide(layerSqlite(reopened, { migrate: true }))),
-      );
-      const found = await Effect.runPromise(again.get("kept"));
+      const found = await withClient(filename, async (client) => {
+        const again = await Effect.runPromise(
+          MessageSessionStore.pipe(Effect.provide(layerSqlite(client, { migrate: true }))),
+        );
+        return await Effect.runPromise(again.get("kept"));
+      });
       expect(Option.getOrUndefined(found)?.props).toEqual({ message: "hello" });
-      reopened.close();
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

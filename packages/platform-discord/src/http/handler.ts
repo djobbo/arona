@@ -1,6 +1,20 @@
 import * as dfx from "dfx/types";
 import { MessageFlags } from "dfx/types";
-import { Cause, Context, Effect, Exit, Layer, Ref, Semaphore } from "effect";
+import {
+  Bytes,
+  Cause,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Ref,
+  Semaphore,
+  Stream,
+} from "effect";
 import { InteractionsClient, type InteractionsClientShape } from "../client/core";
 import { DiscordRest, type DiscordRestShape } from "../rest";
 import { RestInteraction } from "./interaction";
@@ -21,6 +35,19 @@ const EPHEMERAL_FLAG = MessageFlags.Ephemeral;
  * Discord limit.
  */
 const DEFAULT_MAX_INTERACTION_BODY_BYTES = 1_048_576;
+
+/**
+ * How long inline mode may spend producing its first response before it
+ * acknowledges with a deferred callback. Discord's callback deadline is three
+ * seconds; leaving roughly a second for the round trip and a slow component
+ * keeps the interaction from failing outright.
+ */
+const DEFAULT_FIRST_FRAME_TIMEOUT_MS = 2_000;
+
+const BodyReadError = {
+  tooLarge: "arona/http/body-too-large",
+  unreadable: "arona/http/body-unreadable",
+} as const;
 
 /** The public HTTP handler options. */
 export interface DiscordInteractionsHandlerOptions {
@@ -44,6 +71,12 @@ export interface DiscordInteractionsHandlerOptions {
    * but cannot open modals: a modal must be the initial response.
    */
   readonly defer?: boolean | undefined;
+  /**
+   * How long inline mode waits for its first response before switching to a
+   * deferred ack and finishing through REST. Defaults to 2 seconds; pass
+   * `false` to disable the budget. A modal cannot use the deferred fallback.
+   */
+  readonly firstFrameTimeout?: number | false | undefined;
   /**
    * Registers background work with the host runtime, such as Cloudflare's
    * `ctx.waitUntil` or a serverless request scope. Without it the work is
@@ -147,6 +180,42 @@ const deferredResponse = (
     return json(ack);
   });
 
+const deferredAck = (raw: RawDiscordInteraction): DiscordInteractionResponse => ({
+  type:
+    raw.type === dfx.InteractionTypes.APPLICATION_COMMAND
+      ? InteractionResponseType.deferredChannelMessage
+      : InteractionResponseType.deferredUpdate,
+});
+
+const failureResponse = (response: Ref.Ref<DiscordInteractionResponse | undefined>) =>
+  Ref.update(
+    response,
+    (current) =>
+      current ?? {
+        type: InteractionResponseType.channelMessage,
+        data: {
+          content: "This interaction failed. Please try again.",
+          flags: EPHEMERAL_FLAG,
+        },
+      },
+  );
+
+const runInteractionWork = (
+  options: DiscordInteractionsHandlerOptions,
+  interaction: RestInteraction,
+  onError: RequestErrorHandler,
+): Effect.Effect<Exit.Exit<void>> =>
+  options.client
+    .handleInteraction(interaction, { fresh: true })
+    .pipe(
+      Effect.ensuring(
+        options.client.closeRoots.pipe(
+          Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
+        ),
+      ),
+      Effect.exit,
+    );
+
 const inlineResponse = (
   options: DiscordInteractionsHandlerOptions,
   rest: DiscordRestShape,
@@ -163,68 +232,74 @@ const inlineResponse = (
       respond: (next) => Ref.update(response, (current) => current ?? next),
     });
 
-    const exit = yield* Effect.exit(
-      options.client
-        .handleInteraction(interaction, { fresh: true })
-        .pipe(
-          Effect.ensuring(
-            options.client.closeRoots.pipe(
-              Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
-            ),
-          ),
-        ),
-    );
+    const budget =
+      options.firstFrameTimeout === false
+        ? undefined
+        : (options.firstFrameTimeout ?? DEFAULT_FIRST_FRAME_TIMEOUT_MS);
 
-    if (Exit.isFailure(exit)) {
-      onError(Cause.squash(exit.cause));
-      yield* Ref.update(
-        response,
-        (current) =>
-          current ?? {
-            type: InteractionResponseType.channelMessage,
-            data: {
-              content: "This interaction failed. Please try again.",
-              flags: EPHEMERAL_FLAG,
-            },
-          },
-      );
+    if (budget === undefined) {
+      const exit = yield* runInteractionWork(options, interaction, onError);
+      if (Exit.isFailure(exit)) {
+        onError(Cause.squash(exit.cause));
+        yield* failureResponse(response);
+      }
+      return json((yield* Ref.get(response)) ?? defaultResponse(raw));
     }
 
-    return json((yield* Ref.get(response)) ?? defaultResponse(raw));
+    // Detach so a slow first frame can keep working after the HTTP response.
+    const finished = yield* Deferred.make<Exit.Exit<void>>();
+    const fiber = yield* Effect.forkDetach(
+      runInteractionWork(options, interaction, onError).pipe(
+        Effect.flatMap((exit) => Deferred.succeed(finished, exit)),
+      ),
+    );
+    const settled = yield* Deferred.await(finished).pipe(
+      Effect.timeoutOption(Duration.millis(budget)),
+    );
+
+    if (Option.isSome(settled)) {
+      if (Exit.isFailure(settled.value)) {
+        onError(Cause.squash(settled.value.cause));
+        yield* failureResponse(response);
+      }
+      return json((yield* Ref.get(response)) ?? defaultResponse(raw));
+    }
+
+    // The work may have produced the initial response just before the budget
+    // expired; returning a second callback would be rejected by Discord.
+    const current = yield* Ref.get(response);
+    if (current !== undefined) return json(current);
+
+    yield* interaction.deferAfterTimeout();
+    if (options.background !== undefined) {
+      yield* options.background(Fiber.join(fiber).pipe(Effect.asVoid));
+    }
+    return json(deferredAck(raw));
   });
 
 const readBody = (request: Request, limit: number): Effect.Effect<string | undefined> =>
-  Effect.tryPromise({
-    try: async () => {
-      if (request.body === null) return "";
-      const reader = request.body.getReader();
-      const chunks: Array<Uint8Array> = [];
-      let total = 0;
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          total += value.byteLength;
-          if (total > limit) {
-            await reader.cancel();
-            return undefined;
+  Effect.suspend(() => {
+    const body = request.body;
+    if (body === null) return Effect.succeed("");
+    return Stream.fromReadableStream({
+      evaluate: () => body,
+      onError: () => BodyReadError.unreadable,
+    }).pipe(
+      Stream.runFoldEffect(
+        () => ({ chunks: [] as Array<Uint8Array>, total: 0 }),
+        (state, chunk) => {
+          state.total += chunk.byteLength;
+          if (state.total > limit) {
+            return Effect.fail(BodyReadError.tooLarge);
           }
-          chunks.push(value);
-        }
-      } finally {
-        reader.releaseLock();
-      }
-
-      const body = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of chunks) {
-        body.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      return new TextDecoder().decode(body);
-    },
-    catch: () => undefined,
-  }).pipe(Effect.orElseSucceed(() => undefined));
+          state.chunks.push(chunk);
+          return Effect.succeed(state);
+        },
+      ),
+      Effect.map(({ chunks }) => new TextDecoder().decode(Bytes.concat(chunks))),
+      Effect.orElseSucceed(() => undefined),
+    );
+  });
 
 const readInteraction = (
   options: DiscordInteractionsHandlerOptions,

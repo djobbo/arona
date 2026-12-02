@@ -21,6 +21,8 @@ import { createMachine, type AnyStateMachine } from "xstate";
 /* -------------------------------------------------------------------------- */
 
 export interface StateMachineTable<State extends string, Event extends string> {
+  /** The XState machine id, used in diagnostics. */
+  readonly id: string;
   readonly initial: State;
   readonly states: ReadonlyArray<State>;
   readonly events: ReadonlyArray<Event>;
@@ -49,6 +51,39 @@ export const canTransition = <State extends string, Event extends string>(
   state: State,
   event: Event,
 ): boolean => transition(machine, state, event) !== undefined;
+
+/**
+ * A caller asked for an edge the declaration does not allow.
+ *
+ * Silent coercion (`?? "closed"`) hides the mistake at the exact call site that
+ * made it. This error keeps the state and event, so a stack trace points at the
+ * transition that is missing from the machine.
+ */
+export class IllegalTransitionError extends Error {
+  readonly code = "state-machine/illegal-transition";
+
+  constructor(
+    readonly machineName: string,
+    readonly from: string,
+    readonly event: string,
+  ) {
+    super(`${machineName}: illegal transition "${from}" --${event}-->`);
+    this.name = "IllegalTransitionError";
+  }
+}
+
+/** The next state, or an `IllegalTransitionError` when the edge is missing. */
+export const transitionOrThrow = <State extends string, Event extends string>(
+  machine: StateMachineTable<State, Event>,
+  state: State,
+  event: Event,
+): State => {
+  const next = transition(machine, state, event);
+  if (next === undefined) {
+    throw new IllegalTransitionError(machine.id, state, event);
+  }
+  return next;
+};
 
 export const isTerminal = <State extends string, Event extends string>(
   machine: StateMachineTable<State, Event>,
@@ -136,6 +171,7 @@ export const deriveMachineTable = <State extends string, Event extends string>(o
   }
 
   return {
+    id: typeof options.machine.id === "string" ? options.machine.id : "arona/state-machine",
     initial: options.initial,
     states: options.states,
     events: options.events,
@@ -579,3 +615,57 @@ export const rootModeMachine: StateMachineTable<RootMode, RootModeEvent> = deriv
   terminal: [],
   machine: rootModeModel,
 });
+
+/* -------------------------------------------------------------------------- */
+/* Interaction lease wait                                                     */
+/* -------------------------------------------------------------------------- */
+
+export type InteractionState = "idle" | "waiting" | "running";
+export type InteractionEvent = "arrive" | "start" | "expire" | "finish";
+
+/**
+ * A buffered interaction waiting for a writer lease.
+ *
+ * ```
+ *   idle ──arrive──▶ waiting ──start──▶ running ──finish──▶ idle
+ *                       │
+ *                       └──expire──▶ idle
+ * ```
+ *
+ * The wait is bounded by the caller's deadline: a press that loses the lease
+ * race waits briefly for the current writer, then either runs (`start`) or is
+ * dropped with an explicit `expire`. This is the "coyote time" for a user
+ * action that arrives just outside the legal window.
+ */
+export const interactionModel = createMachine({
+  id: "arona/interaction",
+  initial: "idle",
+  states: {
+    idle: {
+      on: {
+        arrive: { target: "waiting" },
+      },
+    },
+    waiting: {
+      on: {
+        start: { target: "running" },
+        expire: { target: "idle" },
+      },
+    },
+    running: {
+      on: {
+        finish: { target: "idle" },
+        expire: { target: "idle" },
+      },
+    },
+  },
+});
+
+export const interactionMachine: StateMachineTable<InteractionState, InteractionEvent> =
+  deriveMachineTable({
+    initial: "idle",
+    states: ["idle", "waiting", "running"],
+    events: ["arrive", "start", "expire", "finish"],
+    terminal: [],
+    machine: interactionModel,
+  });

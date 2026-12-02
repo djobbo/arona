@@ -2,6 +2,7 @@ import {
   MessageRootClient,
   MessageSessionStore,
   TelemetrySpans,
+  makeEventBus,
   withSpan,
   type MessageSessionStoreShape,
 } from "@arona/core";
@@ -16,7 +17,6 @@ import {
   Exit,
   Layer,
   Option,
-  PubSub,
   Redacted,
   Ref,
   Scope,
@@ -110,9 +110,12 @@ export class DiscordGatewayClient extends Context.Service<
         const resolvedSessions = yield* sessions;
         const build = options.build ?? (yield* BuildId);
         const core = makeDiscordClient({ ...options, build, wire: nodeWire }, resolvedSessions);
-        const events = yield* PubSub.unbounded<DiscordGatewayEvent>();
+        const events = yield* makeEventBus<DiscordGatewayEvent>({
+          isCritical: (event) =>
+            DiscordGatewayEvent.$is("InteractionCreate")(event) ||
+            DiscordGatewayEvent.$is("MessageCreate")(event),
+        });
         const scope = yield* Scope.make();
-        yield* Effect.addFinalizer(() => PubSub.shutdown(events));
         yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
         yield* Effect.addFinalizer(() => core.closeRoots);
         const clientId = options.clientId ?? (yield* DiscordApplication).clientId;
@@ -131,8 +134,7 @@ export class DiscordGatewayClient extends Context.Service<
           if (current !== undefined) yield* Scope.close(current, Exit.void);
         });
 
-        const publish = (event: DiscordGatewayEvent): Effect.Effect<void> =>
-          PubSub.publish(events, event).pipe(Effect.asVoid);
+        const publish = (event: DiscordGatewayEvent): Effect.Effect<void> => events.publish(event);
 
         const dispatch = (incoming: GatewayDispatch): Effect.Effect<void> =>
           Effect.gen(function* () {
@@ -315,7 +317,7 @@ export class DiscordGatewayClient extends Context.Service<
             return user === undefined ? Option.none() : Option.some(user);
           },
           rest,
-          events: Stream.fromPubSub(events),
+          events: events.events,
           login,
           reloadCommands,
           destroy,

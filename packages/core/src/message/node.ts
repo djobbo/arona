@@ -92,3 +92,95 @@ export class BotNode {
     for (const child of this.children) yield* child.descendants();
   }
 }
+
+/** The prop or attribute a rendered node exposes under `name`. */
+export const nodeValue = (node: BotNode, name: string): unknown =>
+  node.props[name] ?? node.attrs[name];
+
+const FNV_OFFSET = 0x811c9dc5;
+const FNV_PRIME = 0x01000193;
+
+const mixText = (hash: number, text: string): number => {
+  let next = hash;
+  for (let index = 0; index < text.length; index += 1) {
+    next ^= text.charCodeAt(index);
+    next = Math.imul(next, FNV_PRIME);
+  }
+  return next >>> 0;
+};
+
+const stableValue = (value: unknown): string => {
+  if (value === undefined) return "undefined";
+  if (value === null) return "null";
+  const kind = typeof value;
+  if (kind === "string" || kind === "number" || kind === "boolean" || kind === "bigint") {
+    return `${kind}:${String(value)}`;
+  }
+  try {
+    return `json:${JSON.stringify(value)}`;
+  } catch {
+    return `object:${String(value)}`;
+  }
+};
+
+/**
+ * A deterministic structural fingerprint of one pre-order node list.
+ *
+ * The host already walks its tree once per commit for interaction ids and
+ * routing. Hashing the same list here answers "did the visible tree change?"
+ * without serializing the whole Component payload a second time. It covers a
+ * superset of what the wire emits (every tag, text, id and prop), so a change
+ * is never missed; an occasional extra send is acceptable.
+ */
+export const fingerprintNodes = (nodes: ReadonlyArray<BotNode>): string => {
+  let hash = FNV_OFFSET;
+  for (const node of nodes) {
+    hash = mixText(hash, node.tag);
+    hash = mixText(hash, node.id);
+    hash = mixText(hash, node.text);
+    hash = mixText(hash, node.explicitCustomId ?? "");
+    hash = mixText(hash, node.customId ?? "");
+    for (const name of Object.keys(node.attrs).sort()) {
+      hash = mixText(hash, `a:${name}=${node.attrs[name] ?? ""}`);
+    }
+    for (const name of Object.keys(node.props).sort()) {
+      hash = mixText(hash, `p:${name}=${stableValue(node.props[name])}`);
+    }
+    hash = mixText(hash, "|");
+  }
+  return hash.toString(16).padStart(8, "0");
+};
+
+/** A node value rendered as text; numbers and booleans are stringified. */
+export const stringValue = (node: BotNode, name: string): string | undefined => {
+  const found = nodeValue(node, name);
+  if (typeof found === "string") return found;
+  if (typeof found === "number" || typeof found === "boolean") return String(found);
+  return undefined;
+};
+
+/** A node value as a finite number, or `undefined` for empty or invalid input. */
+export const numberValue = (node: BotNode, name: string): number | undefined => {
+  const found = nodeValue(node, name);
+  if (found === undefined || found === null || found === "") return undefined;
+  const parsed = Number(found);
+  return Number.isFinite(parsed) ? parsed : undefined;
+};
+
+/** A node value as a boolean; only the string `"false"` is falsy. */
+export const booleanValue = (node: BotNode, name: string): boolean | undefined => {
+  const found = nodeValue(node, name);
+  if (found === undefined || found === null) return undefined;
+  if (typeof found === "boolean") return found;
+  return found !== "false";
+};
+
+/** A node value when it is an array. */
+export const arrayValue = (node: BotNode, name: string): ReadonlyArray<unknown> | undefined => {
+  const found = nodeValue(node, name);
+  return Array.isArray(found) ? found : undefined;
+};
+
+/** A node array value filtered to its string entries. */
+export const stringArrayValue = (node: BotNode, name: string): ReadonlyArray<string> | undefined =>
+  arrayValue(node, name)?.filter((item): item is string => typeof item === "string");

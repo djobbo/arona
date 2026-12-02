@@ -1,4 +1,5 @@
 import {
+  asStrongStore,
   makeSessionId,
   MessageRootClient,
   MessageSessionStore,
@@ -6,10 +7,10 @@ import {
   paintMessageSnapshot,
   SessionConflict,
   SessionStoreError,
-  withLeaseOn,
+  withLeaseWithin,
   type AnyComponent,
   type MessageSession,
-  type MessageSessionStoreShape,
+  type StrongMessageSessionStore,
 } from "@arona/core";
 import { Renderer, type View } from "effect/ui";
 import {
@@ -139,6 +140,13 @@ export interface SessionMountOptions<LayerR = never, LayerE = never> extends Mou
   readonly ttl?: number;
   /** How long an interaction lease is held. Defaults to 10 seconds. */
   readonly leaseTtlMs?: number;
+  /**
+   * How long an interaction waits for a busy writer before it is dropped.
+   * Defaults to 1 second, well inside Discord's callback budget.
+   */
+  readonly interactionWindowMs?: number;
+  /** Delay between lease attempts while waiting. Defaults to 50 ms. */
+  readonly interactionRetryMs?: number;
 }
 
 interface SessionMountResult {
@@ -170,13 +178,13 @@ const createSession = <Props, LayerR, LayerE>(
 };
 
 const refreshSession = (
-  store: MessageSessionStoreShape,
+  store: StrongMessageSessionStore,
   fallback: MessageSession,
 ): Effect.Effect<MessageSession, SessionStoreError> =>
   store.get(fallback.id).pipe(Effect.map((found) => Option.getOrElse(found, () => fallback)));
 
 const attachSessionMessage = (
-  store: MessageSessionStoreShape,
+  store: StrongMessageSessionStore,
   current: MessageSession,
   message: DiscordMessage,
 ): Effect.Effect<MessageSession, SessionStoreError> =>
@@ -195,7 +203,7 @@ const attachSessionMessage = (
   });
 
 const ensureStoredState = (
-  store: MessageSessionStoreShape,
+  store: StrongMessageSessionStore,
   root: DiscordMessageRoot,
   current: MessageSession,
 ): Effect.Effect<MessageSession, SessionStoreError> =>
@@ -207,12 +215,14 @@ const ensureStoredState = (
   });
 
 interface LeaseContext {
-  readonly store: MessageSessionStoreShape;
+  readonly store: StrongMessageSessionStore;
   readonly cursor: Ref.Ref<MessageSession>;
   readonly host: DiscordHost;
   readonly mounted: DiscordMessageRoot;
   readonly incoming: DiscordInteraction;
   readonly leaseTtlMs: number;
+  readonly interactionWindowMs: number | undefined;
+  readonly interactionRetryMs: number | undefined;
 }
 
 const recoverConflict = (context: LeaseContext, sessionId: string, error: SessionConflict) =>
@@ -232,9 +242,15 @@ const recoverConflict = (context: LeaseContext, sessionId: string, error: Sessio
 const runInteraction = (context: LeaseContext) =>
   Effect.gen(function* () {
     const sessionId = (yield* Ref.get(context.cursor)).id;
-    const claimed = yield* withLeaseOn(context.store, {
+    const claimed = yield* withLeaseWithin(context.store, {
       sessionId,
       leaseTtlMs: context.leaseTtlMs,
+      ...(context.interactionWindowMs === undefined
+        ? {}
+        : { windowMs: context.interactionWindowMs }),
+      ...(context.interactionRetryMs === undefined
+        ? {}
+        : { retryDelayMs: context.interactionRetryMs }),
       use: (lease) =>
         Effect.gen(function* () {
           const { host, mounted, incoming, store } = context;
@@ -274,7 +290,9 @@ const runInteraction = (context: LeaseContext) =>
     );
 
     if (Option.isNone(claimed)) {
-      yield* Effect.logWarning(`Message session ${sessionId} is busy; retry the interaction`);
+      yield* Effect.logWarning(
+        `Message session ${sessionId} stayed busy beyond the interaction window; dropping the press`,
+      );
     }
   });
 
@@ -303,7 +321,9 @@ export const mountSessionMessageWith = <
   options: SessionMountOptions<LayerR, LayerE>,
 ) =>
   Effect.gen(function* () {
-    const store = yield* MessageSessionStore;
+    // Resumable sessions need compare-and-set. Refuse an eventually consistent
+    // store here instead of letting two workers overwrite each other's state.
+    const store = yield* asStrongStore(yield* MessageSessionStore);
     const now = yield* Clock.currentTimeMillis;
     const build = options.build ?? Option.getOrUndefined(yield* BuildId) ?? "";
     const session = createSession(options, props, now, build);
@@ -340,7 +360,18 @@ export const mountSessionMessageWith = <
 
     const interaction = (incoming: DiscordInteraction, mounted: DiscordMessageRoot) =>
       lock
-        .withPermits(1)(runInteraction({ store, cursor, host, mounted, incoming, leaseTtlMs }))
+        .withPermits(1)(
+          runInteraction({
+            store,
+            cursor,
+            host,
+            mounted,
+            incoming,
+            leaseTtlMs,
+            interactionWindowMs: options.interactionWindowMs,
+            interactionRetryMs: options.interactionRetryMs,
+          }),
+        )
         .pipe(
           Effect.catchCause((cause) =>
             Effect.logError("Discord session interaction failed", cause),

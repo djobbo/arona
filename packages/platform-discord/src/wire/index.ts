@@ -13,5 +13,6 @@ export interface DiscordWire {
   serializeMessage(root: DiscordNode): MessageSnapshot;
   buildModal(node: DiscordNode): unknown;
   modalValues(node: DiscordNode, interaction: DiscordInteraction): ModalSubmitValues;
-  collectModals(root: DiscordNode): DiscordNode[];
+  /** Modals in document order; pass the host's pre-order list to avoid a walk. */
+  collectModals(root: DiscordNode, nodes?: ReadonlyArray<DiscordNode>): DiscordNode[];
 }

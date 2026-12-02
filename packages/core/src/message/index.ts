@@ -1,11 +1,11 @@
 // fallow-ignore-file unused-class-member -- public lifecycle accessors for consumers
 import type { Renderer } from "effect/ui";
-import { Context, Deferred, Duration, Effect, Exit, Scope, Semaphore } from "effect";
+import { Context, Deferred, Duration, Effect, Exit, Predicate, Scope, Semaphore } from "effect";
 import { SecureRandom } from "effect/crypto";
 import {
   rootMachine,
   rootModeMachine,
-  transition,
+  transitionOrThrow,
   type RootMode,
   type RootState,
 } from "../state-machine";
@@ -55,13 +55,19 @@ export interface BotMessageRootOptions<Host, Message, Snapshot, Interaction> {
   readonly session?: RootSession | undefined;
 }
 
-const platformOf = (host: unknown): string => {
-  if (typeof host === "object" && host !== null && "platform" in host) {
-    const platform = host.platform;
-    if (typeof platform === "string" && platform.length > 0) return platform;
-  }
-  return "unknown";
+/** Reads an own string property without invoking getters. */
+const textField = (value: unknown, field: string): string | undefined => {
+  if (!Predicate.isObject(value)) return undefined;
+  const found = Object.getOwnPropertyDescriptor(value, field)?.value;
+  return Predicate.isString(found) && found.length > 0 ? found : undefined;
 };
+
+/** The platform a host exposes, such as `discord` or `slack`. */
+export const platformOf = (host: unknown): string => textField(host, "platform") ?? "unknown";
+
+/** The name a component exposes. */
+export const componentNameOf = (component: unknown): string =>
+  textField(component, "name") ?? "unknown";
 
 /** Explicit lifecycle for one rendered platform message. */
 export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
@@ -138,8 +144,8 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
 
   /** Freezes live edits and drops platform interactions until `resume`. */
   pause(): void {
-    if (this.#state !== "open") return;
-    this.#mode = transition(rootModeMachine, this.#mode, "pause") ?? "paused";
+    if (this.#state !== "open" || this.#mode === "paused") return;
+    this.#mode = transitionOrThrow(rootModeMachine, this.#mode, "pause");
     this.#target.pause?.();
     // Keep the live tree as the snapshot resume repaints, so a pause with no
     // later edit still returns to the live ids and enabled controls.
@@ -148,8 +154,8 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
 
   /** Resumes live edits and platform interactions. */
   resume(): void {
-    if (this.#state !== "open") return;
-    this.#mode = transition(rootModeMachine, this.#mode, "resume") ?? "live";
+    if (this.#state !== "open" || this.#mode === "live") return;
+    this.#mode = transitionOrThrow(rootModeMachine, this.#mode, "resume");
     this.#target.resume?.();
     // Queue the live tree again, so resume restores it even when the pause
     // happened before a paint or the target could not hold the first one.
@@ -190,7 +196,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
       if (this.#state === "closed") return Effect.void;
       if (this.#state === "closing") return Deferred.await(this.#closed);
 
-      this.#state = transition(rootMachine, this.#state, "close") ?? "closing";
+      this.#state = transitionOrThrow(rootMachine, this.#state, "close");
       const platform = platformOf(this.#host);
       return Effect.gen({ self: this }, function* () {
         this.#target.close();
@@ -209,7 +215,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
         }),
         Effect.ensuring(
           Effect.sync(() => {
-            this.#state = transition(rootMachine, this.#state, "closed") ?? "closed";
+            this.#state = transitionOrThrow(rootMachine, this.#state, "closed");
             Deferred.doneUnsafe(this.#closed, Effect.void);
           }),
         ),

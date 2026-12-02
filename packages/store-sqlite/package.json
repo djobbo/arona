@@ -32,7 +32,8 @@
     "check:lint": "effect-tsgo vp lint"
   },
   "dependencies": {
-    "@arona/core": "workspace:*"
+    "@arona/core": "workspace:*",
+    "@effect/sql-sqlite-node": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

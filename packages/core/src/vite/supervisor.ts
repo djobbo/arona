@@ -1,5 +1,6 @@
-import child from "node:child_process";
-import { Duration, Effect, Fiber, Queue } from "effect";
+import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node";
+import { Duration, Effect, Exit, Fiber, Layer, ManagedRuntime, Queue, Scope } from "effect";
+import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 
 export interface BotSupervisorOptions {
   /** Absolute path to the built bot entry. */
@@ -19,34 +20,20 @@ export interface BotSupervisor {
   /** Stops the process and the restart loop. */
   readonly stop: Effect.Effect<void>;
   /** The live child process, or `null` while it is stopped. */
-  readonly process: child.ChildProcess | null;
+  readonly process: ChildProcessSpawner.ChildProcessHandle | null;
 }
 
-const stopProcess = (process: child.ChildProcess | null): Effect.Effect<void> =>
-  Effect.suspend(() => {
-    if (process === null || process.exitCode !== null || process.signalCode !== null) {
-      return Effect.void;
-    }
-    const exited = Effect.callback<void>((resume) => {
-      const done = () => resume(Effect.void);
-      process.once("exit", done);
-      process.kill("SIGTERM");
-      return Effect.sync(() => {
-        process.removeListener("exit", done);
-      });
-    });
-    return Effect.raceFirst(
-      exited,
-      Effect.sleep(Duration.millis(2_000)).pipe(
-        Effect.andThen(
-          Effect.sync(() => {
-            process.kill("SIGKILL");
-          }),
-        ),
-        Effect.andThen(exited),
-      ),
-    );
-  });
+type Handle = ChildProcessSpawner.ChildProcessHandle;
+
+interface CurrentProcess {
+  readonly handle: Handle;
+  readonly scope: Scope.Closeable;
+}
+
+const stopProcess = (handle: Handle): Effect.Effect<void> =>
+  handle
+    .kill({ killSignal: "SIGTERM", forceKillAfter: Duration.seconds(2) })
+    .pipe(Effect.andThen(handle.exitCode), Effect.ignore);
 
 const SIGNALS: ReadonlyArray<NodeJS.Signals> = ["SIGINT", "SIGTERM"];
 
@@ -55,6 +42,11 @@ const ORPHAN_WATCHDOG = new URL(
   import.meta.url.endsWith(".ts") ? "./orphan.ts" : "./orphan.js",
   import.meta.url,
 ).href;
+
+const spawnerLayer = NodeChildProcessSpawner.layer.pipe(
+  Layer.provide(NodeFileSystem.layer),
+  Layer.provide(NodePath.layer),
+);
 
 /**
  * Keeps a bot process running against the latest build.
@@ -68,13 +60,18 @@ export const createBotSupervisor = ({
   env,
   onRestart,
 }: BotSupervisorOptions): BotSupervisor => {
-  let botProcess: child.ChildProcess | null = null;
-  let stopped = false;
+  const runtime = ManagedRuntime.make(spawnerLayer);
   const restarts = Effect.runSync(Queue.unbounded<void>());
+  let current: CurrentProcess | null = null;
+  let stopped = false;
 
-  const killBot = () => {
-    if (botProcess !== null && botProcess.exitCode === null && botProcess.signalCode === null) {
-      botProcess.kill("SIGKILL");
+  const killBot = (): void => {
+    const found = current;
+    if (found === null) return;
+    try {
+      process.kill(found.handle.pid, "SIGKILL");
+    } catch {
+      // The child already stopped; there is nothing left to signal.
     }
   };
 
@@ -82,7 +79,7 @@ export const createBotSupervisor = ({
   // would otherwise survive the watcher. Re-raise the signal after cleanup so
   // the default termination still applies.
   const signals = new Map<NodeJS.Signals, () => void>();
-  const cleanupSignal = () => {
+  const cleanupSignal = (): void => {
     process.removeListener("exit", killBot);
     for (const [signal, listener] of signals) {
       process.removeListener(signal, listener);
@@ -99,17 +96,46 @@ export const createBotSupervisor = ({
   }
   process.on("exit", killBot);
 
-  const restart = Effect.gen(function* () {
-    yield* stopProcess(botProcess);
-    botProcess = child.fork(outputFile, [...argv], {
-      env: { ...process.env, ...env },
-      execArgv: ["--import", ORPHAN_WATCHDOG],
-      stdio: ["inherit", "inherit", "inherit", "ipc"],
+  const stopCurrent = (): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const found = current;
+      if (found === null) return Effect.void;
+      current = null;
+      return stopProcess(found.handle).pipe(
+        Effect.andThen(Scope.close(found.scope, Exit.void)),
+        Effect.ignore,
+      );
     });
+
+  const restart = Effect.gen(function* () {
+    yield* stopCurrent();
+    const scope = yield* Scope.make();
+    const handle = yield* ChildProcess.make(
+      process.execPath,
+      ["--import", ORPHAN_WATCHDOG, outputFile, ...argv],
+      {
+        ...(env === undefined ? {} : { env: { ...env } }),
+        extendEnv: true,
+        stdin: "inherit",
+        stdout: "inherit",
+        stderr: "inherit",
+      },
+    ).pipe(
+      Effect.provideService(Scope.Scope, scope),
+      Effect.onError(() => Scope.close(scope, Exit.void)),
+    );
+    current = { handle, scope };
     onRestart?.(outputFile);
   });
 
-  const fiber = Effect.runFork(Effect.forever(Queue.take(restarts).pipe(Effect.andThen(restart))));
+  const fiber = runtime.runFork(
+    Effect.forever(
+      Queue.take(restarts).pipe(
+        Effect.andThen(restart),
+        Effect.catchCause((cause) => Effect.logError("Bot supervisor restart failed", cause)),
+      ),
+    ),
+  );
 
   const stop = Effect.gen(function* () {
     if (stopped) return;
@@ -117,8 +143,8 @@ export const createBotSupervisor = ({
     cleanupSignal();
     yield* Fiber.interrupt(fiber);
     yield* Queue.shutdown(restarts);
-    yield* stopProcess(botProcess);
-    botProcess = null;
+    yield* stopCurrent();
+    yield* runtime.disposeEffect;
   });
 
   return {
@@ -127,7 +153,7 @@ export const createBotSupervisor = ({
     },
     stop,
     get process() {
-      return botProcess;
+      return current?.handle ?? null;
     },
   };
 };

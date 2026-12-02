@@ -1,5 +1,5 @@
-import { Cause, Effect, Exit, Option } from "effect";
-import { withLease, withSessionLease } from "./lease";
+import { Cause, Clock, Effect, Exit, Option } from "effect";
+import { withLease, withLeaseWithin, withSessionLease } from "./lease";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,10 +8,15 @@ import { layerFileNode } from "./node";
 import {
   MessageSessionStore,
   SessionConflict,
+  SessionErrorCode,
   SessionLeaseLost,
+  SessionRepair,
   SessionStoreError,
+  SessionStoreInconsistent,
+  asStrongStore,
   type MessageSession,
   type MessageSessionStoreShape,
+  type StrongMessageSessionStore,
   encodeInteractionId,
   layerMemory,
   makeMemoryStore,
@@ -307,6 +312,126 @@ describe("MessageSessionStore", () => {
       }),
     );
   });
+});
+
+describe("buffered interaction leasing", () => {
+  const busyStore = (
+    store: StrongMessageSessionStore,
+    busyFor: number,
+  ): { readonly store: StrongMessageSessionStore; readonly attempts: () => number } => {
+    let attempts = 0;
+    return {
+      store: {
+        ...store,
+        acquire: (id, owner, ttlMs) =>
+          Effect.suspend(() => {
+            attempts += 1;
+            return attempts <= busyFor ? Effect.succeed(false) : store.acquire(id, owner, ttlMs);
+          }),
+      },
+      attempts: () => attempts,
+    };
+  };
+
+  it("waits for a busy writer and then runs the interaction", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* makeMemoryStore(() => 1_000);
+        const id = makeSessionId();
+        yield* store.create(session(id));
+        const busy = busyStore(store, 2);
+
+        const result = yield* withLeaseWithin(busy.store, {
+          sessionId: id,
+          leaseTtlMs: 500,
+          windowMs: 200,
+          retryDelayMs: 1,
+          use: () => Effect.succeed("ran"),
+        });
+
+        expect(Option.getOrUndefined(result)).toBe("ran");
+        expect(busy.attempts()).toBe(3);
+      }),
+    ));
+
+  it("gives up at the deadline without running the body", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* makeMemoryStore(() => 1_000);
+        const id = makeSessionId();
+        yield* store.create(session(id));
+        const busy = busyStore(store, Number.MAX_SAFE_INTEGER);
+        let ran = false;
+
+        const started = yield* Clock.currentTimeMillis;
+        const result = yield* withLeaseWithin(busy.store, {
+          sessionId: id,
+          leaseTtlMs: 500,
+          windowMs: 20,
+          retryDelayMs: 2,
+          use: () =>
+            Effect.sync(() => {
+              ran = true;
+              return "ran";
+            }),
+        });
+        const elapsed = (yield* Clock.currentTimeMillis) - started;
+
+        expect(Option.isNone(result)).toBe(true);
+        expect(ran).toBe(false);
+        expect(elapsed).toBeGreaterThanOrEqual(15);
+        expect(busy.attempts()).toBeGreaterThan(1);
+      }),
+    ));
+});
+
+describe("error taxonomy", () => {
+  const errorOf = (exit: Exit.Exit<unknown, unknown>): unknown =>
+    Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
+
+  it("gives every store failure a stable code and a repair hint", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* makeMemoryStore(() => 1_000);
+        const id = makeSessionId();
+        yield* store.create(session(id));
+
+        const conflict = errorOf(yield* Effect.exit(store.update(id, 99, (current) => current)));
+        expect(conflict).toBeInstanceOf(SessionConflict);
+        expect((conflict as SessionConflict).code).toBe(SessionErrorCode.conflict);
+        expect((conflict as SessionConflict).repair).toBe(SessionRepair.conflict);
+
+        const notFound = errorOf(
+          yield* Effect.exit(store.update("missing", 0, (current) => current)),
+        );
+        expect((notFound as { code?: string }).code).toBe(SessionErrorCode.notFound);
+
+        yield* store.close(id);
+        const closed = errorOf(yield* Effect.exit(store.update(id, 1, (current) => current)));
+        expect((closed as { code?: string }).code).toBe(SessionErrorCode.closed);
+
+        const expiredId = makeSessionId();
+        yield* store.create({ ...session(expiredId), expiresAt: 999 });
+        const expired = errorOf(
+          yield* Effect.exit(store.update(expiredId, 0, (current) => current)),
+        );
+        expect((expired as { code?: string }).code).toBe(SessionErrorCode.expired);
+        expect((expired as { repair?: string }).repair).toBe(SessionRepair.expired);
+      }),
+    ));
+
+  it("refuses an eventually consistent store for concurrent writers", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* makeMemoryStore(() => 1_000);
+        const eventual: MessageSessionStoreShape = { ...store, consistency: "eventual" };
+        const result = errorOf(yield* Effect.exit(asStrongStore(eventual)));
+        expect(result).toBeInstanceOf(SessionStoreInconsistent);
+        expect((result as SessionStoreInconsistent).code).toBe(SessionErrorCode.inconsistentStore);
+        expect((result as SessionStoreInconsistent).repair).toBe(SessionRepair.inconsistentStore);
+        expect((yield* asStrongStore(store)).consistency).toBe("strong");
+      }),
+    ));
 });
 
 describe("interaction ids", () => {

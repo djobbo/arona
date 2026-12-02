@@ -1,7 +1,9 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
 import {
   BotHost as BaseBotHost,
-  MessageTargetError,
+  MessageErrorCode,
+  MessageRepair,
+  messageTargetError,
   type BotNode,
   TelemetrySpans,
   withSpan,
@@ -25,6 +27,8 @@ export class SlackHostError extends Schema.TaggedError<
   operation: Schema.String,
   message: Schema.String,
   cause: Schema.Defect(),
+  code: Schema.optional(Schema.String),
+  repair: Schema.optional(Schema.String),
 }) {}
 
 export interface SlackHostOptions {
@@ -67,9 +71,10 @@ export class SlackHost extends BaseBotHost {
   }
 
   commit(): void {
-    const invalid = this.prepareInteractionIds();
+    const nodes = this.nodes();
+    const invalid = this.prepareInteractionIds(nodes);
     this.#nodesByActionId.clear();
-    for (const node of this.container.descendants()) {
+    for (const node of nodes) {
       if (node.tag === "button" && Object.keys(node.handlers).length > 0) {
         this.#nodesByActionId.set(actionIdOf(node), node);
       }
@@ -94,7 +99,8 @@ export class SlackHost extends BaseBotHost {
    * cannot route.
    */
   snapshot(inert = false): ReadonlyArray<SlackBlock> {
-    if (inert) this.freeze();
+    const nodes = this.nodes();
+    if (inert) this.freeze(nodes);
     return serializeBlocks(this.container);
   }
 
@@ -137,6 +143,9 @@ export class SlackHost extends BaseBotHost {
             operation: "ack",
             message: "Slack action acknowledgement failed",
             cause,
+            code: "slack/ack",
+            repair:
+              "Acknowledge within three seconds; retry the action or check the Bolt middleware.",
           }),
       });
       const before = this.commits;
@@ -186,10 +195,7 @@ export function create(target: SlackMessageTarget, options: SlackHostLayerOption
     onCommit: (blocks) => target.queue(blocks),
     onCommitError: (message) =>
       target.fail(
-        new MessageTargetError({
-          message,
-          cause: new Error(message),
-        }),
+        messageTargetError(message, new Error(message), MessageErrorCode.send, MessageRepair.send),
       ),
   });
 }

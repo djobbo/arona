@@ -1,12 +1,16 @@
 import type { AnyStateMachine } from "xstate";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  IllegalTransitionError,
   LeaseEvent,
   LeaseState,
+  interactionMachine,
+  interactionModel,
   leaseMachine,
   leaseModel,
   leaseTransition,
   reachableStates,
+  transitionOrThrow,
   rootMachine,
   rootModeMachine,
   rootModeModel,
@@ -64,6 +68,29 @@ describe("XState machine models", () => {
 
   it("verifies the message root mode", () => {
     verifyTable(rootModeMachine, rootModeModel);
+  });
+
+  it("verifies the buffered interaction", () => {
+    verifyTable(interactionMachine, interactionModel);
+  });
+
+  it("rejects an illegal transition instead of coercing it", () => {
+    expect(() => transitionOrThrow(interactionMachine, "idle", "start")).toThrow(
+      IllegalTransitionError,
+    );
+    expect(transitionOrThrow(interactionMachine, "idle", "arrive")).toBe("waiting");
+    expect(transitionOrThrow(interactionMachine, "waiting", "start")).toBe("running");
+  });
+
+  it("names the machine in a transition error", () => {
+    try {
+      transitionOrThrow(interactionMachine, "running", "arrive");
+      throw new Error("expected an illegal transition");
+    } catch (error) {
+      expect(error).toBeInstanceOf(IllegalTransitionError);
+      expect((error as IllegalTransitionError).machineName).toBe("arona/interaction");
+      expect((error as IllegalTransitionError).code).toBe("state-machine/illegal-transition");
+    }
   });
 });
 

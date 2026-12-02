@@ -1,6 +1,6 @@
 import type { Component } from "effect/ui";
 import { MessageSessionStore } from "@arona/core";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Predicate, Schema } from "effect";
 import { mountMessageWith, mountSessionMessageWith } from "../render/session";
 import type { CommandClient, RegisteredCommand } from "../client/core";
 import type {
@@ -13,6 +13,7 @@ import type {
 import { ApplicationCommandOptionType } from "../model";
 import * as Discord from "../vocabulary";
 import { CommandProvider } from "./command-provider";
+import { optionalField } from "../wire/optional";
 
 const OptionMetadataKey = "@arona/platform-discord/SlashCommandOption";
 
@@ -32,24 +33,24 @@ interface SlashCommandOptionMetadata {
   readonly data: OptionData;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-const isSlashCommandOptionMetadata = (value: unknown): value is SlashCommandOptionMetadata => {
-  if (!isRecord(value)) return false;
-  if (typeof value["type"] !== "number") return false;
-  if (typeof value["required"] !== "boolean") return false;
-  return isRecord(value["data"]);
-};
+const SlashCommandOptionMetadataSchema = Schema.Struct({
+  type: Schema.Finite,
+  required: Schema.Boolean,
+  data: Schema.Record(Schema.String, Schema.Unknown),
+});
 
 const optionMetadata = (schema: Schema.Constraint): SlashCommandOptionMetadata => {
-  const metadata = Schema.resolveAnnotations(schema)?.[OptionMetadataKey];
-  if (!isSlashCommandOptionMetadata(metadata)) {
+  const metadata = Option.getOrUndefined(
+    Schema.decodeUnknownOption(SlashCommandOptionMetadataSchema)(
+      Schema.resolveAnnotations(schema)?.[OptionMetadataKey],
+    ),
+  );
+  if (metadata === undefined) {
     throw new Error(
       "Every slash command option must be declared with a SlashCommand option helper such as SlashCommand.string(...).",
     );
   }
-  return metadata;
+  return metadata as SlashCommandOptionMetadata;
 };
 
 /** Metadata shared by every slash command option. */
@@ -219,13 +220,13 @@ export function boolean(options: SlashCommandBooleanOptionOptions): Schema.Codec
 }
 
 const isDiscordUser = (value: unknown): value is DiscordUser =>
-  isRecord(value) && typeof value["id"] === "string";
+  Predicate.isObject(value) && typeof value["id"] === "string";
 
 const isDiscordChannel = (value: unknown): value is DiscordChannel =>
-  isRecord(value) && typeof value["id"] === "string";
+  Predicate.isObject(value) && typeof value["id"] === "string";
 
 const isDiscordAttachment = (value: unknown): value is DiscordAttachment =>
-  isRecord(value) && typeof value["id"] === "string";
+  Predicate.isObject(value) && typeof value["id"] === "string";
 
 const DiscordUserOption = Schema.declare(isDiscordUser, { title: "DiscordUser" });
 const DiscordChannelOption = Schema.declare(isDiscordChannel, { title: "DiscordChannel" });
@@ -394,12 +395,6 @@ export interface SlashCommandConfig<
   readonly descriptionLocalizations?: Record<string, string> | undefined;
 }
 
-const optionalField = <Key extends string, Value>(
-  key: Key,
-  value: Value | undefined,
-): { [K in Key]?: Value } =>
-  value === undefined ? {} : ({ [key]: value } as { [K in Key]?: Value });
-
 const defaultPermissionsJson = (
   value: SlashCommandConfig["defaultMemberPermissions"],
 ): Pick<SlashCommandJson, "default_member_permissions"> => {
@@ -538,7 +533,9 @@ export const bind = <Name extends string, Params>(
 ): ImplementedSlashCommand<Name, Params> => {
   const Host = createCommandHost(options.component, contract.params);
   const decodeProps = (stored: unknown, current: unknown) => {
-    if (!isRecord(stored)) throw new Error(`Stored props for "${contract.name}" are invalid`);
+    if (!Predicate.isObject(stored)) {
+      throw new Error(`Stored props for "${contract.name}" are invalid`);
+    }
     return {
       interaction: current,
       params: Schema.decodeUnknownSync(contract.params)(stored["params"]),

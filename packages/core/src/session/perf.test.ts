@@ -52,6 +52,7 @@ const copyOnWriteStore = (): Effect.Effect<MessageSessionStoreShape> =>
         },
       );
     return {
+      consistency: "strong" as const,
       create: (session: MessageSession) =>
         Ref.modify(ref, (sessions): readonly [boolean, ReadonlyMap<string, MessageSession>] =>
           sessions.has(session.id)

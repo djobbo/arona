@@ -5,17 +5,14 @@ import {
   fakeButtonInteraction,
   findButtonCustomId,
 } from "@arona/platform-discord/testing";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { App } from "./app";
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
 
 const textOf = (payload: unknown) => {
   const texts: string[] = [];
   const walk = (value: unknown) => {
-    if (!isRecord(value)) return;
+    if (!Predicate.isObject(value)) return;
     const record = value;
     if (record.type === 10 && typeof record.content === "string") {
       texts.push(record.content);

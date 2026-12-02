@@ -4,7 +4,7 @@ import { Effect, Option, Redacted, Schema } from "effect";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { makeDiscordClient } from "../client/core";
+import { type InteractionsClientShape, makeDiscordClient } from "../client/core";
 import { ActionRow, Button, Container, Label, Modal, Text, TextInput } from "../components";
 import { SlashCommand } from "../commands/slash-command";
 import type { AnyComponent } from "../client/core";
@@ -234,6 +234,77 @@ describe("HTTP interactions", () => {
     expect(textOf(payload.data)).toBe("# Count: 1");
     expect(api.calls).toHaveLength(0);
     await Effect.runPromise(client.closeRoots);
+  });
+
+  it("defers when the first frame misses its budget", async () => {
+    let handled = false;
+    const client: InteractionsClientShape = {
+      handleInteraction: () =>
+        Effect.sleep("60 millis").pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              handled = true;
+            }),
+          ),
+        ),
+      closeRoots: Effect.void,
+      addRoot: () => {},
+      removeInteractionListener: () => {},
+    };
+    const handler = createInteractionsHandler({
+      client,
+      publicKey: publicHex,
+      firstFrameTimeout: 10,
+    });
+
+    const body = JSON.stringify({
+      id: "interaction-slow",
+      application_id: "app",
+      type: 2,
+      token: "interaction-token",
+      channel_id: "channel",
+      data: { name: "hello", options: [], resolved: {} },
+    });
+    const response = await runHandler(handler, signedRequest(body), api.apiBase);
+    expect(await response.json()).toEqual({ type: 5 });
+
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(handled).toBe(true);
+    expect(api.calls).toHaveLength(0);
+  });
+
+  it("keeps a response that raced the first-frame budget", async () => {
+    let handled = false;
+    const client: InteractionsClientShape = {
+      handleInteraction: (interaction) =>
+        Effect.gen(function* () {
+          yield* Effect.sleep("20 millis");
+          yield* interaction.reply({ components: [] });
+          handled = true;
+        }).pipe(Effect.ignoreCause),
+      closeRoots: Effect.void,
+      addRoot: () => {},
+      removeInteractionListener: () => {},
+    };
+    const handler = createInteractionsHandler({
+      client,
+      publicKey: publicHex,
+      firstFrameTimeout: 30,
+    });
+
+    const body = JSON.stringify({
+      id: "interaction-race",
+      application_id: "app",
+      type: 2,
+      token: "interaction-token",
+      channel_id: "channel",
+      data: { name: "hello", options: [], resolved: {} },
+    });
+    const response = await runHandler(handler, signedRequest(body), api.apiBase);
+    const payload = (await response.json()) as { type: number };
+    expect(payload.type).toBe(4);
+    expect(handled).toBe(true);
+    expect(api.calls).toHaveLength(0);
   });
 
   it("closes non-session roots after an interaction", async () => {

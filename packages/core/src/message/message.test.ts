@@ -1,7 +1,7 @@
 import { Deferred, Effect, Exit, Fiber, Schema, Scope } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { BotMessageRoot } from "./index";
-import { MessageTargetError } from "./target";
+import { MessageErrorCode, MessageRepair, MessageTargetError, messageTargetError } from "./target";
 
 const makeRoot = () =>
   Effect.gen(function* () {
@@ -135,5 +135,16 @@ describe("message root lifecycle", () => {
     const error = new MessageTargetError({ message: "closed", cause: new Error("closed") });
     expect(Schema.is(MessageTargetError)(error)).toBe(true);
     expect(Exit.isFailure(Exit.fail(error))).toBe(true);
+  });
+
+  it("carries a code and repair hint on target errors", () => {
+    const error = messageTargetError(
+      "closed",
+      undefined,
+      MessageErrorCode.closed,
+      MessageRepair.closed,
+    );
+    expect(error.code).toBe(MessageErrorCode.closed);
+    expect(error.repair).toBe(MessageRepair.closed);
   });
 });

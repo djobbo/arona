@@ -1,4 +1,10 @@
-import { type BotMessageTarget, MessageTargetError, makeBotMessageTarget } from "@arona/core";
+import {
+  type BotMessageTarget,
+  MessageErrorCode,
+  MessageRepair,
+  makeBotMessageTarget,
+  messageTargetError,
+} from "@arona/core";
 import { Effect } from "effect";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
@@ -47,20 +53,23 @@ export const makeSlackMessageTarget = (
               ...(fallback === undefined ? {} : { text: fallback }),
             })
             .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new MessageTargetError({
-                    message: "Slack chat.postMessage failed",
-                    cause,
-                  }),
+              Effect.mapError((cause) =>
+                messageTargetError(
+                  "Slack chat.postMessage failed",
+                  cause,
+                  MessageErrorCode.send,
+                  MessageRepair.send,
+                ),
               ),
               Effect.flatMap((response) =>
                 response.ok === false || !response.ts
                   ? Effect.fail(
-                      new MessageTargetError({
-                        message: `Slack chat.postMessage failed: ${response.error ?? "missing ts"}`,
-                        cause: new Error("Slack postMessage failed"),
-                      }),
+                      messageTargetError(
+                        `Slack chat.postMessage failed: ${response.error ?? "missing ts"}`,
+                        new Error("Slack postMessage failed"),
+                        MessageErrorCode.send,
+                        MessageRepair.send,
+                      ),
                     )
                   : Effect.succeed({
                       channel: response.channel ?? ref.channel,
@@ -80,20 +89,23 @@ export const makeSlackMessageTarget = (
             ...(fallback === undefined ? {} : { text: fallback }),
           })
           .pipe(
-            Effect.mapError(
-              (cause) =>
-                new MessageTargetError({
-                  message: "Slack chat.update failed",
-                  cause,
-                }),
+            Effect.mapError((cause) =>
+              messageTargetError(
+                "Slack chat.update failed",
+                cause,
+                MessageErrorCode.send,
+                MessageRepair.send,
+              ),
             ),
             Effect.flatMap((response) =>
               response.ok === false
                 ? Effect.fail(
-                    new MessageTargetError({
-                      message: `Slack chat.update failed: ${response.error ?? "unknown"}`,
-                      cause: new Error("Slack update failed"),
-                    }),
+                    messageTargetError(
+                      `Slack chat.update failed: ${response.error ?? "unknown"}`,
+                      new Error("Slack update failed"),
+                      MessageErrorCode.send,
+                      MessageRepair.send,
+                    ),
                   )
                 : Effect.succeed(current),
             ),

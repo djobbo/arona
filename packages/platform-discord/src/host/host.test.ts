@@ -1,4 +1,4 @@
-import { Component, Renderer, UiSchema } from "effect/ui";
+import { Component, Renderer } from "effect/ui";
 import { Data, Effect, Layer, Schema } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createCapture, DiscordHost } from "./index";
@@ -50,6 +50,30 @@ describe("DiscordHost", () => {
       components: Array<{ type: number; content: string }>;
     };
     expect(snapshot.components[0]).toMatchObject({ type: 10, content: "hello" });
+  });
+
+  it("stamps a structural fingerprint computed on the commit walk", () => {
+    const onCommit = vi.fn();
+    const host = new DiscordHost({ prefix: "fingerprint", onCommit });
+    const text = host.createElement("text");
+    const child = host.createText("hello");
+    host.insertBefore(text, child, undefined);
+    host.insertBefore(host.container, text, undefined);
+    host.commit();
+
+    const snapshotAt = (index: number): { fingerprint?: string } => {
+      const call = onCommit.mock.calls[index];
+      if (call === undefined) throw new Error(`missing commit ${index}`);
+      return call[0] as { fingerprint?: string };
+    };
+
+    const first = snapshotAt(0).fingerprint;
+    expect(typeof first).toBe("string");
+
+    host.setText(child, "goodbye");
+    host.commit();
+    const second = snapshotAt(1).fingerprint;
+    expect(second).not.toBe(first);
   });
 
   it("snapshots the rendered tree without sending it", () => {

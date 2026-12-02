@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import type { DiscordInteraction, DiscordMessage } from "../model";
 import type { InteractionRef } from "../types";
 
@@ -6,9 +6,6 @@ import type { InteractionRef } from "../types";
 export const asDiscordInteraction = (value: unknown): DiscordInteraction =>
   value as DiscordInteraction;
 export const asDiscordMessage = (value: unknown): DiscordMessage => value as DiscordMessage;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
 
 export interface FakeMessage {
   id: string;
@@ -34,7 +31,7 @@ export class FakeChannel {
       return root;
     },
     removeInteractionListener(uuid: string) {
-      this.roots = this.roots.filter((root) => !isRecord(root) || root["uuid"] !== uuid);
+      this.roots = this.roots.filter((root) => !Predicate.isObject(root) || root["uuid"] !== uuid);
       return this;
     },
   };
@@ -115,7 +112,7 @@ const toFakeButtonInteraction = (value: unknown): FakeButtonInteraction =>
   value as FakeButtonInteraction;
 
 const asFakeButtonInteraction = (value: unknown): FakeButtonInteraction => {
-  if (!isRecord(value) || typeof value["customId"] !== "string") {
+  if (!Predicate.isObject(value) || typeof value["customId"] !== "string") {
     throw new Error("Invalid fake button interaction");
   }
   return toFakeButtonInteraction(value);

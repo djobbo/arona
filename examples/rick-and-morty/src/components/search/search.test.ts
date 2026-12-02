@@ -1,6 +1,6 @@
 import { mountMessage } from "@arona/platform-discord";
 import { FakeChannel, asDiscordInteraction, findComponent } from "@arona/platform-discord/testing";
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Predicate } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   SearchCharacters,
@@ -47,9 +47,6 @@ const loaded = (characters = [character, morty], page = 1, pages = 2) => ({
 
 const empty = { characters: [], pageMetadata: null };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
 const payload = (channel: FakeChannel) => channel.edits.at(-1) ?? channel.sent[0];
@@ -57,7 +54,7 @@ const payload = (channel: FakeChannel) => channel.edits.at(-1) ?? channel.sent[0
 const textContents = (value: unknown): string[] => {
   const out: string[] = [];
   const visit = (node: unknown) => {
-    if (!isRecord(node)) return;
+    if (!Predicate.isObject(node)) return;
     const record = node;
     if (record.type === 10 && typeof record.content === "string") out.push(record.content);
     for (const key of ["components", "items"]) {
@@ -73,7 +70,7 @@ const textContents = (value: unknown): string[] => {
 const buttons = (value: unknown) => {
   const out: Array<Record<string, unknown>> = [];
   const visit = (node: unknown) => {
-    if (!isRecord(node)) return;
+    if (!Predicate.isObject(node)) return;
     const record = node;
     if (record.type === 2) out.push(record);
     for (const key of ["components", "items"]) {

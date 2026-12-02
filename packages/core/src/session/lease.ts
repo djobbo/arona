@@ -1,5 +1,6 @@
 import { Clock, Duration, Effect, Exit, Option, Ref } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { interactionMachine, transitionOrThrow, type InteractionState } from "../state-machine";
 import {
   MessageSessionStore,
   SessionAlreadyExists,
@@ -9,7 +10,10 @@ import {
   SessionLeaseLost,
   SessionNotFound,
   SessionStoreError,
+  SessionStoreInconsistent,
+  asStrongStore,
   type MessageSessionStoreShape,
+  type StrongMessageSessionStore,
 } from "./schema";
 
 type LeaseFailure =
@@ -19,7 +23,8 @@ type LeaseFailure =
   | SessionClosed
   | SessionExpired
   | SessionConflict
-  | SessionAlreadyExists;
+  | SessionAlreadyExists
+  | SessionStoreInconsistent;
 
 /**
  * Holds a session's writer lease for the duration of `use`.
@@ -33,7 +38,7 @@ type LeaseFailure =
  * transaction as the version.
  */
 export const withLeaseOn = <A, E, R>(
-  store: MessageSessionStoreShape,
+  store: StrongMessageSessionStore,
   options: {
     readonly sessionId: string;
     readonly leaseTtlMs: number;
@@ -98,6 +103,62 @@ export const withLeaseOn = <A, E, R>(
     return Option.some(value);
   });
 
+/** How long a busy interaction waits for the current writer by default. */
+export const DEFAULT_INTERACTION_WINDOW_MS = 1_000;
+/** How often a waiting interaction retries the lease by default. */
+export const DEFAULT_INTERACTION_RETRY_MS = 50;
+
+/**
+ * Acquires a lease within a bounded window instead of dropping the first miss.
+ *
+ * A chat interaction can arrive while another process is committing the same
+ * session. The old behaviour returned `Option.none` immediately, so the press
+ * was lost even though the lease would have been free a few milliseconds later.
+ * This keeps the interaction in the `interactionMachine` waiting state until
+ * the deadline, then gives up explicitly.
+ */
+export const withLeaseWithin = <A, E, R>(
+  store: StrongMessageSessionStore,
+  options: {
+    readonly sessionId: string;
+    readonly leaseTtlMs: number;
+    /** Total time an interaction may wait. Defaults to 1000 ms. */
+    readonly windowMs?: number | undefined;
+    /** Delay between attempts. Defaults to 50 ms. */
+    readonly retryDelayMs?: number | undefined;
+    readonly use: (lease: {
+      readonly owner: string;
+      readonly lost: Effect.Effect<boolean>;
+      readonly update: MessageSessionStoreShape["update"];
+    }) => Effect.Effect<A, E, R>;
+  },
+): Effect.Effect<Option.Option<A>, E | LeaseFailure, R> =>
+  Effect.gen(function* () {
+    const windowMs = Math.max(0, options.windowMs ?? DEFAULT_INTERACTION_WINDOW_MS);
+    const retryDelayMs = Math.max(1, options.retryDelayMs ?? DEFAULT_INTERACTION_RETRY_MS);
+    const deadline = (yield* Clock.currentTimeMillis) + windowMs;
+    const phase: InteractionState = transitionOrThrow(interactionMachine, "idle", "arrive");
+
+    while (true) {
+      const claimed = yield* withLeaseOn(store, {
+        sessionId: options.sessionId,
+        leaseTtlMs: options.leaseTtlMs,
+        use: options.use,
+      });
+      if (Option.isSome(claimed)) {
+        transitionOrThrow(interactionMachine, phase, "start");
+        return claimed;
+      }
+
+      const now = yield* Clock.currentTimeMillis;
+      if (now >= deadline) {
+        transitionOrThrow(interactionMachine, phase, "expire");
+        return Option.none<A>();
+      }
+      yield* Effect.sleep(Duration.millis(Math.min(retryDelayMs, deadline - now)));
+    }
+  });
+
 /** Holds a session's writer lease, reading `MessageSessionStore` from context. */
 export const withLease = <A, E, R>(options: {
   readonly sessionId: string;
@@ -109,13 +170,13 @@ export const withLease = <A, E, R>(options: {
   }) => Effect.Effect<A, E, R>;
 }): Effect.Effect<Option.Option<A>, E | LeaseFailure, R | MessageSessionStore> =>
   Effect.gen(function* () {
-    const store = yield* MessageSessionStore;
+    const store = yield* asStrongStore(yield* MessageSessionStore);
     return yield* withLeaseOn(store, options);
   });
 
 /** Explicit-store form kept for callers that already hold a store value. */
 export const withSessionLease = <A, E, R>(options: {
-  readonly store: MessageSessionStoreShape;
+  readonly store: StrongMessageSessionStore;
   readonly sessionId: string;
   readonly leaseTtlMs: number;
   readonly use: (lease: {

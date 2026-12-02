@@ -2,7 +2,7 @@
 import * as Ix from "dfx/Helpers/interactions";
 import * as dfx from "dfx/types";
 import { MessageFlags } from "dfx/types";
-import { Effect, Option, Ref } from "effect";
+import { Effect, Option, Predicate, Ref } from "effect";
 import type { InteractionsClientShape } from "../client/core";
 import { DiscordMessageError } from "../errors";
 import {
@@ -29,11 +29,10 @@ import {
 } from "./ack";
 import {
   InteractionResponseType,
-  isRecord,
-  optionalField,
   type DiscordInteractionResponse,
   type RawDiscordInteraction,
 } from "./raw";
+import { optionalField } from "../wire/optional";
 
 const kindFromRaw = (raw: RawDiscordInteraction): DiscordInteractionKindValue => {
   const name = typeof raw.data?.name === "string" ? raw.data.name : "";
@@ -296,6 +295,8 @@ const messageError = (message: string): DiscordMessageError =>
     operation: "message",
     message,
     cause: new Error(message),
+    code: "discord/message",
+    repair: "Check the interaction state and retry; inline responses cannot upload files.",
   });
 
 /** One message on the platform, as the HTTP adapter can edit it. */
@@ -361,6 +362,8 @@ const restError = (operation: string, cause: unknown): DiscordMessageError =>
     operation,
     message: `Discord ${operation} failed`,
     cause,
+    code: "discord/message-rest",
+    repair: "Check the interaction token and whether the initial callback was already used.",
   });
 
 export interface RestInteractionOptions {
@@ -423,9 +426,11 @@ const toRestMessage = (
 
 const adoptedMessageRecord = (body: unknown): MessageRecord => {
   const root = (body ?? {}) as MessageRecord;
-  const resource = isRecord(root.resource) ? root.resource : undefined;
+  const resource = Predicate.isObject(root.resource) ? root.resource : undefined;
   const nested =
-    resource !== undefined && isRecord(resource["message"]) ? resource["message"] : undefined;
+    resource !== undefined && Predicate.isObject(resource["message"])
+      ? resource["message"]
+      : undefined;
   return { ...root, ...resource, ...nested };
 };
 
@@ -438,7 +443,7 @@ const inlineFilesError = (): Effect.Effect<never, DiscordMessageError> =>
   );
 
 const modalBody = (modal: unknown): unknown => {
-  if (!isRecord(modal)) return modal;
+  if (!Predicate.isObject(modal)) return modal;
   const toJSON = modal["toJSON"];
   return typeof toJSON === "function" ? toJSON.call(modal) : modal;
 };
@@ -459,8 +464,8 @@ export class RestInteraction implements DiscordInteraction {
   readonly #raw: RawDiscordInteraction;
   readonly #client: InteractionsClientShape;
   readonly #rest: DiscordRestShape;
-  readonly #mode: InteractionMode;
-  readonly #respond: (response: DiscordInteractionResponse) => Effect.Effect<void>;
+  #mode: InteractionMode;
+  #respond: (response: DiscordInteractionResponse) => Effect.Effect<void>;
   readonly #message: RestMessage | undefined;
   readonly #ack: Ref.Ref<InteractionAck>;
 
@@ -568,6 +573,26 @@ export class RestInteraction implements DiscordInteraction {
 
   get fields(): RestModalFields {
     return new RestModalFields(this.#raw.data ?? {});
+  }
+
+  /**
+   * Switches to deferred mode after the HTTP handler already returned the
+   * initial callback.
+   *
+   * The first-frame budget uses this when a component is slow: the callback
+   * becomes a deferred ack, every later send goes through REST, and a late
+   * inline response is suppressed. A modal cannot be deferred and will fail
+   * with the usual "already acknowledged" error.
+   */
+  deferAfterTimeout(): Effect.Effect<void> {
+    this.#mode = "deferred";
+    this.#respond = () => Effect.void;
+    return Ref.set(this.#ack, {
+      responded: true,
+      replied: false,
+      deferred: true,
+      modal: false,
+    });
   }
 
   get options(): RestOptions {

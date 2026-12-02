@@ -1,7 +1,7 @@
 import { Data } from "effect";
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
-import { BotNode } from "./node";
+import { BotNode, fingerprintNodes } from "./node";
 
 type Op = Data.TaggedEnum<{
   append: { readonly parent: number; readonly child: number };
@@ -127,6 +127,59 @@ describe("bot node tree invariants", () => {
         }
         expect(root.textContent()).toBe(values.join(""));
       }),
+    );
+  });
+});
+
+describe("tree fingerprint", () => {
+  const tree = () => {
+    const root = new BotNode("#root", "root");
+    const text = new BotNode("#text", "t1", true);
+    text.text = "hello";
+    const button = new BotNode("button", "b1");
+    button.props = { label: "Press", style: "Primary" };
+    button.customId = "press";
+    root.append(text);
+    root.append(button);
+    return { root, text, button };
+  };
+
+  it("is stable for the same tree", () => {
+    const first = tree();
+    const second = tree();
+    expect(fingerprintNodes([...first.root.descendants()])).toBe(
+      fingerprintNodes([...second.root.descendants()]),
+    );
+  });
+
+  it("changes when text, props, custom ids or order change", () => {
+    const base = tree();
+    const initial = fingerprintNodes([...base.root.descendants()]);
+
+    const text = tree();
+    text.text.text = "goodbye";
+    expect(fingerprintNodes([...text.root.descendants()])).not.toBe(initial);
+
+    const props = tree();
+    props.button.props = { label: "Stop", style: "Primary" };
+    expect(fingerprintNodes([...props.root.descendants()])).not.toBe(initial);
+
+    const customId = tree();
+    customId.button.customId = "stop";
+    expect(fingerprintNodes([...customId.root.descendants()])).not.toBe(initial);
+
+    const order = tree();
+    order.root.append(order.root.children.shift()!);
+    expect(fingerprintNodes([...order.root.descendants()])).not.toBe(initial);
+  });
+
+  it("ignores property key order", () => {
+    const first = tree();
+    first.button.props = { label: "Press", style: "Primary" };
+    const second = tree();
+    second.button.props = { style: "Primary", label: "Press" };
+    expect(fingerprintNodes([...first.root.descendants()])).toBe(
+      fingerprintNodes([...second.root.descendants()]),
     );
   });
 });

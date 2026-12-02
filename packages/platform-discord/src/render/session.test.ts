@@ -138,6 +138,34 @@ describe("resumable messages", () => {
     await Effect.runPromise(root.close);
   });
 
+  it("waits for a busy writer instead of dropping the press", async () => {
+    const store = await memoryStore();
+    const channel = new FakeChannel();
+    const { root, session } = await Effect.runPromise(
+      withStore(
+        mountSessionMessage(
+          channel.asRef(),
+          Counter,
+          {},
+          { componentKey: "SessionCounter", sessionProps: {} },
+        ),
+        store,
+      ),
+    );
+
+    const customId = findButtonCustomId(channel.sent[0]);
+    // Another writer holds the lease for a short time; the interaction used to
+    // be dropped immediately with "session is busy".
+    await Effect.runPromise(store.acquire(session.id, "another-writer", 120));
+    await Effect.runPromise(root.interactionListener(fakeButtonInteraction(customId)));
+
+    expect(textOf(channel.edits.at(-1))).toBe("# Step: 1");
+    const updated = await recordOf(store, session.id);
+    expect(updated.version).toBe(1);
+
+    await Effect.runPromise(root.close);
+  });
+
   it("paints a historical state on a resumable message", async () => {
     const store = await memoryStore();
     const channel = new FakeChannel();

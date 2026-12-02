@@ -8,6 +8,8 @@ import {
   Layer,
   Metric,
   Option,
+  Record as R,
+  Result,
   Tracer,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -149,15 +151,12 @@ const stringifyAttribute = (value: unknown): string => {
 
 const cleanAttributes = (
   attributes: Readonly<Record<string, unknown>> | undefined,
-): Record<string, string> => {
-  if (!attributes) return {};
-  const cleaned: Record<string, string> = {};
-  for (const [key, value] of Object.entries(attributes)) {
-    if (value === undefined || value === null) continue;
-    cleaned[key] = stringifyAttribute(value);
-  }
-  return cleaned;
-};
+): Record<string, string> =>
+  R.filterMap(attributes ?? {}, (value) =>
+    value === undefined || value === null
+      ? Result.failVoid
+      : Result.succeed(stringifyAttribute(value)),
+  );
 
 const counterMetric = (name: string, attributes: Readonly<Record<string, unknown>> | undefined) =>
   Metric.counter(name, {
@@ -335,13 +334,11 @@ const processEnvConfig = Config.all({
 /** Reads the OTLP environment as a plain record, inside Effect. */
 export const envFromProcess: Effect.Effect<Readonly<Record<string, string | undefined>>> =
   processEnvConfig.pipe(
-    Effect.map((values) => {
-      const out: Record<string, string | undefined> = {};
-      for (const [key, value] of Object.entries(values)) {
-        if (Option.isSome(value)) out[key] = value.value;
-      }
-      return out;
-    }),
+    Effect.map((values) =>
+      R.filterMap(values, (value) =>
+        Option.isSome(value) ? Result.succeed(value.value) : Result.failVoid,
+      ),
+    ),
     Effect.orDie,
   );
 

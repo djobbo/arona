@@ -1,9 +1,10 @@
 /// <reference types="node" />
 import { makeMemoryStore, type MessageSession, type MessageSessionStoreShape } from "@arona/core";
-import { Cause, Data, Effect, Exit, Option } from "effect";
+import { Cause, Data, Effect, Exit, Option, Scope } from "effect";
+import type { SqlClient } from "effect/sql";
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
-import { d1SessionStore, migrateD1 } from "../d1";
+import { d1SessionStore, migrateD1, openD1 } from "../d1";
 import { kvSessionStore } from "../kv";
 import { MemoryKV, SqliteD1 } from "./fakes";
 
@@ -26,6 +27,19 @@ const capture = async <A, E>(effect: Effect.Effect<A, E, never>): Promise<Captur
     ok: false,
     errorName: Option.isSome(error) && error.value instanceof Error ? error.value.name : "Defect",
   };
+};
+
+const withD1 = async <A>(
+  db: SqliteD1,
+  run: (client: SqlClient.SqlClient) => Promise<A>,
+): Promise<A> => {
+  const scope = Scope.makeUnsafe();
+  const client = await Effect.runPromise(Effect.provideService(openD1(db), Scope.Scope, scope));
+  try {
+    return await run(client);
+  } finally {
+    await Effect.runPromise(Scope.close(scope, Exit.void));
+  }
 };
 
 const normSession = (session: MessageSession) => ({
@@ -151,43 +165,45 @@ describe("cloudflare store conformance", () => {
         const clock = { now: 1_000 };
         const memoryStore = await Effect.runPromise(makeMemoryStore(() => clock.now));
 
-        const db = new SqliteD1();
-        await Effect.runPromise(migrateD1(db));
-        const d1 = d1SessionStore(db, () => clock.now);
         const kv = kvSessionStore(new MemoryKV(), () => clock.now);
 
-        const stores: ReadonlyArray<[string, MessageSessionStoreShape]> = [
-          ["memory", memoryStore],
-          ["d1", d1],
-          ["kv", kv],
-        ];
+        await withD1(new SqliteD1(), async (client) => {
+          await Effect.runPromise(migrateD1(client));
+          const d1 = d1SessionStore(client, () => clock.now);
 
-        for (const op of ops) {
-          const results: Array<[string, Captured]> = [];
-          for (const [name, store] of stores) {
-            results.push([name, await capture(eventOf(op, clock.now, store))]);
-          }
-          const [, baseline] = results[0]!;
-          for (const [name, result] of results.slice(1)) {
-            expect(
-              result,
-              `${name} diverged on ${JSON.stringify(op)}: ${JSON.stringify(baseline)}`,
-            ).toEqual(baseline);
-          }
-          if (Op.$is("advance")(op)) clock.now += op.ms;
-        }
+          const stores: ReadonlyArray<[string, MessageSessionStoreShape]> = [
+            ["memory", memoryStore],
+            ["d1", d1],
+            ["kv", kv],
+          ];
 
-        // A final full read catches state that diverged without being observed
-        // by the operation that caused it.
-        for (const id of ["a", "b", "c"]) {
-          const results = await Promise.all(
-            stores.map(async ([name, store]) => [name, await capture(store.get(id))] as const),
-          );
-          const baseline = results[0]![1];
-          for (const [name, result] of results.slice(1)) {
-            expect(result, `${name} get(${id}) diverged`).toEqual(baseline);
+          for (const op of ops) {
+            const results: Array<[string, Captured]> = [];
+            for (const [name, store] of stores) {
+              results.push([name, await capture(eventOf(op, clock.now, store))]);
+            }
+            const [, baseline] = results[0]!;
+            for (const [name, result] of results.slice(1)) {
+              expect(
+                result,
+                `${name} diverged on ${JSON.stringify(op)}: ${JSON.stringify(baseline)}`,
+              ).toEqual(baseline);
+            }
+            if (Op.$is("advance")(op)) clock.now += op.ms;
           }
-        }
+
+          // A final full read catches state that diverged without being observed
+          // by the operation that caused it.
+          for (const id of ["a", "b", "c"]) {
+            const results = await Promise.all(
+              stores.map(async ([name, store]) => [name, await capture(store.get(id))] as const),
+            );
+            const baseline = results[0]![1];
+            for (const [name, result] of results.slice(1)) {
+              expect(result, `${name} get(${id}) diverged`).toEqual(baseline);
+            }
+          }
+        });
       }),
       { numRuns: 120, endOnFailure: true },
     );

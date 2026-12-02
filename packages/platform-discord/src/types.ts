@@ -43,6 +43,12 @@ export interface MessageRenderOptions {
 export interface MessageSnapshot {
   readonly components: ReadonlyArray<DiscordComponent>;
   readonly files: ReadonlyArray<MessageAttachment>;
+  /**
+   * A structural hash of the node tree, computed during the host's single
+   * commit walk. Targets use it to skip a no-op edit without serializing the
+   * payload again.
+   */
+  readonly fingerprint?: string | undefined;
 }
 
 /** A modal the host wants shown, with the node that owns its handlers. */
