@@ -1,0 +1,219 @@
+// fallow-ignore-file unused-class-member -- public lifecycle accessors for consumers
+import type { Renderer } from "effect/ui";
+import { Context, Deferred, Duration, Effect, Exit, Scope, Semaphore } from "effect";
+import { SecureRandom } from "effect/crypto";
+import {
+  rootMachine,
+  rootModeMachine,
+  transition,
+  type RootMode,
+  type RootState,
+} from "../state-machine";
+import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry";
+import type { MessageTarget } from "./target";
+
+/** The session a message root is bound to, if it is resumable. */
+export interface RootSession {
+  readonly id: string;
+  readonly version: number;
+}
+
+export interface MessageRenderOptions {
+  readonly ephemeral?: boolean;
+  readonly unmountAfter?: Duration.Input | undefined;
+}
+
+/** What a platform client must expose to route and release message roots. */
+export interface MessageRootClientShape {
+  addRoot?(root: BotMessageRoot<any, any, any, any>): void;
+  removeInteractionListener(uuid: string): void;
+  registerComponent?(key: string, component: unknown): void;
+}
+
+/** The client service a mounted message registers itself with. */
+export class MessageRootClient extends Context.Service<MessageRootClient, MessageRootClientShape>()(
+  "@arona/core/MessageRootClient",
+) {}
+
+/** Compatibility alias for the structural client shape. */
+export type MessageRootClientLike = MessageRootClientShape;
+
+export interface BotMessageRootOptions<Host, Message, Snapshot, Interaction> {
+  /** The Scope that owns the renderer, target and timer fibers. */
+  readonly scope: Scope.Closeable;
+  readonly host: Host;
+  readonly target: MessageTarget<Message, Snapshot>;
+  readonly client: MessageRootClientShape | undefined;
+  readonly interaction: (
+    interaction: Interaction,
+    root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
+  ) => Effect.Effect<void>;
+  /** Encodes the mounted tree's current models for a later resume. */
+  readonly snapshot: Effect.Effect<Renderer.State>;
+  /** Queues the live tree's current snapshot so resume can repaint it. */
+  readonly refresh?: (() => void) | undefined;
+  readonly session?: RootSession | undefined;
+}
+
+const platformOf = (host: unknown): string => {
+  if (typeof host === "object" && host !== null && "platform" in host) {
+    const platform = host.platform;
+    if (typeof platform === "string" && platform.length > 0) return platform;
+  }
+  return "unknown";
+};
+
+/** Explicit lifecycle for one rendered platform message. */
+export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
+  readonly uuid = SecureRandom.uuidV4Unsafe();
+  readonly #scope: Scope.Closeable;
+  readonly #host: Host;
+  readonly #target: MessageTarget<Message, Snapshot>;
+  readonly #interaction: (
+    interaction: Interaction,
+    root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
+  ) => Effect.Effect<void>;
+  readonly #client: MessageRootClientShape | undefined;
+  readonly #snapshot: Effect.Effect<Renderer.State>;
+  readonly #refresh: (() => void) | undefined;
+  readonly #interactionLock = Semaphore.makeUnsafe(1);
+  readonly #closed = Deferred.makeUnsafe<void>();
+  readonly sessionId: string | undefined;
+  #sessionVersion: number;
+  #state: RootState = "open";
+  #mode: RootMode = "live";
+
+  private constructor(options: BotMessageRootOptions<Host, Message, Snapshot, Interaction>) {
+    this.#scope = options.scope;
+    this.#host = options.host;
+    this.#target = options.target;
+    this.#interaction = options.interaction;
+    this.#client = options.client;
+    this.#snapshot = options.snapshot;
+    this.#refresh = options.refresh;
+    this.sessionId = options.session?.id;
+    this.#sessionVersion = options.session?.version ?? 0;
+  }
+
+  /** Creates a root. Mount code owns the lifecycle; direct construction is not public. */
+  static make<Host, Message, Snapshot, Interaction>(
+    options: BotMessageRootOptions<Host, Message, Snapshot, Interaction>,
+  ): BotMessageRoot<Host, Message, Snapshot, Interaction> {
+    return new BotMessageRoot(options);
+  }
+
+  get host(): Host {
+    return this.#host;
+  }
+
+  /** `true` while closing or after close, so callers never use a closing root. */
+  get closed(): boolean {
+    return this.#state !== "open";
+  }
+
+  /** The explicit root lifecycle state. */
+  get state(): RootState {
+    return this.#state;
+  }
+
+  /** The state version the platform message currently shows. */
+  get sessionVersion(): number {
+    return this.#sessionVersion;
+  }
+
+  /** Updates the version the host stamps on the next commit. */
+  setSessionVersion(version: number): void {
+    this.#sessionVersion = version;
+  }
+
+  /** Encodes every mounted instance's model, for a later `mount({ state })`. */
+  get snapshot(): Effect.Effect<Renderer.State> {
+    return this.#snapshot;
+  }
+
+  /** Whether platform interactions and live edits are paused. */
+  get paused(): boolean {
+    return this.#mode === "paused";
+  }
+
+  /** Freezes live edits and drops platform interactions until `resume`. */
+  pause(): void {
+    if (this.#state !== "open") return;
+    this.#mode = transition(rootModeMachine, this.#mode, "pause") ?? "paused";
+    this.#target.pause?.();
+    // Keep the live tree as the snapshot resume repaints, so a pause with no
+    // later edit still returns to the live ids and enabled controls.
+    this.#refresh?.();
+  }
+
+  /** Resumes live edits and platform interactions. */
+  resume(): void {
+    if (this.#state !== "open") return;
+    this.#mode = transition(rootModeMachine, this.#mode, "resume") ?? "live";
+    this.#target.resume?.();
+    // Queue the live tree again, so resume restores it even when the pause
+    // happened before a paint or the target could not hold the first one.
+    this.#refresh?.();
+  }
+
+  /** Routes one platform interaction through the root's serialized handler. */
+  get interactionListener(): (interaction: Interaction) => Effect.Effect<void> {
+    return (interaction) =>
+      this.#mode === "paused"
+        ? Effect.void
+        : this.#interactionLock.withPermits(1)(
+            Effect.suspend(() => {
+              if (this.#state !== "open" || this.#mode === "paused") return Effect.void;
+              const platform = platformOf(this.#host);
+              return withSpan(
+                this.#interaction(interaction, this),
+                TelemetrySpans.messageInteraction,
+                {
+                  kind: "consumer",
+                  attributes: {
+                    "messaging.system": platform,
+                    "arona.message.uuid": this.uuid,
+                  },
+                },
+              );
+            }),
+          );
+  }
+
+  /**
+   * Explicitly releases the renderer, platform cache, target, timer and client
+   * registration. The returned Effect is single-flight: every caller gets the
+   * same close, and a second close after completion is a no-op.
+   */
+  get close(): Effect.Effect<void> {
+    return Effect.suspend(() => {
+      if (this.#state === "closed") return Effect.void;
+      if (this.#state === "closing") return Deferred.await(this.#closed);
+
+      this.#state = transition(rootMachine, this.#state, "close") ?? "closing";
+      const platform = platformOf(this.#host);
+      return Effect.gen({ self: this }, function* () {
+        this.#target.close();
+        this.#client?.removeInteractionListener(this.uuid);
+        yield* count(TelemetryMetrics.messagesClosed, 1, {
+          "messaging.system": platform,
+        });
+        yield* Scope.close(this.#scope, Exit.void);
+      }).pipe(
+        Effect.uninterruptible,
+        Effect.withSpan(TelemetrySpans.messageClose, {
+          attributes: {
+            "messaging.system": platform,
+            "arona.message.uuid": this.uuid,
+          },
+        }),
+        Effect.ensuring(
+          Effect.sync(() => {
+            this.#state = transition(rootMachine, this.#state, "closed") ?? "closed";
+            Deferred.doneUnsafe(this.#closed, Effect.void);
+          }),
+        ),
+      );
+    });
+  }
+}

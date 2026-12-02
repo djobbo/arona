@@ -1,0 +1,166 @@
+{
+  "version": 2,
+  "skills": {
+    "add-a-capability": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/add-a-capability/SKILL.md",
+      "computedHash": "618d4750f037e8a6345614e671adb8d9bbca6fa18b3169328106098207a63de1"
+    },
+    "add-a-feature-flag": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/add-a-feature-flag/SKILL.md",
+      "computedHash": "2f746c0245553409b780dd2a2444c7bb2df5a8d2fabae3199475ed255ca90564"
+    },
+    "add-a-lifecycle-machine": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/add-a-lifecycle-machine/SKILL.md",
+      "computedHash": "10541bdae1e9619a560bdc12fc23da6322896b3162d9194775ff89ac45d50f71"
+    },
+    "add-a-store": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/add-a-store/SKILL.md",
+      "computedHash": "d026218f7f858fc25fa6e3c43fe26d44f8d82a8deb619b69b7e628541f14b26f"
+    },
+    "durability": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/durability/SKILL.md",
+      "computedHash": "d94e446d09e81d56225685fa6ac76228af092a986fdd01d9a200992fe26b34f5"
+    },
+    "find-peers": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/find-peers/SKILL.md",
+      "computedHash": "4f29e46b641ec0ab8ae7553cb9646448bd29f1621a2ffec678a6492fe8981cdb"
+    },
+    "gardener": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/gardener/SKILL.md",
+      "computedHash": "fb8c2bc2fbab6a37ba37cf645b6dcbe63a64f7b5c3ceba665b7bbe8fdb160e7e"
+    },
+    "investigate-a-failure": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/investigate-a-failure/SKILL.md",
+      "computedHash": "b8a48a7cc956ce2a4328c557a469d9154c079c3a79cd4b2b9efdda30eb5e0db7"
+    },
+    "keep-or-cut": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/keep-or-cut/SKILL.md",
+      "computedHash": "f26d1128b8eb92906fe801962014c27a45698c8315177644250ad520fee6a355"
+    },
+    "learn": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/learn/SKILL.md",
+      "computedHash": "8d500e03deb972bda1c4e3d38da18ba2ee6ffa1401d30842f75df44f4e120576"
+    },
+    "learn-alchemy": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/learn-alchemy/SKILL.md",
+      "computedHash": "f9258cf88ad2985195c65485771e1427d2f65640b5b0157308c83ea521894931"
+    },
+    "learn-rat-stack": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/learn-rat-stack/SKILL.md",
+      "computedHash": "4c1c6d82fae243e56a2a9f7a44aedae8014ab0fc018adb3e746efc388a363db6"
+    },
+    "model-a-protocol": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/model-a-protocol/SKILL.md",
+      "computedHash": "4774c0d1e0b5532d49aa6d85ee2b9935577b392f4b1540534e34e644918d6b6c"
+    },
+    "onboard-a-list": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/onboard-a-list/SKILL.md",
+      "computedHash": "9b9b56624f02713d09d0e5564da3d61f2d811efd9b2e7f4d3af1ec4d9fc89a20"
+    },
+    "profile-a-worker": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/profile-a-worker/SKILL.md",
+      "computedHash": "dea6fcc9a1597c8a039b5c92c89deeda57d7bc5cc669bb7635ba30572954c7b6"
+    },
+    "query-design": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/query-design/SKILL.md",
+      "computedHash": "a4ffeec575b3c3fba427ed24e04fac729a670c96da3767313aedfec618322a4b"
+    },
+    "rat-stack-mode": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/rat-stack-mode/SKILL.md",
+      "computedHash": "97644bff2d3ab737c4ed794dcc941b2537beafb72db32d946ecdf101b7ee0fae"
+    },
+    "security-audit": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/security-audit/SKILL.md",
+      "computedHash": "9c9f6a6506c12c5880d31c9c3b9195025e763aff41707318d253158a55046f56"
+    },
+    "ship": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/ship/SKILL.md",
+      "computedHash": "28470d7a629e65d1a81360de05ee3ba00b796e2ce78001c3a0af5393260b1894"
+    },
+    "test-behaviour": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/test-behaviour/SKILL.md",
+      "computedHash": "994fc1a85c7629088edf7a22525250673d010fbe1b79bcf0b9155fb1aff8357b"
+    },
+    "uncomplect": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/uncomplect/SKILL.md",
+      "computedHash": "75911be275b1062926cbe7c4bbc6ee1cb8c39d716f0046f96b0ff6b58acfb236"
+    },
+    "use-a-prompt": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/use-a-prompt/SKILL.md",
+      "computedHash": "1c7169f6591dcfc7179f9eca13e8e91b73736a3483cb9d2629f12ebf43529d64"
+    },
+    "write-a-wiki-page": {
+      "source": "joelhooks/rat-stack",
+      "commit": "a588a0221c84c4c6762c809387418beabd7c4e42",
+      "sourceType": "github",
+      "skillPath": "skills/write-a-wiki-page/SKILL.md",
+      "computedHash": "0c0404b2fec6cd2b331c1a69aa36ad752e37ce6278b83aa374ebcae60d6f0d51"
+    }
+  }
+}

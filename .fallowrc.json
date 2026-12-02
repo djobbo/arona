@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "supportEntry": ["traits.ts"],
+  "workspaces": {
+    "patterns": ["docs", "examples/*", "packages/*"]
+  },
+  "health": {
+    "ignore": ["**/*.test.ts", "**/*.property.test.ts", "**/*.regression.test.ts"]
+  }
+}

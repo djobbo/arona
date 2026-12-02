@@ -1,17 +1,43 @@
-import { AronaDiscordClient } from "@arona/discord"
-import { Events, GatewayIntentBits } from "discord.js"
-import { rickAndMortySearch } from "./commands/rick-and-morty"
+import { Telemetry } from "@arona/core";
+import { layerFromEnv } from "@arona/devtools";
+import { DiscordGatewayClient, Intent } from "@arona/platform-discord";
+import * as SqliteStore from "@arona/store-sqlite";
+import { NodeRuntime } from "@effect/platform-node";
+import { Config, Effect, Layer } from "effect";
+import { search } from "./commands/search";
 
-const client = new AronaDiscordClient({
-  token: process.env.DISCORD_APP_TOKEN!,
-  clientId: process.env.DISCORD_APP_ID!,
-  devGuildId: process.env.DISCORD_DEV_GUILD_ID,
-  intents: [GatewayIntentBits.Guilds],
-})
+const program = Effect.gen(function* () {
+  const config = yield* Config.all({
+    token: Config.Redacted("DISCORD_APP_TOKEN"),
+    clientId: Config.String("DISCORD_APP_ID"),
+    devGuildId: Config.option(Config.String("DISCORD_DEV_GUILD_ID")),
+    database: Config.String("ARONA_SQLITE_PATH").pipe(Config.withDefault(".arona/sessions.sqlite")),
+  });
 
-client.once(Events.ClientReady, () => {
-  console.log(`🚀 Logged in as ${client.user?.tag}`)
-})
+  return yield* Effect.gen(function* () {
+    const client = yield* DiscordGatewayClient;
 
-client.addCommands([rickAndMortySearch])
-await client.login()
+    const user = yield* client.login;
+    yield* Effect.log(`🚀 Logged in as ${user.username}`);
+    return yield* Effect.never;
+  }).pipe(
+    Effect.provide(
+      DiscordGatewayClient.layer({
+        token: config.token,
+        clientId: config.clientId,
+        devGuildId: config.devGuildId,
+        intents: [Intent.Guilds],
+        commands: [search],
+      }).pipe(Layer.provide(SqliteStore.layer({ filename: config.database }))),
+    ),
+  );
+});
+
+const telemetry =
+  process.env.NODE_ENV === "production"
+    ? Telemetry.layerFromEnv
+    : Telemetry.layer({ console: true });
+
+NodeRuntime.runMain(
+  program.pipe(Effect.scoped, Effect.provide(Layer.merge(telemetry, layerFromEnv()))),
+);

@@ -1,67 +1,187 @@
-@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
 
-@import '@astrojs/starlight-tailwind';
-@import 'tailwindcss/theme.css' layer(theme);
-@import 'tailwindcss/utilities.css' layer(utilities);
-
+/*
+ * Arona docs theme.
+ *
+ * Ported from the Effect website design system (`apps/web/DESIGN.md` in
+ * Effect-TS/website): zinc neutrals, emerald as the only brand accent, Inter for
+ * prose and JetBrains Mono for code. All values are tokens; do not hard-code
+ * colours in page-level styles.
+ *
+ * These rules are intentionally unlayered. Starlight defines its defaults in
+ * `@layer starlight.base`, and unlayered declarations win regardless of the
+ * order the two stylesheets are bundled in.
+ */
 
 :root {
-    --sl-color-bg: #222633;
-    --card-bg: #2D374F;
-    --sl-color-text-accent: #77AFEF;
+  /* Dark theme (Starlight's default) */
+  --sl-color-white: #fafafa; /* zinc-50 */
+  --sl-color-gray-1: #f4f4f5; /* zinc-100 */
+  --sl-color-gray-2: #d4d4d8; /* zinc-300 — body */
+  --sl-color-gray-3: #a1a1aa; /* zinc-400 — muted */
+  --sl-color-gray-4: #71717a; /* zinc-500 */
+  --sl-color-gray-5: #27272a; /* zinc-800 — borders */
+  --sl-color-gray-6: #18181b; /* zinc-900 — surfaces */
+  --sl-color-gray-7: #111113;
+  --sl-color-black: #09090b; /* zinc-950 — page */
+
+  --sl-color-accent-low: #064e3b; /* emerald-900 */
+  --sl-color-accent: #10b981; /* emerald-500 */
+  --sl-color-accent-high: #6ee7b7; /* emerald-300 */
+
+  --sl-color-text: var(--sl-color-gray-2);
+  --sl-color-text-accent: var(--sl-color-gray-2);
+  --sl-color-text-invert: var(--sl-color-white);
+  --sl-color-bg: var(--sl-color-black);
+  --sl-color-bg-nav: var(--sl-color-bg);
+  --sl-color-bg-sidebar: var(--sl-color-bg);
+  --sl-color-bg-inline-code: var(--sl-color-gray-6);
+  --sl-color-bg-accent: var(--sl-color-gray-5);
+  --sl-color-hairline-light: var(--sl-color-gray-5);
+  --sl-color-hairline: var(--sl-color-gray-5);
+  --sl-color-hairline-shade: var(--sl-color-black);
+
+  --sl-font: "Inter Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --sl-font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Type scale from the Effect design system. */
+  --sl-text-body: 1rem;
+  --sl-text-h1: 2.441rem;
+  --sl-text-h2: 1.953rem;
+  --sl-text-h3: 1.563rem;
+  --sl-text-h4: 1.25rem;
+  --sl-line-height: 1.7;
+  --sl-line-height-headings: 1.2;
+
+  --sl-sidebar-width: 15rem;
+  --sl-content-width: 45rem;
 }
 
-[data-has-hero] header {
-    border-bottom: 1px solid transparent;
-    background-color: transparent;
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px)
+:root[data-theme="light"] {
+  --sl-color-white: #18181b; /* zinc-900 */
+  --sl-color-gray-1: #27272a;
+  --sl-color-gray-2: #3f3f46; /* zinc-700 — body */
+  --sl-color-gray-3: #52525b; /* zinc-600 — muted */
+  --sl-color-gray-4: #71717a; /* zinc-500 */
+  --sl-color-gray-5: #d4d4d8; /* zinc-300 */
+  --sl-color-gray-6: #e4e4e7; /* zinc-200 — borders */
+  --sl-color-gray-7: #fafafa; /* zinc-50 */
+  --sl-color-black: #ffffff;
+
+  --sl-color-accent-low: #d1fae5;
+  --sl-color-accent: #10b981;
+  --sl-color-accent-high: #065f46;
+
+  --sl-color-text-accent: var(--sl-color-gray-2);
+  --sl-color-text-invert: var(--sl-color-white);
+  --sl-color-bg-inline-code: #f4f4f5; /* zinc-100 */
+  --sl-color-hairline-light: var(--sl-color-gray-6);
+  --sl-color-hairline: var(--sl-color-gray-6);
+  --sl-color-hairline-shade: var(--sl-color-gray-6);
 }
 
-[data-has-hero] body {
-    background: linear-gradient(180deg, #2D374F 0%, #222633 100%);
+@media (min-width: 50em) {
+  :root {
+    --sl-text-h1: 3.052rem;
+    --sl-text-h2: 1.953rem;
+    --sl-text-h3: 1.563rem;
+    --sl-text-h4: 1.25rem;
+  }
+}
+
+/* Site title uses the strongest neutral, not the body colour. */
+.site-title {
+  color: var(--sl-color-white);
+}
+
+/* Active sidebar pill: zinc fill with the strongest label colour. */
+.sidebar-content [aria-current="page"],
+.sidebar-content [aria-current="page"]:hover,
+.sidebar-content [aria-current="page"]:focus {
+  background-color: var(--sl-color-bg-accent);
+  color: var(--sl-color-white);
+}
+
+/* Call to action: solid inverted neutral, like the Effect primary button. */
+.sl-link-button.primary {
+  background-color: var(--sl-color-white);
+  border-color: var(--sl-color-white);
+  color: var(--sl-color-black);
+}
+
+.sl-link-button.primary:hover {
+  background-color: var(--sl-color-gray-1);
+  border-color: var(--sl-color-gray-1);
+}
+
+/* Prose: neutral links with an underline, like the Effect docs. */
+.sl-markdown-content a {
+  color: var(--sl-color-text);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  overflow-wrap: break-word;
+}
+
+.sl-markdown-content a:hover {
+  text-decoration: none;
+}
+
+.sl-markdown-content :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--sl-color-white);
+  font-weight: 600;
+}
+
+.sl-markdown-content code:not(pre code) {
+  border-radius: 6px;
+  padding: 0.125rem 0.375rem;
+  font-size: 0.85em;
+  font-weight: 400;
+  overflow-wrap: break-word;
+}
+
+/* Inline code should not add its own quotes. */
+.sl-markdown-content code:not(pre code)::before,
+.sl-markdown-content code:not(pre code)::after {
+  content: none;
+}
+
+/* Header and rails share the page background with a single hairline. */
+header.header {
+  border-bottom: 1px solid var(--sl-color-hairline);
+  background-color: var(--sl-color-bg);
+}
+
+/* Sidebar: dense 14px links, sentence case. */
+.sidebar-content a {
+  font-size: var(--sl-text-sm);
+}
+
+.sidebar-content summary {
+  font-size: var(--sl-text-sm);
+  font-weight: 600;
+}
+
+/* Keep the hero text-forward. */
+.hero {
+  padding-block: clamp(2rem, 6vw, 4rem);
+}
+
+.hero h1 {
+  font-size: clamp(2.2rem, 5vw, 3.05rem);
+  letter-spacing: -0.02em;
 }
 
 @media (min-width: 50rem) {
-    .hero {
-        grid-template-columns: 1fr 1fr !important;
-        gap: 1rem !important;
-    }
-}
+  .hero {
+    grid-template-columns: 1.2fr 0.8fr;
+    gap: 2rem;
+  }
 
-.hero img {
-    width: 100% !important;
-    height: 100% !important;
-    object-fit: contain !important;
-}
-
-@media (max-width: 50rem) {
-    .hero img {
-        max-width: 300px;
-    }
-}
-
-.card {
-    --sl-color-black: var(--card-bg);
-    --sl-color-gray-5: transparent;
-    @apply rounded-xl border shadow-lg;
-}
-
-.card .icon {
-    border: none !important;
-    background-color: #5866F5 !important;
-    --sl-icon-color: white;
-}
-
-.sl-markdown-content :is(h1, h2, h3, h4, h5, h6)::before {
-    content: '#';
-    margin-right: 0.5rem;
-    color: var(--sl-color-text-accent);
-}
-
-.sl-markdown-content :is(h1, h2, h3, h4, h5, h6)::after {
-    content: '';
-    display: block;
-    margin-top: 0.5rem;
-    border-bottom: 1px solid #2D374F;
+  .hero img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
 }

@@ -1,0 +1,57 @@
+name: Continuous releases
+
+# Preview packages for every push to master and every pull request, published
+# to pkg.pr.new. Nothing is written to npm and no registry token is needed; the
+# pkg.pr.new GitHub App posts the install links on the pull request.
+#
+# `check` and `test` live in code-qa.yml. This workflow only needs a build so
+# the packed tarballs contain `dist/`.
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - ".github/workflows/continuous-releases.yml"
+      - "packages/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+  pull_request:
+    paths:
+      - ".github/workflows/continuous-releases.yml"
+      - "packages/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish preview packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version: "26"
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - name: Build packages
+        run: vpr --filter "./packages/*" build
+      - name: Publish preview packages
+        # --pnpm resolves the catalog: protocol; --previewVersion avoids
+        # colliding with the placeholder 0.0.0-dev version in a lockfile.
+        run: >-
+          vp exec pkg-pr-new publish
+          --pnpm
+          --previewVersion
+          --commentWithSha
+          --packageManager=pnpm
+          "./packages/*"

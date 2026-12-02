@@ -1,0 +1,22 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "traits": {
+        "type": "local",
+        "command": ["pnpm", "exec", "traits"],
+        "cwd": ".",
+        "timeout": {
+          "startup": 75000
+        },
+        "environment": {
+          "OPENCODE_API_KEY": "{env:OPENCODE_API_KEY}"
+        }
+      },
+      "ratstack": {
+        "type": "remote",
+        "url": "https://ratstack.sh/mcp"
+      }
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "compilerOptions": {
+    "lib": ["ESNext"],
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleDetection": "force",
+    "allowJs": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "noPropertyAccessFromIndexSignature": false,
+    "declaration": true,
+    "paths": {
+      "@arona/core": ["./packages/core/src/index.ts"],
+      "@arona/core/node": ["./packages/core/src/session/node.ts"],
+      "@arona/core/vite": ["./packages/core/src/vite/index.ts"],
+      "@arona/devtools/node": ["./packages/devtools/src/node/index.ts"],
+      "@arona/store-cloudflare": ["./packages/store-cloudflare/src/index.ts"],
+      "@arona/store-cloudflare/migrations": ["./packages/store-cloudflare/src/migrations.ts"],
+      "@arona/store-sqlite": ["./packages/store-sqlite/src/index.ts"],
+      "@arona/store-sqlite/migrations": ["./packages/store-sqlite/src/migrations.ts"],
+      "@arona/platform-discord-alchemy": ["./packages/platform-discord-alchemy/src/index.ts"],
+      "@arona/platform-discord": ["./packages/platform-discord/src/index.ts"],
+      "@arona/platform-discord/testing": ["./packages/platform-discord/src/testing/index.ts"],
+      "@arona/platform-discord/worker": ["./packages/platform-discord/src/worker/index.ts"],
+      "@arona/platform-discord/gateway": ["./packages/platform-discord/src/gateway/index.ts"],
+      "@arona/platform-slack": ["./packages/platform-slack/src/index.ts"],
+      "@arona/platform-slack/testing": ["./packages/platform-slack/src/testing/index.ts"]
+    },
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnostics": false,
+        "allowedExperimentalApis": ["effect/ui", "@effect/ui-devtools"]
+      }
+    ]
+  }
+}

@@ -1,0 +1,244 @@
+// fallow-ignore-file unused-class-member -- renderer host contract called by effect/ui
+import type { Renderer, View } from "effect/ui";
+import { Deferred, Duration, Effect } from "effect";
+import { SecureRandom } from "effect/crypto";
+import { BotNode } from "../message/node";
+import { encodeInteractionId, MAX_INTERACTION_ID_LENGTH } from "../session";
+
+/** The session an Arona host stamps onto its generated interaction ids. */
+export interface HostSession {
+  readonly id: string;
+  readonly version: number;
+}
+
+export interface BotHostOptions {
+  /** The vocabulary name this host renders, such as `discord` or `slack`. */
+  readonly name: string;
+  /** Prefix for generated ids. Tests can pass a deterministic value. */
+  readonly prefix?: string;
+  /** Tags that receive a generated interaction id when they are created. */
+  readonly interactiveTags?: ReadonlySet<string>;
+}
+
+/**
+ * Shared host operations for node-based bot platforms.
+ *
+ * The renderer only needs node mutation, events and a commit boundary. Each
+ * platform supplies a commit implementation that serializes its tree.
+ */
+export class BotHost implements Renderer.Host<BotNode> {
+  readonly container: BotNode;
+  readonly elements: ReadonlyArray<string>;
+  readonly controlled: ReadonlySet<string> = new Set();
+  readonly runsMounts = true;
+  /** The platform this host serializes for, such as `discord` or `slack`. */
+  readonly platform: string;
+
+  protected readonly prefix: string;
+  readonly #interactiveTags: ReadonlySet<string>;
+  #counter = 0;
+  #session: HostSession | null = null;
+  #commits = 0;
+  #waiters: Array<Deferred.Deferred<void>> = [];
+
+  /** How many commits this host has completed. */
+  get commits(): number {
+    return this.#commits;
+  }
+
+  constructor(options: BotHostOptions) {
+    this.platform = options.name;
+    this.prefix = options.prefix ?? SecureRandom.uuidV4Unsafe().slice(0, 8);
+    this.elements = [options.name];
+    this.container = new BotNode("#root", `${this.prefix}-root`);
+    this.#interactiveTags = options.interactiveTags ?? new Set();
+  }
+
+  protected nextId(): string {
+    return `${this.prefix}-${++this.#counter}`;
+  }
+
+  /** The session whose id and version are stamped onto interaction ids. */
+  get session(): HostSession | null {
+    return this.#session;
+  }
+
+  /** Binds the host to a resumable message session. */
+  setSession(session: HostSession | null): void {
+    this.#session = session;
+  }
+
+  /** Advances the version used by the next commit. */
+  setSessionVersion(version: number): void {
+    if (this.#session !== null) this.#session = { ...this.#session, version };
+  }
+
+  /**
+   * Assigns every interactive node its platform-facing custom id.
+   *
+   * Without a session the id keeps the old host-generated value. With one,
+   * auto ids are document-order ordinals and explicit ids keep the author's
+   * text as the key, both wrapped with the session and its current version.
+   * A restored tree therefore produces the same ids as the state it shows.
+   *
+   * Returns a message when an id exceeds the platform limit. Callers surface
+   * that message as a target failure instead of throwing from the renderer.
+   */
+  prepareInteractionIds(): string | undefined {
+    let ordinal = 0;
+    const keys = new Set<string>();
+    for (const node of this.container.descendants()) {
+      if (!this.#interactiveTags.has(node.tag)) continue;
+      const explicit = node.explicitCustomId;
+      if (this.#session === null) {
+        const customId = explicit ?? node.id;
+        if (customId.length > MAX_INTERACTION_ID_LENGTH) {
+          return `Interaction id for <${node.tag}> is ${customId.length} characters; the limit is ${MAX_INTERACTION_ID_LENGTH}`;
+        }
+        if (keys.has(customId)) {
+          return `Duplicate interaction id "${customId}"`;
+        }
+        keys.add(customId);
+        node.customId = customId;
+        continue;
+      }
+      if (explicit !== null && /^a\d+$/.test(explicit)) {
+        return `Explicit interaction id "${explicit}" uses the reserved auto-key namespace`;
+      }
+      const key = explicit ?? `a${ordinal++}`;
+      if (keys.has(key)) {
+        return `Duplicate interaction key "${key}"`;
+      }
+      keys.add(key);
+      const customId = encodeInteractionId(this.#session.id, this.#session.version, key);
+      if (customId.length > MAX_INTERACTION_ID_LENGTH) {
+        return `Interaction id for <${node.tag}> is ${customId.length} characters; the limit is ${MAX_INTERACTION_ID_LENGTH}`;
+      }
+      node.customId = customId;
+    }
+    return undefined;
+  }
+
+  /**
+   * Marks every interactive node disabled, so a painted copy shows the
+   * state without offering controls that cannot route to a live root.
+   */
+  freeze(): void {
+    for (const node of this.container.descendants()) {
+      if (this.#interactiveTags.has(node.tag)) {
+        node.props = { ...node.props, disabled: true };
+      }
+    }
+  }
+
+  /**
+   * Marks a commit complete and wakes everyone waiting for the next one.
+   * Platform hosts call this once they have serialized their tree.
+   */
+  protected recordCommit(): void {
+    this.#commits++;
+    const waiters = this.#waiters;
+    this.#waiters = [];
+    for (const waiter of waiters) Deferred.doneUnsafe(waiter, Effect.void);
+  }
+
+  /** Waits until a commit after `after` has run, or the timeout elapses. */
+  waitForCommit(after: number, timeoutMs = 100): Effect.Effect<void> {
+    return Effect.suspend(() => {
+      if (this.#commits > after) return Effect.void;
+      const waiter = Deferred.makeUnsafe<void>();
+      this.#waiters.push(waiter);
+      return Deferred.await(waiter).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(timeoutMs),
+          orElse: () => Effect.void,
+        }),
+        Effect.ensuring(
+          Effect.sync(() => {
+            this.#waiters = this.#waiters.filter((candidate) => candidate !== waiter);
+          }),
+        ),
+      );
+    });
+  }
+
+  createElement(tag: string): BotNode {
+    return new BotNode(tag, this.nextId());
+  }
+
+  createText(text: string): BotNode {
+    const node = new BotNode("#text", this.nextId(), true);
+    node.text = text;
+    return node;
+  }
+
+  createContainer(): BotNode {
+    return new BotNode("#container", this.nextId());
+  }
+
+  setText(node: BotNode, text: string): void {
+    node.text = text;
+  }
+
+  setAttr(node: BotNode, name: string, value: string | undefined, _previous?: string): void {
+    if (value === undefined) {
+      delete node.attrs[name];
+      if (name === "customId") {
+        node.explicitCustomId = null;
+        node.customId = null;
+      }
+      return;
+    }
+    node.attrs[name] = value;
+    if (name === "customId") {
+      node.explicitCustomId = value;
+      node.customId = value;
+    }
+  }
+
+  setProp(node: BotNode, name: string, value: unknown): void {
+    if (value === undefined) {
+      delete node.props[name];
+      if (name === "customId") {
+        node.explicitCustomId = null;
+        node.customId = null;
+      }
+      return;
+    }
+    node.props[name] = value;
+    if (name === "customId" && typeof value === "string") {
+      node.explicitCustomId = value;
+      node.customId = value;
+    }
+  }
+
+  insertBefore(parent: BotNode, node: BotNode, ref: BotNode | undefined): void {
+    parent.insertBefore(node, ref);
+  }
+
+  remove(node: BotNode): void {
+    node.detach();
+  }
+
+  parentOf(node: BotNode): BotNode | undefined {
+    return node.parent ?? undefined;
+  }
+
+  nextOf(node: BotNode): BotNode | undefined {
+    const parent = node.parent;
+    if (!parent) return undefined;
+    const index = parent.children.indexOf(node);
+    return parent.children[index + 1];
+  }
+
+  setEvents(
+    node: BotNode,
+    handlers: Readonly<Record<string, View.Handler<unknown, any>>>,
+    dispatch: Renderer.Dispatch,
+    options: Readonly<Record<string, View.EventOptions>>,
+  ): void {
+    node.handlers = handlers;
+    node.dispatch = dispatch;
+    node.eventOptions = options;
+  }
+}

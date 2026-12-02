@@ -1,46 +1,39 @@
 ---
-title: Welcome to Arona
-description: Get started building interactive experiences on Discord with Arona.
+title: Build interactive bots with typed components
+description: Arona turns Discord and Slack messages into typed, testable Effect components.
 template: splash
 hero:
-  title: |
-    <span class="text-xs text-accent block uppercase">discord.js ❤️ react ❤️ jsx</span>
-    <span class="font-bold">Build interactive experiences, effortlessly.</span>
   tagline: |
-    <span class="text-lg">
-      Discover a new way to build Discord bots with
-      <span class="text-accent">Arona</span>,
-      a framework that combines the power of Discord.JS
-      with the ease of React and JSX.
-    </span>
-  image:
-    file: ../../assets/arona.svg
+    Arona turns chat messages into typed components. Write a Model, a pure
+    update, and a view. Arona renders it on Discord and Slack.
   actions:
-    - text: Getting started
-      link: /guides/overview
+    - text: Get started
+      link: getting-started/installation/
       icon: right-arrow
       variant: primary
-    - text: Read the docs
-      link: /reference
+    - text: Why Arona
+      link: getting-started/why-arona/
       icon: external
+      variant: minimal
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+## The message is the component
 
-### What it's all about
+A button press is an interaction. The bot must find the message, update its
+state, and edit the message. Arona models that as one component with a Model.
 
-<CardGrid stagger>
-	<Card title="Highly interactive bots" icon="setting">
-		Build bots with rich interactions and engaging UIs for your users.
-	</Card>
-	<Card title="Effortlessy write and maintain your UIs" icon="seti:html">
-		Using JSX and React, creating and updating your bot is a breeze.
-	</Card>
-	<Card title="The power of Discord.JS" icon="rocket">
-		Arona is built on top of Discord.JS, so you can use all its features.
-	</Card>
-	<Card title="Get started now!" icon="open-book">
-		Are you ready to get started? Check out our guides and reference documentation.
-    Learn more [here](/guides/overview).
-	</Card>
-</CardGrid>
+- **Typed end to end.** Props, state, and interactions are Schema types.
+- **Pure updates.** `update` returns the next Model. The view re-renders.
+- **One model, two platforms.** Discord Components V2 and Slack Block Kit share
+  the same component.
+- **Effect services.** Queries, API calls, and stores are Layers.
+
+## Start here
+
+1. [Install Arona](getting-started/installation/) and scaffold an app.
+2. [Create a Discord bot](getting-started/discord/).
+3. [Create a Slack bot](getting-started/slack/).
+
+Then read [Commands](guides/commands/) and [Components](guides/components/) to
+build beyond the counter. The [API reference](reference/core/) documents every
+export.

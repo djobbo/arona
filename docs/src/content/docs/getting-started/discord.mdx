@@ -1,0 +1,71 @@
+---
+title: Create a Discord bot
+description: Register a Discord application, configure the token, and run a bot.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import clientExample from "../../../../../packages/create-arona-app/templates/default/src/index.ts?raw";
+import commandExample from "../../../../../examples/rick-and-morty/src/commands/search.ts?raw";
+
+A Discord bot is an application, a token, and a gateway connection. Arona adds
+the command registration and the message runtime.
+
+## Create the application
+
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications).
+2. Select **New Application** and name it.
+3. Open **General Information** and copy the **Application ID**.
+4. Open **Bot** and select **Reset Token**. Copy the token now; Discord shows it
+   once.
+5. Open **Installation**. Add the `bot` and `applications.commands` scopes. Give
+   the bot **Send Messages**, **Attach Files**, and **Read Message History**.
+6. Copy the install link and add the bot to your server.
+
+Slash commands use interactions. They need no privileged intent. Arona asks for
+`Intent.Guilds` only.
+
+## Configure the environment
+
+Create `.env` in the project root:
+
+```bash
+DISCORD_APP_TOKEN=your-bot-token
+DISCORD_APP_ID=your-application-id
+DISCORD_DEV_GUILD_ID=your-server-id
+```
+
+`DISCORD_DEV_GUILD_ID` is optional. When set, commands register in that server
+at once. When empty, commands register globally, which can take up to an hour.
+
+## Run the bot
+
+```bash
+pnpm dev
+```
+
+The process logs in, reloads the command list, and starts the gateway. The
+scaffolded `default` template wires telemetry and the devtools layer:
+
+<Code code={clientExample} lang="ts" title="src/index.ts" />
+
+A command is one definition. Options declare the params type and the Discord
+metadata at the same time:
+
+<Code code={commandExample} lang="ts" title="src/commands/search.ts" />
+
+`SlashCommand.provide` attaches the layer the component needs. The component
+receives the decoded options as props.
+
+## Sessions
+
+`DiscordGatewayClient.layerEphemeral` keeps messages in memory. Use it for
+demos and short-lived bots.
+
+`DiscordGatewayClient.layer` needs a `MessageSessionStore`. Messages then
+survive a restart, and stale interactions are rejected. See
+[Resumable messages](../../guides/resumable-messages/) for the stores.
+
+## Next
+
+- [Create a Slack bot](../slack/) with the same component model.
+- Read [Commands](../../guides/commands/) for options, queries, and layers.

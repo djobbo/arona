@@ -1,8 +1,19 @@
-export * from "./renderer/create-renderer"
-export * from "./renderer/nodes/root"
-export * from "./renderer/nodes/node"
-export * from "./renderer/nodes/text"
-export * from "./renderer/helpers/define-component"
-export * from "./renderer/helpers/render-nodes"
-export * from "./renderer/helpers/render-text-content"
-export * from "./renderer/root-node-provider"
+/**
+ * `@arona/core` is the shared runtime.
+ *
+ * Bots import `Telemetry` and the session store (`MessageSessionStore`,
+ * `layerMemory`). Platform packages also use the host, node tree, message
+ * lifecycle, and state machines exported below.
+ */
+export * from "./component";
+export * from "./message/node";
+export * from "./host";
+export * from "./message";
+export * from "./message/control";
+export * from "./message/mount";
+export * from "./state-machine";
+export * from "./session";
+export * as Session from "./session";
+export * from "./session/lease";
+export * from "./message/target";
+export * from "./telemetry";
