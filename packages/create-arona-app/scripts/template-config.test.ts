@@ -20,7 +20,7 @@ describe("templatePackageJson", () => {
     expect(result.dependencies).toEqual({
       "@arona/core": LOCAL_PACKAGE_VERSION,
       "@arona/platform-discord": LOCAL_PACKAGE_VERSION,
-      effect: "4.1.7",
+      effect: "4.2.0",
     });
     expect(result.devDependencies).toEqual({
       typescript: "^5.8.3",

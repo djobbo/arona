@@ -10,31 +10,37 @@ minimumReleaseAgeExclude:
   - "@astrojs/runtime@0.1.3"
   - "@astrojs/vite-plugin-astro@0.1.4"
   - astro@7.4.14
+  - "@effect/ai-openai@4.2.0"
+  - "@effect/ai-typesafe@4.2.0"
+  - "@effect/platform-node-shared@4.2.0"
+  - "@effect/platform-node@4.2.0"
+  - "@effect/sql-libsql@4.2.0"
+  - "@effect/ui-devtools@4.2.0"
+  - effect@4.2.0
 
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
   vite-plus: 1.8.0
-  # Effect main snapshots from pkg.pr.new (Effect-TS/effect commit 83ea661b2).
-  # Arona's Effect UI branch changes are applied by `pnpm patch`:
-  #   patches/effect@4.1.7.patch
-  #   patches/@effect__ui-devtools@4.1.7.patch
-  # Bump the commit, reinstall, and regenerate both patches together.
-  effect: https://pkg.pr.new/Effect-TS/effect/effect@83ea661b2
-  "@effect/platform-node": 4.1.6
-  "@effect/ai-openai": 4.1.6
-  "@effect/ai-typesafe": 4.1.6
+  # Effect 4.2.0 still lacks the UI APIs Arona's Effect UI branch adds:
+  #   patches/effect@4.2.0.patch
+  #   patches/@effect__ui-devtools@4.2.0.patch
+  # Bump the version, reinstall, and regenerate both patches together.
+  effect: 4.2.0
+  "@effect/platform-node": 4.2.0
+  "@effect/ai-openai": 4.2.0
+  "@effect/ai-typesafe": 4.2.0
   xstate: 6.0.0-beta.6
   "@xstate/effect": 1.0.0-beta.3
   traits: 0.5.17
   dfx: 1.1.2
-  "@effect/ui-devtools": https://pkg.pr.new/Effect-TS/effect/@effect/ui-devtools@83ea661b2
+  "@effect/ui-devtools": 4.2.0
   typescript: ^5.8.3
   "@types/node": ^26.6.10
   fast-check: 4.11.0
 
 overrides:
   vite@*: "catalog:"
-  "@effect/sql-libsql": 4.1.6
+  "@effect/sql-libsql": 4.2.0
 
 allowBuilds:
   workerd: true
@@ -51,5 +57,5 @@ skills:
     - .opencode/skills
 
 patchedDependencies:
-  "@effect/ui-devtools@4.1.7": patches/@effect__ui-devtools@4.1.7.patch
-  effect@4.1.7: patches/effect@4.1.7.patch
+  "@effect/ui-devtools@4.2.0": patches/@effect__ui-devtools@4.2.0.patch
+  effect@4.2.0: patches/effect@4.2.0.patch

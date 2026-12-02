@@ -49,26 +49,25 @@ export interface ControllableControls {
 
 /**
  * Projects a mounted root onto the host-neutral control contract through
- * `Renderer.control`, so no runtime internals leak into Arona.
+ * `Renderer.instance`, so no runtime internals leak into Arona.
  */
 export const toControllable = (
   root: Renderer.Root<any, any>,
   controls: ControllableControls = {},
 ): Controllable => {
-  const control = Renderer.control(root);
   return {
     session: root.session,
     path: root.path,
     ...controls,
     instance: (number) => {
-      const found = control.instance(number);
+      const found = Renderer.instance(root, number);
       if (found === undefined) return undefined;
       return {
         instance: found.instance,
         path: found.path,
         component: found.component,
         message: found.message,
-        dispatch: (message) => control.dispatch(found.instance, message),
+        dispatch: (message) => found.dispatch(message),
       };
     },
   };

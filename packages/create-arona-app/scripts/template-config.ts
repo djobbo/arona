@@ -1,5 +1,5 @@
 const CATALOG_VERSIONS: Readonly<Record<string, string>> = {
-  effect: "4.1.7",
+  effect: "4.2.0",
   typescript: "^5.8.3",
   "@types/node": "^26.6.10",
   "vite-plus": "1.8.0",

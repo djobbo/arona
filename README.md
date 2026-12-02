@@ -13,7 +13,7 @@ pnpm install
 pnpm dev
 ```
 
-> `effect/ui` is experimental and ships as part of `effect` 4.1.7. This branch links a local `effect` build while the devtools are developed; see `docs/notes/LOCAL-EFFECT.md`.
+> `effect/ui` is experimental and ships as part of `effect` 4.2.0. This branch applies small patches for snapshot/resume, `Renderer.paint`, and the devtools control surface; see `docs/notes/LOCAL-EFFECT.md`.
 
 ## 📦 Packages
 
