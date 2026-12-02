@@ -4,7 +4,7 @@ name: Docs
 # TypeDoc reads package source directly, so package changes also rebuild it.
 on:
   push:
-    branches: [master]
+    branches: [main]
     paths:
       - "docs/**"
       - "packages/**/src/**"
@@ -45,7 +45,7 @@ jobs:
       - run: vp install --frozen-lockfile
       - name: Build docs
         run: vpr --filter docs build
-      # Pull requests only verify the build; pushes to master publish.
+      # Pull requests only verify the build; pushes to main publish.
       - if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v6.0.0
       - if: github.event_name != 'pull_request'
