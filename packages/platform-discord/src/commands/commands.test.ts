@@ -1,4 +1,4 @@
-import { layerMemory, MessageSessionStore } from "@arona/core";
+import { MemoryStore, MessageSessionStore } from "@arona/core";
 import { Command, UiSchema } from "effect/ui";
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
@@ -179,7 +179,9 @@ describe("SlashCommand", () => {
   });
 
   it("creates a resumable session when the client has a store", async () => {
-    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
+    const store = await Effect.runPromise(
+      MessageSessionStore.pipe(Effect.provide(MemoryStore.layer())),
+    );
 
     const CommandView = Discord.component({
       name: "SessionCommandView",
@@ -232,7 +234,9 @@ describe("SlashCommand", () => {
   });
 
   it("resumes a command message after the client restarts", async () => {
-    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
+    const store = await Effect.runPromise(
+      MessageSessionStore.pipe(Effect.provide(MemoryStore.layer())),
+    );
 
     const Clicked = UiSchema.TaggedEnum({ Clicked: {} });
     const View = Discord.component({
@@ -318,7 +322,9 @@ describe("SlashCommand", () => {
   });
 
   it("provides the command layer when a session resumes", async () => {
-    const store = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
+    const store = await Effect.runPromise(
+      MessageSessionStore.pipe(Effect.provide(MemoryStore.layer())),
+    );
 
     class Greeting extends Context.Service<Greeting, { readonly value: string }>()(
       "commands.test/Greeting",

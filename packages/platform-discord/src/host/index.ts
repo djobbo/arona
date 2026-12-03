@@ -305,7 +305,7 @@ export class DiscordHost extends BaseBotHost {
   }
 
   /** Provides an existing host instance and the renderer. */
-  static layerFor(host: DiscordHost): Layer.Layer<Host | Renderer.Renderer> {
+  static layerFrom(host: DiscordHost): Layer.Layer<Host | Renderer.Renderer> {
     return Layer.merge(Layer.succeed(Host, host), Renderer.layer(host));
   }
 }

@@ -121,7 +121,7 @@ describe("DiscordHost", () => {
           const host = createCapture(nodeWire);
           yield* Renderer.mount(Painted, {}, host.container, {
             state: { "/Painted": { text: "history" } },
-          }).pipe(Effect.provide(DiscordHost.layerFor(host)));
+          }).pipe(Effect.provide(DiscordHost.layerFrom(host)));
           return host.snapshot().components[0];
         }),
       ),
@@ -236,7 +236,7 @@ describe("DiscordHost", () => {
 describe("Discord layers", () => {
   it("provides Host and Renderer from MessageTarget", async () => {
     const target = makeDiscordMessageTarget(new FakeChannel().asRef());
-    const layers = DiscordHost.layer({}).pipe(Layer.provideMerge(MessageTarget.fromTarget(target)));
+    const layers = DiscordHost.layer({}).pipe(Layer.provideMerge(MessageTarget.layerFrom(target)));
 
     const services = await Effect.runPromise(
       Effect.gen(function* () {

@@ -167,7 +167,7 @@ export const makeDiscordMessageTarget = (
 
 /** The message target service for one rendered message. */
 export class MessageTarget extends Context.Service<MessageTarget, DiscordMessageTarget>()(
-  "@arona/platform-discord/MessageTarget",
+  "@arona/platform-discord/host/MessageTarget",
 ) {
   static readonly layer = (
     ref: InteractionRef,
@@ -181,6 +181,6 @@ export class MessageTarget extends Context.Service<MessageTarget, DiscordMessage
       ),
     );
 
-  static readonly fromTarget = (target: DiscordMessageTarget): Layer.Layer<MessageTarget> =>
+  static readonly layerFrom = (target: DiscordMessageTarget): Layer.Layer<MessageTarget> =>
     Layer.succeed(MessageTarget, target);
 }

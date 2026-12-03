@@ -10,7 +10,7 @@ Workers:
 
 - `D1.layer(env.DB, { migrate: false })` — the authoritative store. D1's single primary and SQL CAS
   keep concurrent interactions correct.
-- `layerKv(env.KV)` — eventually consistent and **not atomic**. It checks the
+- `KV.layer(env.KV)` — eventually consistent and **not atomic**. It checks the
   version before writing, so it is fine for one writer or a low-concurrency
   bot, but two isolates can race. Use it as a cache or for small deployments,
   not as the only store behind concurrent traffic.
@@ -24,8 +24,8 @@ The D1 schema lives in
 `packages/store-cloudflare/migrations/0001_message_sessions.sql`. Apply it with
 Wrangler's migration flow, or let Alchemy apply it on deploy.
 
-If you prefer runtime setup, `openD1(env.DB)` yields a scoped Effect SQL client
-and `migrateD1(client)` applies the same statements. Prefer deploy-time
+If you prefer runtime setup, `D1.open(env.DB)` yields a scoped Effect SQL client
+and `D1.migrate(client)` applies the same statements. Prefer deploy-time
 migrations in production.
 
 ## Alchemy v2
@@ -221,4 +221,4 @@ that window is dropped, with a warning. The wait stays well inside Discord's
 three-second callback budget; the handler still auto-defers at
 `firstFrameTimeout` if the rest of the work is slow.
 
-KV has no compare-and-set and no atomic lease; treat `layerKv` as best-effort.
+KV has no compare-and-set and no atomic lease; treat `KV.layer` as best-effort.

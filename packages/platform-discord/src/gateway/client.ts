@@ -98,7 +98,7 @@ const intentsOf = (intents: number | ReadonlyArray<number>): number =>
 export class DiscordGatewayClient extends Context.Service<
   DiscordGatewayClient,
   DiscordGatewayClientShape
->()("@arona/platform-discord/DiscordGatewayClient") {
+>()("@arona/platform-discord/gateway/DiscordGatewayClient") {
   private static readonly build = <R, RR = never>(
     options: DiscordGatewayClientOptions,
     sessions: Effect.Effect<MessageSessionStoreShape | undefined, never, R>,
@@ -360,18 +360,4 @@ export class DiscordGatewayClient extends Context.Service<
     options: DiscordGatewayClientOptions,
   ): Layer.Layer<DiscordGatewayClient | MessageRootClient | InteractionsClient> =>
     DiscordGatewayClient.build(options, Effect.undefined);
-
-  /** A resumable client that reuses an externally provided REST client. */
-  static readonly layerWithRest = (
-    options: DiscordGatewayClientOptions,
-  ): Layer.Layer<
-    DiscordGatewayClient | MessageRootClient | InteractionsClient,
-    never,
-    MessageSessionStore | DiscordRest
-  > =>
-    DiscordGatewayClient.build(
-      options,
-      MessageSessionStore,
-      Layer.effect(DiscordRest, DiscordRest),
-    );
 }

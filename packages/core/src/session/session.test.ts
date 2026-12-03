@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { layerFileNode } from "./node";
+import { FileStore } from "./node";
 import {
   MessageSessionStore,
   SessionConflict,
@@ -18,8 +18,7 @@ import {
   type MessageSessionStoreShape,
   type StrongMessageSessionStore,
   encodeInteractionId,
-  layerMemory,
-  makeMemoryStore,
+  MemoryStore,
   makeSessionId,
   parseInteractionId,
 } from "./index";
@@ -99,10 +98,10 @@ const exercise = (store: MessageSessionStoreShape) =>
   });
 
 const inMemory = <A, E>(program: Effect.Effect<A, E, MessageSessionStore>) =>
-  Effect.runPromise(program.pipe(Effect.provide(layerMemory())));
+  Effect.runPromise(program.pipe(Effect.provide(MemoryStore.layer())));
 
 const inFile = <A, E>(directory: string, program: Effect.Effect<A, E, MessageSessionStore>) =>
-  Effect.runPromise(program.pipe(Effect.provide(layerFileNode(directory))));
+  Effect.runPromise(program.pipe(Effect.provide(FileStore.layerNode(directory))));
 
 const pagination = Effect.gen(function* () {
   const store = yield* MessageSessionStore;
@@ -155,7 +154,7 @@ describe("MessageSessionStore", () => {
   it("rejects a write when the caller does not hold the lease", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const store = yield* makeMemoryStore(() => 5_000);
+        const store = yield* MemoryStore.make(() => 5_000);
         const id = makeSessionId();
         yield* store.create(session(id));
         expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);
@@ -178,7 +177,7 @@ describe("MessageSessionStore", () => {
   it("observes a lost renewal before the leased body finishes", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const store = yield* makeMemoryStore(() => 5_000);
+        const store = yield* MemoryStore.make(() => 5_000);
         const id = makeSessionId();
         yield* store.create(session(id));
         const claimed = yield* withSessionLease({
@@ -201,7 +200,7 @@ describe("MessageSessionStore", () => {
   it("keeps renewing after one transient store failure", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const store = yield* makeMemoryStore(() => 5_000);
+        const store = yield* MemoryStore.make(() => 5_000);
         const id = makeSessionId();
         yield* store.create(session(id));
         let renewals = 0;
@@ -233,7 +232,7 @@ describe("MessageSessionStore", () => {
   it("reports a lease lost when renewals keep failing past its TTL", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const store = yield* makeMemoryStore(() => 5_000);
+        const store = yield* MemoryStore.make(() => 5_000);
         const id = makeSessionId();
         yield* store.create(session(id));
 
@@ -267,7 +266,7 @@ describe("MessageSessionStore", () => {
           use: () => Effect.succeed("leased"),
         });
         return Option.getOrUndefined(claimed);
-      }).pipe(Effect.provide(layerMemory())),
+      }).pipe(Effect.provide(MemoryStore.layer())),
     ).then((value) => expect(value).toBe("leased")));
 
   it("supports the lifecycle in memory", async () => {
@@ -336,7 +335,7 @@ describe("buffered interaction leasing", () => {
   it("waits for a busy writer and then runs the interaction", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const store = yield* makeMemoryStore(() => 1_000);
+        const store = yield* MemoryStore.make(() => 1_000);
         const id = makeSessionId();
         yield* store.create(session(id));
         const busy = busyStore(store, 2);
@@ -357,7 +356,7 @@ describe("buffered interaction leasing", () => {
   it("gives up at the deadline without running the body", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const store = yield* makeMemoryStore(() => 1_000);
+        const store = yield* MemoryStore.make(() => 1_000);
         const id = makeSessionId();
         yield* store.create(session(id));
         const busy = busyStore(store, Number.MAX_SAFE_INTEGER);
@@ -392,7 +391,7 @@ describe("error taxonomy", () => {
   it("gives every store failure a stable code and a repair hint", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const store = yield* makeMemoryStore(() => 1_000);
+        const store = yield* MemoryStore.make(() => 1_000);
         const id = makeSessionId();
         yield* store.create(session(id));
 
@@ -423,7 +422,7 @@ describe("error taxonomy", () => {
   it("refuses an eventually consistent store for concurrent writers", () =>
     Effect.runPromise(
       Effect.gen(function* () {
-        const store = yield* makeMemoryStore(() => 1_000);
+        const store = yield* MemoryStore.make(() => 1_000);
         const eventual: MessageSessionStoreShape = { ...store, consistency: "eventual" };
         const result = errorOf(yield* Effect.exit(asStrongStore(eventual)));
         expect(result).toBeInstanceOf(SessionStoreInconsistent);

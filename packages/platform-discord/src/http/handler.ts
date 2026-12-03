@@ -373,7 +373,7 @@ export interface InteractionsShape {
 }
 
 export class Interactions extends Context.Service<Interactions, InteractionsShape>()(
-  "@arona/platform-discord/Interactions",
+  "@arona/platform-discord/http/Interactions",
 ) {
   /** Builds the handler from the client and REST services. */
   static readonly layer = (

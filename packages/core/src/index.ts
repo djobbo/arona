@@ -2,7 +2,7 @@
  * `@arona/core` is the shared runtime.
  *
  * Bots import `Telemetry` and the session store (`MessageSessionStore`,
- * `layerMemory`). Platform packages also use the host, node tree, message
+ * `MemoryStore.layer`). Platform packages also use the host, node tree, message
  * lifecycle, and state machines exported below.
  */
 export * from "./component";

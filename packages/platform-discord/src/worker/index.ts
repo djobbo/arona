@@ -41,7 +41,7 @@ export type DiscordWorkerClientOptions = DiscordClientOptions;
  * client; only the inbound transport and default wire differ.
  */
 export class DiscordWorkerClient extends Context.Service<DiscordWorkerClient, DiscordClientShape>()(
-  "@arona/platform-discord/DiscordWorkerClient",
+  "@arona/platform-discord/worker/DiscordWorkerClient",
 ) {
   private static readonly build = <R>(
     options: DiscordWorkerClientOptions,

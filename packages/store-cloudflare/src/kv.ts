@@ -148,10 +148,10 @@ const writeSession = (
  * **KV is eventually consistent and has no atomic compare-and-set.** This
  * implementation checks the version before writing, so it is suitable for a
  * single writer or a low-concurrency bot, but two workers can both read the
- * same version and overwrite each other. Use `layerD1` when correctness under
+ * same version and overwrite each other. Use `D1.layer` when correctness under
  * concurrency matters.
  */
-export const kvSessionStore = (
+export const make = (
   kv: KVNamespaceLike,
   clock: () => number = nowMillis,
 ): MessageSessionStoreShape => ({
@@ -344,14 +344,8 @@ export const kvSessionStore = (
 });
 
 /** A KV-backed store. Prefer D1 under concurrent traffic. */
-export const layerKv = (
+export const layer = (
   kv: KVNamespaceLike,
   options: { readonly clock?: (() => number) | undefined } = {},
 ): Layer.Layer<MessageSessionStore> =>
-  Layer.sync(MessageSessionStore, () => kvSessionStore(kv, options.clock ?? nowMillis));
-
-/** The canonical KV namespace layer. */
-export const layer = layerKv;
-
-/** A caller-owned KV binding layer. */
-export const layerFrom = layerKv;
+  Layer.sync(MessageSessionStore, () => make(kv, options.clock ?? nowMillis));

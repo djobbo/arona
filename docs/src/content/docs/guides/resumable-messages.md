@@ -35,22 +35,23 @@ interface MessageSession {
 whose model holds `Schema.Redacted`, and instances whose Layer was kept off the
 renderer, are deferred and start from `init` again.
 
-The store is a Layer. `layerFile` is portable and requires Effect's
-`FileSystem`/`Path` services; `layerFileNode` wires Node's implementations:
+The store is a Layer. `FileStore.layer` is portable and requires Effect's
+`FileSystem`/`Path` services; `FileStore.layerNode` wires Node's
+implementations:
 
 ```ts
-import { layerMemory } from "@arona/core";
-import { layerFileNode } from "@arona/core/node";
-import { layerSqliteFile } from "@arona/store-sqlite";
+import { MemoryStore } from "@arona/core";
+import { FileStore } from "@arona/core/node";
+import * as SqliteStore from "@arona/store-sqlite";
 
 // Tests and a single gateway process.
-const memory = layerMemory();
+const memory = MemoryStore.layer();
 
 // Local development, one writer process.
-const files = layerFileNode("./.arona/sessions");
+const files = FileStore.layerNode("./.arona/sessions");
 
 // One Node process, SQL compare-and-swap. Opens, migrates and closes the file.
-const sqlite = layerSqliteFile("./.arona/sessions.sqlite");
+const sqlite = SqliteStore.layer({ filename: "./.arona/sessions.sqlite" });
 ```
 
 A client layer reads `MessageSessionStore` from the context when it is present,
@@ -81,10 +82,10 @@ const resumeAll = Effect.gen(function* () {
 
 ```ts
 import { mountSessionMessage } from "@arona/platform-discord";
-import { layerFileNode } from "@arona/core/node";
+import { FileStore } from "@arona/core/node";
 import { Effect } from "effect";
 
-const sessions = layerFileNode("./.arona/sessions");
+const sessions = FileStore.layerNode("./.arona/sessions");
 
 const { root, session } =
   yield *
@@ -141,7 +142,7 @@ const clientLayer = DiscordGatewayClient.layer({
   intents: [Intent.Guilds],
   devGuildId: Option.none(),
   build: config.build,
-}).pipe(Layer.provide(layerSqliteFile("./.arona/sessions.sqlite")));
+}).pipe(Layer.provide(SqliteStore.layer({ filename: "./.arona/sessions.sqlite" })));
 
 // Inside your effect:
 const client = yield * DiscordGatewayClient;
@@ -272,7 +273,7 @@ Keep these constraints in mind:
 - The HTTP adapter mounts a fresh root per request and releases session roots
   afterwards. It assumes one in-flight interaction per process; the store CAS
   prevents corruption, but add a per-session lease for concurrent handlers.
-- `layerMemory` loses sessions on a cold start. Behind HTTP, use a shared
+- `MemoryStore.layer` loses sessions on a cold start. Behind HTTP, use a shared
   durable store.
 - HTTP message file uploads are not supported yet.
 - The snapshot/resume API is currently carried by the local `djobbo/effect`

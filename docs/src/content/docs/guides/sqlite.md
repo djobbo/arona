@@ -45,8 +45,9 @@ The Rick and Morty example does this and reads the path from
 `ARONA_SQLITE_PATH`, defaulting to `.arona/sessions.sqlite`. Migrations run on
 every open; pass `{ migrate: false }` to skip them.
 
-`openSqlite`, `migrateSqlite`, `sqliteSessionStore`, and `SqliteStore.layerFrom`
-remain available when you want to own the client lifetime yourself:
+`SqliteStore.open`, `SqliteStore.migrate`, `SqliteStore.make`, and
+`SqliteStore.layerFrom` remain available when you want to own the client
+lifetime yourself:
 
 ```ts
 import * as SqliteStore from "@arona/store-sqlite";
@@ -63,16 +64,16 @@ const sessions =
   );
 ```
 
-`openSqlite` creates parent directories, opens a scoped SQLite client, sets a
-busy timeout, and enables WAL for file databases. `SqliteStore.layerFrom(sql,
-{ migrate: true })` provides `MessageSessionStore` for an already-open client
-and does not close it.
+`SqliteStore.open` creates parent directories, opens a scoped SQLite client,
+sets a busy timeout, and enables WAL for file databases.
+`SqliteStore.layerFrom(sql, { migrate: true })` provides
+`MessageSessionStore` for an already-open client and does not close it.
 
 ## Schema
 
 SQL migrations live in `packages/store-sqlite/migrations` for deploy tooling.
-`migrateSqlite` applies the same schema from code, so it also works where no
-filesystem is available; it creates the table when it is missing, adds the
+`SqliteStore.migrate` applies the same schema from code, so it also works where
+no filesystem is available; it creates the table when it is missing, adds the
 lease columns to an older database, and is safe to run on every startup.
 
 Close the database when the process shuts down. The Rick and Morty example

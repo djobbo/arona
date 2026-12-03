@@ -72,7 +72,7 @@ export interface InteractionsClientShape {
 export class InteractionsClient extends Context.Service<
   InteractionsClient,
   InteractionsClientShape
->()("@arona/platform-discord/InteractionsClient") {}
+>()("@arona/platform-discord/client/InteractionsClient") {}
 
 /** The client capabilities a command handler can rely on. */
 export interface CommandClient {
@@ -117,7 +117,7 @@ export { BuildId } from "../build";
 export const DiscordApplication = Context.Reference<{
   readonly clientId?: string | undefined;
   readonly devGuildId?: Option.Option<string> | undefined;
-}>("@arona/platform-discord/DiscordApplication", {
+}>("@arona/platform-discord/client/DiscordApplication", {
   defaultValue: () => ({}),
 });
 

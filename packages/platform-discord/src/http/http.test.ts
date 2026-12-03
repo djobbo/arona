@@ -1,4 +1,4 @@
-import { layerMemory, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
+import { MemoryStore, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
 import { UiSchema } from "effect/ui";
 import { Effect, Option, Redacted, Schema } from "effect";
 import { generateKeyPairSync, sign } from "node:crypto";
@@ -40,7 +40,7 @@ const signedRequest = (body: string): Request => {
 };
 
 const memoryStore = (): Promise<MessageSessionStoreShape> =>
-  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
+  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(MemoryStore.layer())));
 
 const runHandler = (
   handler: (request: Request) => Effect.Effect<Response, never, DiscordRest>,

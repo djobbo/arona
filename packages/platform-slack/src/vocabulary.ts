@@ -42,7 +42,9 @@ export interface Elements extends View.Elements {
   readonly Host: Host;
 }
 
-export class Host extends Context.Service<Host, SlackHost>()("@arona/platform-slack/Host") {}
+export class Host extends Context.Service<Host, SlackHost>()(
+  "@arona/platform-slack/vocabulary/Host",
+) {}
 
 export const Elements: Elements | undefined = undefined;
 

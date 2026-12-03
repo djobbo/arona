@@ -290,7 +290,7 @@ export interface MessageSessionStoreShape {
 export class MessageSessionStore extends Context.Service<
   MessageSessionStore,
   MessageSessionStoreShape
->()("@arona/core/MessageSessionStore") {}
+>()("@arona/core/session/MessageSessionStore") {}
 
 /** A short, URL-safe id for one rendered message. */
 export const makeSessionId = (): string =>

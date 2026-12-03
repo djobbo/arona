@@ -64,7 +64,7 @@ export interface GatewayServiceShape {
  * dispatch stream. Arona exposes the transport as a scoped Layer.
  */
 export class GatewayService extends Context.Service<GatewayService, GatewayServiceShape>()(
-  "@arona/platform-discord/GatewayService",
+  "@arona/platform-discord/gateway/GatewayService",
 ) {
   /** Provides a started Gateway client for the lifetime of the layer Scope. */
   static readonly layer = (

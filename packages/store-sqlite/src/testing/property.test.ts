@@ -1,10 +1,10 @@
 /// <reference types="node" />
-import { makeMemoryStore, type MessageSession, type MessageSessionStoreShape } from "@arona/core";
+import { MemoryStore, type MessageSession, type MessageSessionStoreShape } from "@arona/core";
 import { Cause, Data, Effect, Exit, Option, Scope } from "effect";
 import type { SqlClient } from "effect/sql";
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
-import { migrateSqlite, openSqlite, sqliteSessionStore } from "../sqlite";
+import { migrate, open, make } from "../sqlite";
 
 /**
  * Differential conformance: the memory and SQLite stores must agree on every
@@ -30,9 +30,7 @@ const withClient = async <A>(
   run: (client: SqlClient.SqlClient) => Promise<A>,
 ): Promise<A> => {
   const scope = Scope.makeUnsafe();
-  const client = await Effect.runPromise(
-    Effect.provideService(openSqlite(filename), Scope.Scope, scope),
-  );
+  const client = await Effect.runPromise(Effect.provideService(open(filename), Scope.Scope, scope));
   try {
     return await run(client);
   } finally {
@@ -161,10 +159,10 @@ describe("sqlite store conformance", () => {
     await fc.assert(
       fc.asyncProperty(fc.array(opArb, { maxLength: 50 }), async (ops) => {
         const clock = { now: 1_000 };
-        const memoryStore = await Effect.runPromise(makeMemoryStore(() => clock.now));
+        const memoryStore = await Effect.runPromise(MemoryStore.make(() => clock.now));
         await withClient(":memory:", async (client) => {
-          await Effect.runPromise(migrateSqlite(client));
-          const sqlite = sqliteSessionStore(client, () => clock.now);
+          await Effect.runPromise(migrate(client));
+          const sqlite = make(client, () => clock.now);
           const stores: ReadonlyArray<[string, MessageSessionStoreShape]> = [
             ["memory", memoryStore],
             ["sqlite", sqlite],

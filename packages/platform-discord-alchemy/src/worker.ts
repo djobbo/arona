@@ -37,7 +37,7 @@ export interface CloudflareBindingValues {
 export class CloudflareBindings extends Context.Service<
   CloudflareBindings,
   CloudflareBindingValues
->()("@arona/platform-discord-alchemy/CloudflareBindings") {}
+>()("@arona/platform-discord-alchemy/worker/CloudflareBindings") {}
 
 export interface DiscordCloudflareWorkerOptions {
   /** Usually `import.meta.url` from the file exporting this Worker. */

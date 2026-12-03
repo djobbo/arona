@@ -27,8 +27,8 @@ this folder with `pnpm dev` / `pnpm build`.
   from each package's `src/index.ts` on every dev start and build. The directory
   is gitignored; edit the package source, not these files.
 - `notes/` — internal engineering notes (state machines, invariants,
-  benchmarking, local Effect builds, linting). These are repo-only and are not
-  published; `docs/` is for the public API surface.
+  benchmarking, local Effect builds, linting, layer conventions). These are
+  repo-only and are not published; `docs/` is for the public API surface.
 
 ## Design
 

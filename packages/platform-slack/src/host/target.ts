@@ -117,7 +117,7 @@ export const makeSlackMessageTarget = (
 
 /** The message target service for one rendered Slack message. */
 export class MessageTarget extends Context.Service<MessageTarget, SlackMessageTarget>()(
-  "@arona/platform-slack/MessageTarget",
+  "@arona/platform-slack/host/MessageTarget",
 ) {
   static readonly layer = (
     ref: SlackMessageRef,
@@ -134,6 +134,6 @@ export class MessageTarget extends Context.Service<MessageTarget, SlackMessageTa
       }),
     );
 
-  static readonly fromTarget = (target: SlackMessageTarget): Layer.Layer<MessageTarget> =>
+  static readonly layerFrom = (target: SlackMessageTarget): Layer.Layer<MessageTarget> =>
     Layer.succeed(MessageTarget, target);
 }

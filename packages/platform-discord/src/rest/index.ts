@@ -15,7 +15,7 @@ import type { DiscordComponent, MessageAttachment } from "../model";
  * is a conservative guess until a production latency baseline exists.
  */
 export const DiscordRestTimeout = Context.Reference<Duration.Duration>(
-  "@arona/platform-discord/DiscordRestTimeout",
+  "@arona/platform-discord/rest/DiscordRestTimeout",
   { defaultValue: () => Duration.seconds(30) },
 );
 
@@ -297,7 +297,7 @@ const makeRest = (): Effect.Effect<DiscordRestShape, never, DiscordREST> =>
  * Effect-returning methods.
  */
 export class DiscordRest extends Context.Service<DiscordRest, DiscordRestShape>()(
-  "@arona/platform-discord/DiscordRest",
+  "@arona/platform-discord/rest/DiscordRest",
 ) {
   /** Provides a REST client; the caller supplies the HTTP client. */
   static readonly layer = (

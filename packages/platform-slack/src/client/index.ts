@@ -51,7 +51,7 @@ const clientError = (operation: string, message: string, cause: unknown): SlackC
  * providing this reference.
  */
 export const SlackClientTimeout = Context.Reference<Duration.Duration>(
-  "@arona/platform-slack/SlackClientTimeout",
+  "@arona/platform-slack/client/SlackClientTimeout",
   { defaultValue: () => Duration.seconds(30) },
 );
 
@@ -98,7 +98,7 @@ const isSlackActionPayload = (value: unknown): value is SlackActionPayload =>
   typeof value["ack"] === "function";
 
 export class SlackWebClient extends Context.Service<SlackWebClient, SlackWebClientShape>()(
-  "@arona/platform-slack/SlackWebClient",
+  "@arona/platform-slack/client/SlackWebClient",
 ) {}
 
 /** The Slack client surface consumed by applications and rendered messages. */
@@ -162,7 +162,7 @@ const makeWebClient = (app: App, timeout: Duration.Duration): SlackWebClientShap
  * renders started from action handlers.
  */
 export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSlackClientShape>()(
-  "@arona/platform-slack/AronaSlackClient",
+  "@arona/platform-slack/client/AronaSlackClient",
 ) {
   static readonly layer = (
     options: AronaSlackClientOptions,

@@ -1,5 +1,9 @@
 # API composability audit
 
+> Historical note: names in this audit predate the layer migration. Stores now
+> expose `layer`/`layerFrom` under `MemoryStore`, `FileStore`, `SqliteStore`,
+> `D1`, and `KV`; see `API-COMPOSABILITY-AUDIT-2.md`.
+
 This note records the target API shape and every finding from the repository-wide
 audit. Work items are grouped by severity and are intended to land as separate
 semantic commits.
@@ -57,7 +61,7 @@ Known leaks to remove:
 - [x] `AronaSlackClient.layer` never stops Bolt on scope close. Own the app with
       a finalizer so `app.stop()` runs when the layer closes.
 - [x] `MessageTarget.layer` uses `Layer.succeed`, so `target.close()` never
-      runs. Make it scoped; keep `fromTarget` for tests and mounted targets.
+      runs. Make it scoped; keep `layerFrom` (formerly `fromTarget`) for tests and mounted targets.
 - [x] `GatewayService.layer` publishes a `PubSub` with no shutdown finalizer.
 - [x] `dev()` creates a `Scope` manually and is not bracketed. Return a scoped
       effect and register the watcher/child teardown as a finalizer.

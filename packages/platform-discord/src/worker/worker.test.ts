@@ -1,4 +1,4 @@
-import { layerMemory, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
+import { MemoryStore, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
 import { UiSchema } from "effect/ui";
 import { Effect, Layer, Option, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
@@ -59,7 +59,7 @@ const textOf = (payload: unknown): string | undefined =>
   findComponent(payload, (component) => component.type === 10)?.content as string | undefined;
 
 const memoryStore = (): Promise<MessageSessionStoreShape> =>
-  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
+  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(MemoryStore.layer())));
 
 const fakeMessage = (edits: unknown[]) => ({
   id: "message",

@@ -88,7 +88,9 @@ export interface Elements extends View.Elements {
 }
 
 /** The host marker: a Discord host provides it while a tree is mounted. */
-export class Host extends Context.Service<Host, DiscordHost>()("@arona/platform-discord/Host") {}
+export class Host extends Context.Service<Host, DiscordHost>()(
+  "@arona/platform-discord/vocabulary/Host",
+) {}
 
 /** Phantom: makes this module namespace a `View.Vocabulary<Elements>`. */
 export const Elements: Elements | undefined = undefined;

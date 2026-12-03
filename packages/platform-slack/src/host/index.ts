@@ -176,7 +176,7 @@ export class SlackHost extends BaseBotHost {
   }
 
   /** Provides an existing host instance and the renderer. */
-  static layerFor(host: SlackHost): Layer.Layer<Host | Renderer.Renderer> {
+  static layerFrom(host: SlackHost): Layer.Layer<Host | Renderer.Renderer> {
     return Layer.merge(Layer.succeed(Host, host), Renderer.layer(host));
   }
 }

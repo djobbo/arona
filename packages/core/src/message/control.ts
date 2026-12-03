@@ -92,6 +92,6 @@ const NoopControllables: ControllablesShape = {
  * for the DevTools projection and no caller has to provide the service.
  */
 export const Controllables: Context.Reference<ControllablesShape> = Context.Reference(
-  "@arona/core/Controllables",
+  "@arona/core/message/Controllables",
   { defaultValue: () => NoopControllables },
 );

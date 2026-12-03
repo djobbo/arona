@@ -11,13 +11,7 @@ import { Cause, Effect, Exit, Option, Scope } from "effect";
 import type { SqlClient } from "effect/sql";
 import { describe, expect, it } from "vite-plus/test";
 import { migrationsDir } from "../migrations";
-import {
-  layerSqlite,
-  layerSqliteFile,
-  migrateSqlite,
-  openSqlite,
-  sqliteSessionStore,
-} from "../sqlite";
+import { layerFrom, layer, migrate, open, make } from "../sqlite";
 
 const session = (id: string): MessageSession => ({
   id,
@@ -37,9 +31,7 @@ const withClient = async <A>(
   run: (client: SqlClient.SqlClient) => Promise<A>,
 ): Promise<A> => {
   const scope = Scope.makeUnsafe();
-  const client = await Effect.runPromise(
-    Effect.provideService(openSqlite(filename), Scope.Scope, scope),
-  );
+  const client = await Effect.runPromise(Effect.provideService(open(filename), Scope.Scope, scope));
   try {
     return await run(client);
   } finally {
@@ -136,15 +128,15 @@ const paging = (store: MessageSessionStoreShape) =>
 describe("@arona/store-sqlite", () => {
   it("pages active sessions and sweeps in bounded batches", async () => {
     await withClient(":memory:", async (client) => {
-      await Effect.runPromise(migrateSqlite(client));
-      await Effect.runPromise(paging(sqliteSessionStore(client)));
+      await Effect.runPromise(migrate(client));
+      await Effect.runPromise(paging(make(client)));
     });
   });
 
   it("runs the session lifecycle on SQLite", async () => {
     await withClient(":memory:", async (client) => {
-      await Effect.runPromise(migrateSqlite(client));
-      await Effect.runPromise(lifecycle(sqliteSessionStore(client)));
+      await Effect.runPromise(migrate(client));
+      await Effect.runPromise(lifecycle(make(client)));
     });
   });
 
@@ -154,14 +146,14 @@ describe("@arona/store-sqlite", () => {
     try {
       await withClient(filename, async (client) => {
         const store = await Effect.runPromise(
-          MessageSessionStore.pipe(Effect.provide(layerSqlite(client, { migrate: true }))),
+          MessageSessionStore.pipe(Effect.provide(layerFrom(client, { migrate: true }))),
         );
         await Effect.runPromise(store.create(session("kept")));
       });
 
       const found = await withClient(filename, async (client) => {
         const again = await Effect.runPromise(
-          MessageSessionStore.pipe(Effect.provide(layerSqlite(client, { migrate: true }))),
+          MessageSessionStore.pipe(Effect.provide(layerFrom(client, { migrate: true }))),
         );
         return await Effect.runPromise(again.get("kept"));
       });
@@ -171,7 +163,7 @@ describe("@arona/store-sqlite", () => {
     }
   });
 
-  it("opens, migrates and closes a database with layerSqliteFile", async () => {
+  it("opens, migrates and closes a database with layer", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "arona-sqlite-"));
     const filename = path.join(directory, "nested", "scoped.sqlite");
     try {
@@ -183,7 +175,7 @@ describe("@arona/store-sqlite", () => {
           yield* store.create(session("scoped"));
           const found = yield* store.get("scoped");
           expect(Option.getOrUndefined(found)?.id).toBe("scoped");
-        }).pipe(Effect.provide(layerSqliteFile(filename))),
+        }).pipe(Effect.provide(layer({ filename }))),
       );
 
       if (opened === undefined) throw new Error("The layer did not provide a store");
@@ -194,7 +186,7 @@ describe("@arona/store-sqlite", () => {
         Effect.gen(function* () {
           const again = yield* MessageSessionStore;
           return yield* again.get("scoped");
-        }).pipe(Effect.provide(layerSqliteFile(filename, { migrate: false }))),
+        }).pipe(Effect.provide(layer({ filename, migrate: false }))),
       );
       expect(Option.getOrUndefined(reopened)?.props).toEqual({ message: "hello" });
     } finally {

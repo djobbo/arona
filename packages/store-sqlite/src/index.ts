@@ -1,2 +1,1 @@
-export * from "./sqlite";
-export * as SqliteStore from "./sqlite";
+export { layer, layerFrom, make, migrate, open } from "./sqlite";

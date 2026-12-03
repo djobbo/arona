@@ -77,15 +77,21 @@ errors, and `fetchGuildName` receives the REST shape explicitly.
 
 ## Low severity
 
-- Duplicate aliases remain: `withSessionLease` vs `withLeaseOn`,
+- ~~Duplicate aliases remain: `withSessionLease` vs `withLeaseOn`,
   `layerSqliteFile` vs `layer`, `layerD1` vs `D1.layer`, `layerKv` vs
-  `KV.layer`.
-- `D1` and `KV` have `layer` but no `layerFrom`, even though the binding is
-  caller-owned. Add `layerFrom` aliases.
-- `MessageSessionStore` root exports still mix flat names and namespaces.
+  `KV.layer`.~~ Resolved by the layer migration: stores expose only `layer`
+  (owns) and `layerFrom` (borrows).
+- ~~`D1` and `KV` have `layer` but no `layerFrom`, even though the binding is
+  caller-owned. Add `layerFrom` aliases.~~ Resolved: `D1.layerFrom(client)`
+  borrows an open SQL client. KV has no client to borrow, so it has no
+  `layerFrom`.
+- ~~`MessageSessionStore` root exports still mix flat names and namespaces.~~
+  Resolved: `MemoryStore`, `FileStore`, `D1`, and `KV` are namespaces;
+  `@arona/store-sqlite` exports the same names flat so
+  `import * as SqliteStore` works.
 - Store-local `nowMillis` and `Lease` types duplicate core session helpers.
-- `openSqlite` treats a blank filename as memory but still passes the original
-  value to `SQLite`.
+- `SqliteStore.open` treats a blank filename as memory but still passes the
+  original value to `SQLite`.
 - `MessageTarget.run` never completes after close, despite its doc comment.
 - `MessageRootClient` renamed from an interface to a service class; external
   code importing the old type needs `MessageRootClientShape`.
@@ -132,8 +138,11 @@ errors, and `fetchGuildName` receives the REST shape explicitly.
   `effect/ui` erases the component's `R` through `AnyComponent`. Requirements
   and errors are now honest; only the provided service names are opaque.
 - REST `HttpClient` injection is available on the gateway through
-  `DiscordGatewayClient.layerWithRest`; the Alchemy recipe still builds
+  `DiscordGatewayClient.layer`; the Alchemy recipe still builds
   `DiscordRest.layerFetch`.
+- `DiscordGatewayClient.layerWithRest` was removed: nothing used it and it
+  duplicated a composition seam. Add a documented option if sharing a REST
+  client becomes a real requirement.
 - The snapshot/resume change is carried by the local `djobbo/effect`
   `effect-ui` branch; pnpm templates no longer carry a patch.
 - `catalog:` resolution points at the local `effect` build while the change is

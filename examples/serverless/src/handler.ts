@@ -1,4 +1,4 @@
-import { layerFileNode } from "@arona/core/node";
+import { FileStore } from "@arona/core/node";
 import { DiscordRest, Interactions } from "@arona/platform-discord";
 import { DiscordWorkerClient } from "@arona/platform-discord/worker";
 import { Config, Effect, Layer } from "effect";
@@ -17,7 +17,7 @@ export const layer = Layer.unwrap(
     const clientLayer = DiscordWorkerClient.layer({
       build: config.build,
       commands: [counter],
-    }).pipe(Layer.provide(layerFileNode(config.sessionDir)));
+    }).pipe(Layer.provide(FileStore.layerNode(config.sessionDir)));
 
     return Interactions.layer({ publicKey: config.publicKey }).pipe(
       Layer.provide(Layer.merge(clientLayer, DiscordRest.layerFetch({ token: config.token }))),

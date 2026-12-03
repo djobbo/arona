@@ -65,26 +65,27 @@ export {
 export { applySqlSessionSchema, migrateSqlSessionStore, sqlSessionStore } from "./sql";
 
 /** A per-process store, useful for tests and a single gateway. */
-export const layerMemory = (
-  options: { readonly clock?: (() => number) | undefined } = {},
-): Layer.Layer<MessageSessionStore> =>
-  Layer.effect(MessageSessionStore, memoryStore(options.clock ?? nowMillis));
-
-/** A memory store with an injected clock, for deterministic tests. */
-export const makeMemoryStore = (
-  clock: () => number = nowMillis,
-): Effect.Effect<StrongMessageSessionStore> => memoryStore(clock);
+export const MemoryStore = {
+  layer: (
+    options: { readonly clock?: (() => number) | undefined } = {},
+  ): Layer.Layer<MessageSessionStore> =>
+    Layer.effect(MessageSessionStore, memoryStore(options.clock ?? nowMillis)),
+  /** A memory store with an injected clock, for deterministic tests. */
+  make: (clock: () => number = nowMillis): Effect.Effect<StrongMessageSessionStore> =>
+    memoryStore(clock),
+} as const;
 
 /** A directory of JSON session files. */
-export const layerFile = (
-  directory: string,
-  options: { readonly clock?: (() => number) | undefined } = {},
-): Layer.Layer<MessageSessionStore, SessionStoreError, FileSystemService | PathService> =>
-  Layer.effect(MessageSessionStore, fileStore(directory, options.clock ?? nowMillis));
-
-/** A file store with an injected clock, for deterministic tests. */
-export const makeFileStore = (
-  directory: string,
-  clock: () => number = nowMillis,
-): Effect.Effect<StrongMessageSessionStore, SessionStoreError, FileSystemService | PathService> =>
-  fileStore(directory, clock);
+export const FileStore = {
+  layer: (
+    directory: string,
+    options: { readonly clock?: (() => number) | undefined } = {},
+  ): Layer.Layer<MessageSessionStore, SessionStoreError, FileSystemService | PathService> =>
+    Layer.effect(MessageSessionStore, fileStore(directory, options.clock ?? nowMillis)),
+  /** A file store with an injected clock, for deterministic tests. */
+  make: (
+    directory: string,
+    clock: () => number = nowMillis,
+  ): Effect.Effect<StrongMessageSessionStore, SessionStoreError, FileSystemService | PathService> =>
+    fileStore(directory, clock),
+} as const;

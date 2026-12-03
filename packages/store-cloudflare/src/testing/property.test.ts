@@ -1,11 +1,11 @@
 /// <reference types="node" />
-import { makeMemoryStore, type MessageSession, type MessageSessionStoreShape } from "@arona/core";
+import { MemoryStore, type MessageSession, type MessageSessionStoreShape } from "@arona/core";
 import { Cause, Data, Effect, Exit, Option, Scope } from "effect";
 import type { SqlClient } from "effect/sql";
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
-import { d1SessionStore, migrateD1, openD1 } from "../d1";
-import { kvSessionStore } from "../kv";
+import { make as makeD1, migrate, open } from "../d1";
+import { make as makeKV } from "../kv";
 import { MemoryKV, SqliteD1 } from "./fakes";
 
 /**
@@ -34,7 +34,7 @@ const withD1 = async <A>(
   run: (client: SqlClient.SqlClient) => Promise<A>,
 ): Promise<A> => {
   const scope = Scope.makeUnsafe();
-  const client = await Effect.runPromise(Effect.provideService(openD1(db), Scope.Scope, scope));
+  const client = await Effect.runPromise(Effect.provideService(open(db), Scope.Scope, scope));
   try {
     return await run(client);
   } finally {
@@ -163,13 +163,13 @@ describe("cloudflare store conformance", () => {
     await fc.assert(
       fc.asyncProperty(fc.array(opArb, { maxLength: 50 }), async (ops) => {
         const clock = { now: 1_000 };
-        const memoryStore = await Effect.runPromise(makeMemoryStore(() => clock.now));
+        const memoryStore = await Effect.runPromise(MemoryStore.make(() => clock.now));
 
-        const kv = kvSessionStore(new MemoryKV(), () => clock.now);
+        const kv = makeKV(new MemoryKV(), () => clock.now);
 
         await withD1(new SqliteD1(), async (client) => {
-          await Effect.runPromise(migrateD1(client));
-          const d1 = d1SessionStore(client, () => clock.now);
+          await Effect.runPromise(migrate(client));
+          const d1 = makeD1(client, () => clock.now);
 
           const stores: ReadonlyArray<[string, MessageSessionStoreShape]> = [
             ["memory", memoryStore],

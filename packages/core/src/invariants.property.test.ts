@@ -12,8 +12,8 @@ import {
   SessionExpired,
   SessionNotFound,
   encodeInteractionId,
-  makeFileStore,
-  makeMemoryStore,
+  FileStore,
+  MemoryStore,
   makeSessionId,
   parseInteractionId,
   type MessageSession,
@@ -435,7 +435,7 @@ describe("session store invariants", () => {
     await fc.assert(
       fc.asyncProperty(fc.array(opArb, { maxLength: 60 }), async (ops) => {
         const clock = { now: 1_000 };
-        const store = await Effect.runPromise(makeMemoryStore(() => clock.now));
+        const store = await Effect.runPromise(MemoryStore.make(() => clock.now));
         await exercise(ops, store, clock);
       }),
       { numRuns: 150, endOnFailure: true },
@@ -450,7 +450,7 @@ describe("session store invariants", () => {
         try {
           const clock = { now: 1_000 };
           const store = await Effect.runPromise(
-            makeFileStore(directory, () => clock.now).pipe(Effect.provide(nodeLayers)),
+            FileStore.make(directory, () => clock.now).pipe(Effect.provide(nodeLayers)),
           );
           await exercise(ops, store, clock);
         } finally {

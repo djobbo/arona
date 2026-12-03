@@ -1,4 +1,4 @@
-import { makeMemoryStore, MessageSessionStore } from "@arona/core";
+import { MemoryStore, MessageSessionStore } from "@arona/core";
 import { BuildId } from "../client/core";
 import { createServer } from "node:http";
 import { Effect, Layer, Option, Redacted } from "effect";
@@ -102,7 +102,7 @@ describe("DiscordGatewayClient", () => {
     ));
 
   it("takes the session store from the context when no option is given", async () => {
-    const store = await Effect.runPromise(makeMemoryStore());
+    const store = await Effect.runPromise(MemoryStore.make());
 
     await Effect.runPromise(
       Effect.gen(function* () {

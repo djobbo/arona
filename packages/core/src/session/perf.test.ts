@@ -2,7 +2,7 @@ import { Effect, Option, Ref } from "effect";
 import { describe, it } from "vite-plus/test";
 import {
   encodeInteractionId,
-  layerMemory,
+  MemoryStore,
   makeSessionId,
   MessageSessionStore,
   parseInteractionId,
@@ -156,7 +156,9 @@ const measure = async (label: string, store: MessageSessionStoreShape): Promise<
 
 describe("session store benchmark", () => {
   bench(`memory store, N=${N}`, async () => {
-    const next = await Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
+    const next = await Effect.runPromise(
+      MessageSessionStore.pipe(Effect.provide(MemoryStore.layer())),
+    );
     await measure("hashmap", next);
     const previous = await Effect.runPromise(copyOnWriteStore());
     await measure("copy-on-write-map", previous);

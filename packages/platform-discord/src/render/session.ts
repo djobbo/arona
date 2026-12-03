@@ -53,8 +53,8 @@ const layerOf = <LayerR, LayerE>(
   host: DiscordHost,
   extra: LayerType.Layer<any, LayerE, LayerR> | undefined,
 ) => {
-  const base = DiscordHost.layerFor(host).pipe(
-    Layer.provideMerge(MessageTarget.fromTarget(target)),
+  const base = DiscordHost.layerFrom(host).pipe(
+    Layer.provideMerge(MessageTarget.layerFrom(target)),
   );
   return extra === undefined ? base : Layer.merge(base, extra);
 };

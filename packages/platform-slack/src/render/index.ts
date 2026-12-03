@@ -83,8 +83,8 @@ export const mountMessage = <
     const client = yield* webClientOf();
     const target = makeSlackMessageTarget(client, ref, options);
     const host = createHost(target);
-    const base = SlackHost.layerFor(host).pipe(
-      Layer.provideMerge(MessageTarget.fromTarget(target)),
+    const base = SlackHost.layerFrom(host).pipe(
+      Layer.provideMerge(MessageTarget.layerFrom(target)),
     );
     const layer = options.layer === undefined ? base : Layer.merge(base, options.layer);
     const paint =
@@ -98,8 +98,8 @@ export const mountMessage = <
               capture: createCapture(),
               layerFor: (capture) =>
                 options.paintLayer === undefined
-                  ? SlackHost.layerFor(capture)
-                  : Layer.merge(SlackHost.layerFor(capture), options.paintLayer),
+                  ? SlackHost.layerFrom(capture)
+                  : Layer.merge(SlackHost.layerFrom(capture), options.paintLayer),
               target,
               session: host.session,
             });

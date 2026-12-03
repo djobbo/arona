@@ -32,7 +32,7 @@ export interface MessageRootClientShape {
 
 /** The client service a mounted message registers itself with. */
 export class MessageRootClient extends Context.Service<MessageRootClient, MessageRootClientShape>()(
-  "@arona/core/MessageRootClient",
+  "@arona/core/message/MessageRootClient",
 ) {}
 
 /** Compatibility alias for the structural client shape. */

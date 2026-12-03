@@ -45,7 +45,7 @@ const clientLayer = (filename: string, busyTimeoutMs: number | undefined) => {
  * process. File databases use WAL so another process can read the file while
  * the bot is running. Close the surrounding Scope to release the client.
  */
-export const openSqlite = (
+export const open = (
   filename: string,
   options: { readonly busyTimeoutMs?: number | undefined } = {},
 ): Effect.Effect<SqlClient.SqlClient, SessionStoreError, Scope.Scope> =>
@@ -59,27 +59,23 @@ export const openSqlite = (
   });
 
 /** Applies the store schema. Safe to run on every startup. */
-export const migrateSqlite = migrateSqlSessionStore;
-
-/** Namespace aliases for the low-level SQLite operations. */
-export const open = openSqlite;
-export const migrate = migrateSqlite;
+export const migrate = migrateSqlSessionStore;
 
 /** The SQLite-backed session store for an open Effect SQL client. */
-export const sqliteSessionStore = (
+export const make = (
   client: SqlClient.SqlClient,
   clock: () => number = nowMillis,
 ): StrongMessageSessionStore => sqlSessionStore(client, clock);
 
 /** A Layer for an already-open SQLite client. */
-export const layerSqlite = (
+export const layerFrom = (
   client: SqlClient.SqlClient,
   options: { readonly migrate?: boolean; readonly clock?: (() => number) | undefined } = {},
 ): Layer.Layer<MessageSessionStore, SessionStoreError> =>
   Layer.effect(
     MessageSessionStore,
-    (options.migrate === true ? migrateSqlite(client) : Effect.void).pipe(
-      Effect.as(sqliteSessionStore(client, options.clock ?? nowMillis)),
+    (options.migrate === true ? migrate(client) : Effect.void).pipe(
+      Effect.as(make(client, options.clock ?? nowMillis)),
     ),
   );
 
@@ -88,10 +84,10 @@ export const layerSqlite = (
  *
  * The client is closed when the layer scope ends. Pass this layer to a platform
  * client and it picks the store up from the context, so resumable messages need
- * no separate `openSqlite`/`migrateSqlite`/`sqliteSessionStore` wiring.
- * Migrations run by default; pass `{ migrate: false }` to skip them.
+ * no separate `open`/`migrate`/`make` wiring. Migrations run by default; pass
+ * `{ migrate: false }` to skip them.
  */
-export const layerSqliteFile = (
+const layerOwned = (
   filename: string,
   options: {
     readonly migrate?: boolean;
@@ -112,8 +108,8 @@ export const layerSqliteFile = (
           MessageSessionStore,
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
-            if (options.migrate !== false) yield* migrateSqlite(sql);
-            return sqliteSessionStore(sql, options.clock ?? nowMillis);
+            if (options.migrate !== false) yield* migrate(sql);
+            return make(sql, options.clock ?? nowMillis);
           }),
         ).pipe(Layer.provide(client)),
       ),
@@ -127,11 +123,4 @@ export const layer = (options: {
   readonly migrate?: boolean;
   readonly clock?: (() => number) | undefined;
   readonly busyTimeoutMs?: number | undefined;
-}): Layer.Layer<MessageSessionStore, SessionStoreError> =>
-  layerSqliteFile(options.filename, options);
-
-/** A layer for a client whose lifetime the caller owns. */
-export const layerFrom = layerSqlite;
-
-/** Raw store construction for tests and advanced wiring. */
-export const make = sqliteSessionStore;
+}): Layer.Layer<MessageSessionStore, SessionStoreError> => layerOwned(options.filename, options);

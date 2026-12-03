@@ -1,7 +1,7 @@
 import {
   type Controllable,
   Controllables,
-  layerMemory,
+  MemoryStore,
   MessageSessionStore,
   type MessageSession,
   type MessageSessionStoreShape,
@@ -50,7 +50,7 @@ const Counter = Discord.component({
 });
 
 const memoryStore = (): Promise<MessageSessionStoreShape> =>
-  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(layerMemory())));
+  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(MemoryStore.layer())));
 
 const textOf = (payload: unknown): string | undefined =>
   findComponent(payload, (component) => component.type === 10)?.content as string | undefined;
@@ -215,7 +215,7 @@ describe("resumable messages", () => {
         );
         const record = yield* store.get(mounted.session.id);
         return { channel, record: Option.getOrUndefined(record) };
-      }).pipe(Effect.provide(layerMemory())),
+      }).pipe(Effect.provide(MemoryStore.layer())),
     );
 
     expect(result.record?.message?.id).toBe("message");
