@@ -1,0 +1,25 @@
+---
+import Icon from "./Icon.astro";
+import type { IconName } from "./icons";
+
+interface Props {
+  title: string;
+  href?: string;
+  icon?: IconName;
+  eyebrow?: string;
+}
+
+const { title, href, icon, eyebrow } = Astro.props;
+const Tag = href ? "a" : "div";
+---
+
+<Tag class:list={["landing-card", href && "landing-card-link"]} href={href}>
+  {icon && (
+    <span class="landing-card-icon">
+      <Icon name={icon} size={18} />
+    </span>
+  )}
+  {eyebrow && <span class="landing-card-eyebrow">{eyebrow}</span>}
+  <h3>{title}</h3>
+  <div class="landing-card-body"><slot /></div>
+</Tag>

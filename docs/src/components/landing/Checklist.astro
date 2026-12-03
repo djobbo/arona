@@ -1,0 +1,18 @@
+---
+import Icon from "./Icon.astro";
+
+interface Props {
+  items: string[];
+}
+
+const { items } = Astro.props;
+---
+
+<ul class="landing-checklist">
+  {items.map((item) => (
+    <li>
+      <Icon name="check" size={16} />
+      <span>{item}</span>
+    </li>
+  ))}
+</ul>

@@ -1,0 +1,361 @@
+---
+import { Code, LinkButton } from "@astrojs/starlight/components";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import Section from "../components/landing/Section.astro";
+import Grid from "../components/landing/Grid.astro";
+import Card from "../components/landing/Card.astro";
+import Checklist from "../components/landing/Checklist.astro";
+import counterExample from "../../../examples/counter/src/index.ts?raw";
+import logoDark from "../assets/arona-logo-dark.svg?url";
+import logoLight from "../assets/arona-logo-light.svg?url";
+import "../styles/landing.css";
+
+const repo = "https://github.com/djobbo/arona";
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "The Discord and Slack layer for Effect UI",
+    description:
+      "Arona is the platform layer for Effect UI. Native Discord and Slack hosts, commands, interaction routing, durable sessions, stores, telemetry, and test fakes.",
+    template: "splash",
+    hero: {
+      title: "The Discord and Slack<br />layer for Effect UI",
+      tagline:
+        "Arona turns typed Effect UI components into native Discord and Slack messages. It adds commands, interaction routing, durable sessions, stores, telemetry, and test fakes, so you build the bot instead of the platform plumbing.",
+      image: {
+        alt: "Arona",
+        html:
+          `<img class="hero-logo hero-logo-dark" src="${logoDark}" alt="Arona" />` +
+          `<img class="hero-logo hero-logo-light" src="${logoLight}" alt="Arona" />`,
+      },
+      actions: [
+        {
+          text: "Get started",
+          link: "getting-started/installation/",
+          icon: "right-arrow",
+          variant: "primary",
+        },
+        {
+          text: "Why Arona",
+          link: "getting-started/why-arona/",
+          icon: "open-book",
+          variant: "minimal",
+        },
+      ],
+    },
+  }}
+>
+  <div class="landing not-content">
+    <div class="landing-install">
+      <span class="landing-install-label">Start</span>
+      <code><span class="prompt">$</span> pnpm create arona-app my-bot</code>
+    </div>
+
+    <div class="landing-badges" aria-label="Built with">
+      <span class="landing-badge">Effect UI 4.2</span>
+      <span class="landing-badge">XState 6</span>
+      <span class="landing-badge">Discord Components V2</span>
+      <span class="landing-badge">Slack Block Kit</span>
+      <span class="landing-badge">Node and Workers</span>
+    </div>
+
+    <Section
+      eyebrow="On top of Effect UI"
+      title="What Arona adds to Effect UI"
+      lede="Effect UI is Effect's typed component runtime. Arona gives you the Discord and Slack platforms, the interaction lifecycle, and the stores that keep a message alive."
+    >
+      <Grid columns={3}>
+        <Card icon="layers" title="Discord and Slack hosts">
+          <p>
+            One component tree serializes to Discord Components V2 or Slack
+            Block Kit. Each platform package owns its vocabulary, wire format,
+            and transport.
+          </p>
+        </Card>
+        <Card icon="code" title="Native message vocabulary">
+          <p>
+            Containers, sections, buttons, selects, modals, file uploads, and
+            SVG canvases are typed helpers. A misplaced element fails at
+            serialization with a clear error.
+          </p>
+        </Card>
+        <Card icon="route" title="Interaction routing">
+          <p>
+            Arona assigns a stable id to every element. A click decodes to the
+            element, dispatches its Message, and edits the message the user
+            sees.
+          </p>
+        </Card>
+        <Card icon="terminal" title="Commands and transports">
+          <p>
+            One command definition produces options, params, and registration
+            JSON. Run it on a gateway, an HTTP interaction endpoint, or a
+            Cloudflare Worker.
+          </p>
+        </Card>
+        <Card icon="database" title="Durable sessions">
+          <p>
+            Memory, file, SQLite, D1, and KV stores. Leases and version CAS keep
+            concurrent clicks ordered. A restart resumes the message.
+          </p>
+        </Card>
+        <Card icon="activity" title="Tests, traces, and DevTools">
+          <p>
+            Fake channels and Slack clients test real interactions without a
+            network. OpenTelemetry covers the interaction, and DevTools can
+            time-travel a rendered message.
+          </p>
+        </Card>
+      </Grid>
+      <p class="landing-note">
+        Arona does not replace
+        <a href="https://ui.effect.website/">Effect UI</a>. It supplies the
+        platform adapter, the message lifecycle, and the operational edges
+        around the renderer.
+      </p>
+    </Section>
+
+    <Section
+      eyebrow="The shape of Arona"
+      title="A complete bot in one file"
+      lede="Effect UI supplies the component. Arona supplies the command, the host, and the client. This file is examples/counter, compiled by the workspace."
+    >
+      <div class="landing-code">
+        <Code
+          code={counterExample}
+          lang="ts"
+          title="examples/counter/src/index.ts"
+        />
+      </div>
+
+      <div class="landing-grid landing-grid-3">
+        <Card title="Command and component together" eyebrow="Input">
+          <p>
+            The command decodes its options and passes them to the component.
+            The same definition registers the slash command.
+          </p>
+        </Card>
+        <Card title="The host is native" eyebrow="Output">
+          <p>
+            Discord receives Components V2. Slack receives Block Kit. There is
+            no embedded browser and no React runtime.
+          </p>
+        </Card>
+        <Card title="The client is included" eyebrow="Transport">
+          <p>
+            The gateway client logs in, reloads commands, routes clicks, and
+            edits messages. Serverless clients use the same component.
+          </p>
+        </Card>
+      </div>
+
+      <div class="landing-stats">
+        <div class="landing-stat">
+          <strong>1 file</strong>
+          <span>command, component, and client</span>
+        </div>
+        <div class="landing-stat">
+          <strong>0 payload builders</strong>
+          <span>the host serializes the native message</span>
+        </div>
+        <div class="landing-stat">
+          <strong>2 platforms</strong>
+          <span>one component, two hosts</span>
+        </div>
+      </div>
+    </Section>
+
+    <Section
+      eyebrow="The interaction lifecycle"
+      title="The platform work Arona handles"
+      lede="A click can arrive on a different request, process, or isolate. Arona makes the ordering explicit, then checks it."
+    >
+      <div class="landing-split">
+        <div>
+          <p class="landing-diagram-title">One interaction</p>
+          <pre class="landing-diagram" aria-label="An interaction from click to edit">{`click
+  │
+  ▼
+decode custom_id
+  │
+  ▼
+load session ──────▶ acquire lease
+  │                       │
+  ▼                       ▼
+pure update ───────▶ CAS write (version)
+  │                       │
+  │                  conflict
+  │                       │
+  ▼                       ▼
+render tree ◀────── heal from stored state
+  │
+  ▼
+edit message`}</pre>
+          <p class="landing-note">
+            The session write commits before the message is painted. A stale
+            version returns a conflict, and the host repairs the message from
+            stored state.
+          </p>
+        </div>
+        <Checklist
+          items={[
+            "Session, lease, target, root, and gateway-login lifecycles are XState 6 machines.",
+            "Every machine derives one transition table, and a test checks the table against the declaration.",
+            "Memory, file, SQLite, and D1 stores use version compare-and-swap.",
+            "KV is explicitly eventual and is rejected on the leased session path.",
+            "A stale click heals the message from stored state instead of overwriting a newer version.",
+            "Fake channels and Slack clients exercise the real route without a network.",
+            "Property tests cover stores, interaction ids, leases, node trees, and Node/Worker serializer parity.",
+            "A bounded TLA+ model checks the session protocol with two writers.",
+          ]}
+        />
+      </div>
+    </Section>
+
+    <Section
+      eyebrow="Agent-ready"
+      title="Built for agents as well as people"
+      lede="Arona names the platform boundary, the session states, and the failure modes. An agent can read them and change the right layer."
+    >
+      <div class="landing-split">
+        <Checklist
+          items={[
+            "One definition per concept. Command options produce the params type and the provider JSON.",
+            "Schemas at every boundary. Props, models, messages, and session records decode at runtime.",
+            "Tagged errors with causes. Each platform failure is repaired at the boundary that owns it.",
+            "Named lifecycles with legal transitions, not booleans beside a Deferred.",
+            "The generated API reference covers the Arona packages. Guides import examples that the workspace compiles.",
+            "AGENTS.md names the stack, the gate, and the package boundaries.",
+          ]}
+        />
+        <div>
+          <pre class="landing-prompt">{`Read https://djobbo.github.io/arona/ and examples/counter.
+
+Add a /poll command with one Select and one Button.
+Keep the model in a Schema, put the change in a pure update,
+and reuse the existing component helpers.`}</pre>
+          <p class="landing-note">
+            The local DevTools host can pause, time-travel, and dispatch against
+            a rendered message. It also exposes an MCP endpoint for agent tools.
+            <a href={`${repo}/blob/master/packages/devtools/README.md`}>
+              Read the DevTools guide
+            </a>.
+          </p>
+        </div>
+      </div>
+    </Section>
+
+    <Section
+      eyebrow="Deployment"
+      title="Run it where your bot runs"
+      lede="The same component runs behind a gateway, an HTTP interaction endpoint, or a Cloudflare Worker. Pick the store that matches the runtime."
+    >
+      <Grid columns={3}>
+        <Card
+          icon="server"
+          title="Node gateway"
+          href="getting-started/discord/"
+        >
+          <p>
+            A long-lived client with sharding, resume, and automatic command
+            reload.
+          </p>
+        </Card>
+        <Card icon="database" title="Durable Node process" href="guides/sqlite/">
+          <p>
+            Provide <code>@arona/store-sqlite</code> and the client resumes
+            messages after a restart.
+          </p>
+        </Card>
+        <Card
+          icon="cloud"
+          title="Serverless HTTP"
+          href={`${repo}/tree/master/examples/serverless`}
+        >
+          <p>
+            Verify Ed25519, answer inside the 3-second deadline, and defer slow
+            work.
+          </p>
+        </Card>
+        <Card
+          icon="zap"
+          title="Cloudflare Worker"
+          href="guides/cloudflare/"
+        >
+          <p>
+            Alchemy binds D1 and KV, applies migrations, and builds a Worker
+            client.
+          </p>
+        </Card>
+        <Card icon="bot" title="Slack Socket Mode" href="getting-started/slack/">
+          <p>
+            Two tokens, one socket, and the same component model on Block Kit.
+          </p>
+        </Card>
+        <Card icon="activity" title="Observability" href="guides/observability/">
+          <p>
+            Export OTLP traces and metrics, or print finished spans to the
+            console while developing.
+          </p>
+        </Card>
+      </Grid>
+    </Section>
+
+    <Section
+      eyebrow="Quick start"
+      title="Start in one command"
+      lede="The CLI asks for a project name, a template, and a package manager. It copies a type-checked example."
+    >
+      <div class="landing-code">
+        <Code
+          code={`pnpm create arona-app my-bot
+cd my-bot
+pnpm install
+pnpm dev`}
+          lang="bash"
+          title="terminal"
+        />
+      </div>
+      <p class="landing-note">
+        Before <code>pnpm dev</code>, copy <code>.env.example</code> to
+        <code>.env</code> and add <code>DISCORD_APP_TOKEN</code> and
+        <code>DISCORD_APP_ID</code>. The Discord guide walks through the portal.
+      </p>
+
+      <Grid columns={4}>
+        <Card title="Discord setup" href="getting-started/discord/">
+          <p>Create the application, copy the token, and run the gateway.</p>
+        </Card>
+        <Card title="Slack setup" href="getting-started/slack/">
+          <p>Enable Socket Mode and render the same component as blocks.</p>
+        </Card>
+        <Card title="Examples" href={`${repo}/tree/master/examples`}>
+          <p>Counter, selects, modals, API-backed commands, and Workers.</p>
+        </Card>
+        <Card title="API reference" href="reference/core/">
+          <p>Every export, generated from the package sources.</p>
+        </Card>
+      </Grid>
+    </Section>
+
+    <div class="landing-cta">
+      <h2>Ship the click, not the handler</h2>
+      <p>
+        Arona keeps the message, the model, and the edit in one place. Start with
+        the counter, then add a store and a trace.
+      </p>
+      <div class="landing-cta-actions">
+        <LinkButton href="getting-started/installation/" variant="primary" icon="right-arrow">
+          Get started
+        </LinkButton>
+        <LinkButton href="guides/commands/" variant="secondary">
+          Read the guides
+        </LinkButton>
+        <LinkButton href={repo} variant="minimal">
+          GitHub
+        </LinkButton>
+      </div>
+    </div>
+  </div>
+</StarlightPage>

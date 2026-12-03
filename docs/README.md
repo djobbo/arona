@@ -14,6 +14,10 @@ this folder with `pnpm dev` / `pnpm build`.
 
 ## Layout
 
+- `src/pages/index.astro` — the landing page. It uses `StarlightPage` with the
+  splash template, imports the counter example, and loads
+  `src/styles/landing.css`. The small card, icon, and section components live
+  in `src/components/landing/`.
 - `src/content/docs/getting-started/` — why Arona, installation, and one page
   per platform (Discord, Slack).
 - `src/content/docs/guides/` — commands, components, sessions, stores,
