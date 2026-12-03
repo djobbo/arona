@@ -250,6 +250,36 @@ The gate uses the strict `@effect/tsgo` Oxlint preset and the `tsrs` compiler.
 exporter are unstable. An `any` or `unknown` in an error channel fails the gate.
 See [`docs/notes/LINTING.md`](docs/notes/LINTING.md) for the rules.
 
+## Releases
+
+Nightly builds publish from `main` under the `nightly` tag. Stable releases
+publish from a version tag under `latest`.
+
+Set every package to the release version, commit the bump, and push the tag:
+
+```bash
+VERSION=0.0.2
+for manifest in packages/*/package.json; do
+  (cd "$(dirname "$manifest")" && npm version "$VERSION" --no-git-tag-version)
+done
+git add packages/*/package.json
+git commit -m "Release v$VERSION"
+git push origin main
+git tag "v$VERSION"
+git push origin "v$VERSION"
+```
+
+If the packages already hold the version you want to release, skip the bump and
+push the tag for that version.
+
+The `Release` workflow runs the gate, checks that every package version matches
+the tag, publishes all packages to npm with the `latest` tag, and creates a
+GitHub Release. You can also create the tag by publishing a GitHub Release in
+the web UI.
+
+Each package must list `.github/workflows/release.yml` as a trusted publisher.
+This is a second trusted publisher beside `nightly-release.yml`.
+
 ## Working in this repository
 
 Read [`AGENTS.md`](AGENTS.md) before you change code. It names the stack pins,

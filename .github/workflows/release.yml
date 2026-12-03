@@ -1,0 +1,127 @@
+name: Release
+
+# Publishes a stable version tag to npm under `latest`.
+#
+# Create the tag manually after the package versions are committed and pushed:
+#   git tag v0.0.1
+#   git push origin v0.0.1
+# Publishing a GitHub Release for the tag also triggers this workflow.
+#
+# Each package needs a trusted publisher for this workflow on npmjs.com:
+#   user: djobbo
+#   repository: arona
+#   workflow: release.yml
+#   allowed action: npm publish
+#
+# This is a second trusted publisher beside nightly-release.yml. npm allows up
+# to ten per package.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version: "26"
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+
+      - name: Check
+        run: vpr check
+      - name: Test
+        run: vpr test
+
+      - name: Validate release
+        id: release
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ "$version" == "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} must start with v."
+            exit 1
+          fi
+          if [[ "$version" == *-* ]]; then
+            echo "::error::Release tags must be stable versions. Use the nightly workflow for prereleases."
+            exit 1
+          fi
+
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag ${GITHUB_REF_NAME} is not on main."
+            exit 1
+          fi
+
+          for manifest in packages/*/package.json; do
+            current="$(node -p "require('./${manifest}').version")"
+            if [[ "$current" != "$version" ]]; then
+              echo "::error file=${manifest}::Expected version ${version}, found ${current}."
+              exit 1
+            fi
+          done
+
+          for manifest in packages/*/package.json; do
+            name="$(node -p "require('./${manifest}').name")"
+            if ! npm view "$name" name >/dev/null 2>&1; then
+              echo "::error file=${manifest}::${name} is not on npm. Bootstrap it before a release."
+              exit 1
+            fi
+            if npm view "${name}@${version}" version >/dev/null 2>&1; then
+              echo "::error file=${manifest}::${name}@${version} is already published. Bump the version and tag again."
+              exit 1
+            fi
+          done
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build packages
+        env:
+          ARONA_TEMPLATE_PACKAGE_VERSION: ${{ steps.release.outputs.version }}
+        run: vpr --filter "./packages/*" build
+
+      - name: Publish packages
+        env:
+          ARONA_TEMPLATE_PACKAGE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          vp pm publish -r \
+            --filter "!create-arona-app" \
+            --tag latest \
+            --access public \
+            --no-git-checks \
+            --provenance \
+            --report-summary
+          vp pm publish ./packages/create-arona-app \
+            --tag latest \
+            --access public \
+            --no-git-checks \
+            --provenance \
+            --report-summary
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "GitHub release already exists."
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --verify-tag \
+              --generate-notes \
+              --title "$GITHUB_REF_NAME"
+          fi
