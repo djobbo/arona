@@ -94,36 +94,10 @@ jobs:
         env:
           ARONA_TEMPLATE_PACKAGE_VERSION: ${{ steps.version.outputs.version }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          vp pm publish -r \
-            --filter "!create-arona-app" \
-            --tag nightly \
-            --access public \
-            --no-git-checks \
-            --provenance \
-            --report-summary
-          vp pm publish ./packages/create-arona-app \
-            --tag nightly \
-            --access public \
-            --no-git-checks \
-            --provenance \
-            --report-summary
+        run: vpr publish:packages nightly
 
       - name: Publish with OIDC
         if: inputs.bootstrap != true
         env:
           ARONA_TEMPLATE_PACKAGE_VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          vp pm publish -r \
-            --filter "!create-arona-app" \
-            --tag nightly \
-            --access public \
-            --no-git-checks \
-            --provenance \
-            --report-summary
-          vp pm publish ./packages/create-arona-app \
-            --tag nightly \
-            --access public \
-            --no-git-checks \
-            --provenance \
-            --report-summary
+        run: vpr publish:packages nightly

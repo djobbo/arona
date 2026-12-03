@@ -23,6 +23,8 @@
     "fix:deadcode": "fallow fix",
     "lint": "effect-tsgo vp lint --fix",
     "fmt": "vp fmt",
+    "release": "vpx scripts/release.ts",
+    "publish:packages": "vpx scripts/publish.ts",
     "docs:dev": "vpr --filter docs dev",
     "docs:build": "vpr --filter docs build"
   },

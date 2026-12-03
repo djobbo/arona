@@ -255,27 +255,23 @@ See [`docs/notes/LINTING.md`](docs/notes/LINTING.md) for the rules.
 Nightly builds publish from `main` under the `nightly` tag. Stable releases
 publish from a version tag under `latest`.
 
-Set every package to the release version, commit the bump, and push the tag:
+Use the release script from `main`:
 
 ```bash
-VERSION=0.0.2
-for manifest in packages/*/package.json; do
-  (cd "$(dirname "$manifest")" && npm version "$VERSION" --no-git-tag-version)
-done
-git add packages/*/package.json
-git commit -m "Release v$VERSION"
-git push origin main
-git tag "v$VERSION"
-git push origin "v$VERSION"
+vpr release 0.0.2 --dry-run
+vpr release 0.0.2
 ```
 
-If the packages already hold the version you want to release, skip the bump and
-push the tag for that version.
+The script requires a clean tree on `main`, bumps the root and package versions,
+commits, pushes `main`, creates the version tag, and pushes the tag. If the
+packages already hold the version you want to release, push the tag for that
+version instead.
 
 The `Release` workflow runs the gate, checks that every package version matches
-the tag, publishes all packages to npm with the `latest` tag, and attaches the
-packed `.tgz` files to a GitHub Release. You can also create the tag by
-publishing a GitHub Release in the web UI.
+the tag, publishes each package with two retries, and attaches the packed
+`.tgz` files to a GitHub Release. A failed package does not stop the others, but
+the workflow still fails after every package is attempted. You can also create
+the tag by publishing a GitHub Release in the web UI.
 
 Each package must list `.github/workflows/release.yml` as a trusted publisher.
 This is a second trusted publisher beside `nightly-release.yml`.

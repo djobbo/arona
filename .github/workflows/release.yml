@@ -59,6 +59,12 @@ jobs:
             exit 1
           fi
 
+          root_version="$(node -p "require('./package.json').version")"
+          if [[ "$root_version" != "$version" ]]; then
+            echo "::error file=package.json::Expected version ${version}, found ${root_version}."
+            exit 1
+          fi
+
           for manifest in packages/*/package.json; do
             current="$(node -p "require('./${manifest}').version")"
             if [[ "$current" != "$version" ]]; then
@@ -89,20 +95,7 @@ jobs:
       - name: Publish packages
         env:
           ARONA_TEMPLATE_PACKAGE_VERSION: ${{ steps.release.outputs.version }}
-        run: |
-          vp pm publish -r \
-            --filter "!create-arona-app" \
-            --tag latest \
-            --access public \
-            --no-git-checks \
-            --provenance \
-            --report-summary
-          vp pm publish ./packages/create-arona-app \
-            --tag latest \
-            --access public \
-            --no-git-checks \
-            --provenance \
-            --report-summary
+        run: vpr publish:packages latest
 
       - name: Pack release tarballs
         env:
