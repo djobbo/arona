@@ -1,6 +1,6 @@
 {
   "name": "@arona/platform-slack",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Slack platform host for Arona",
   "license": "MIT",
   "repository": {

@@ -1,6 +1,6 @@
 {
   "name": "@arona/store-sqlite",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Node SQLite session store for Arona",
   "license": "MIT",
   "repository": {
