@@ -6,6 +6,7 @@
  * lifecycle, and state machines exported below.
  */
 export * from "./component";
+export * from "./error";
 export * from "./events";
 export * from "./message/node";
 export * from "./host";

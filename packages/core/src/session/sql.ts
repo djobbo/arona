@@ -1,4 +1,4 @@
-import { DateTime, Effect, Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { Migrator, SqlClient, Statement } from "effect/sql";
 import type { SessionStatus } from "../state-machine";
 import {
@@ -18,6 +18,7 @@ import {
   sessionLeaseLost,
   sessionNotFound,
   sessionPageLimit,
+  nowMillis,
   storeError,
   type MessageSession,
   type StrongMessageSessionStore,
@@ -137,8 +138,6 @@ const rowToSession = (row: Row): Effect.Effect<MessageSession, SessionStoreError
     }).pipe(Effect.mapError((cause) => fail(`SQL session row failed to decode: ${row.id}`, cause)));
   });
 
-const nowMillis = (): number => DateTime.toEpochMillis(DateTime.nowUnsafe());
-
 const encodedState = (session: MessageSession): string | null =>
   session.state === undefined ? null : JSON.stringify(session.state);
 
@@ -147,12 +146,6 @@ const messageField = (session: MessageSession, key: "id" | "channelId" | "guildI
 
 const optional = (value: unknown): unknown => value ?? null;
 
-/**
- * Applies the session table and its compatibility columns.
- *
- * Safe to run on every startup. The two `ALTER TABLE` statements cover
- * databases created before the writer-lease columns existed.
- */
 /**
  * Applies the session migrations through Effect SQL's `Migrator`.
  *
@@ -230,6 +223,19 @@ export const sqlSessionStore = (
     id: string,
   ): Effect.Effect<MessageSession, SessionNotFound | SessionStoreError> =>
     getRow(id).pipe(Effect.flatMap((found) => Effect.fromOption(found, () => sessionNotFound(id))));
+
+  /**
+   * The shared tail of `acquire` and `renew`: a conditional UPDATE that changed
+   * no row is either a plain "lease is held" (`false`) or a missing, closed or
+   * expired session, which is reported as the matching error.
+   */
+  const leaseDenied = (id: string, now: number) =>
+    Effect.gen(function* () {
+      const found = yield* getRow(id);
+      if (Option.isNone(found)) return yield* sessionNotFound(id);
+      const blocked = checkSessionMutable(found.value, now);
+      return blocked === undefined ? false : yield* blocked;
+    });
 
   const setClause = (next: MessageSession) => client`
     SET version = ${next.version},
@@ -480,10 +486,7 @@ export const sqlSessionStore = (
           "acquire",
         );
         if (changed.length > 0) return true;
-        const found = yield* getRow(id);
-        if (Option.isNone(found)) return yield* sessionNotFound(id);
-        const blocked = checkSessionMutable(found.value, now);
-        return blocked === undefined ? false : yield* blocked;
+        return yield* leaseDenied(id, now);
       }),
 
     renew: (id, owner, ttlMs) =>
@@ -503,10 +506,7 @@ export const sqlSessionStore = (
           "renew",
         );
         if (changed.length > 0) return true;
-        const found = yield* getRow(id);
-        if (Option.isNone(found)) return yield* sessionNotFound(id);
-        const blocked = checkSessionMutable(found.value, now);
-        return blocked === undefined ? false : yield* blocked;
+        return yield* leaseDenied(id, now);
       }),
 
     release: (id, owner) =>

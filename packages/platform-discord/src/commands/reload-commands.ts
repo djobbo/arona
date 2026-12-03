@@ -172,6 +172,8 @@ export const reloadCommands = (
         operation: "reloadCommands",
         message: "reloadCommands requires clientId or DiscordApplication.clientId",
         cause: new Error("Missing Discord application id"),
+        code: "discord/rest",
+        repair: "Pass clientId or provide DiscordApplication.clientId, then retry.",
       });
     }
     const devGuildIdOption = options.devGuildId ?? application.devGuildId ?? Option.none<string>();

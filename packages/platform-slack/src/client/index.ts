@@ -1,6 +1,6 @@
 import { TelemetryMetrics, TelemetrySpans, count, makeEventBus, withSpan } from "@arona/core";
 import { App, type AppOptions } from "@slack/bolt";
-import { MessageRootClient, type MessageRootClientShape } from "@arona/core";
+import { CodedErrorFields, MessageRootClient, type MessageRootClientShape } from "@arona/core";
 import {
   Cause,
   Context,
@@ -30,9 +30,18 @@ export class SlackClientError extends Schema.TaggedError<
   operation: Schema.String,
   message: Schema.String,
   cause: Schema.Defect(),
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
+
+/** A lifecycle failure inside the Bolt app, with a stable code and repair hint. */
+const clientError = (operation: string, message: string, cause: unknown): SlackClientError =>
+  new SlackClientError({
+    operation,
+    message,
+    cause,
+    code: "slack/client",
+    repair: "Check the bot token and scopes, then retry the Slack call.",
+  });
 
 /**
  * How long one Slack Web API call may wait before it fails.
@@ -117,14 +126,7 @@ const makeWebClient = (app: App, timeout: Duration.Duration): SlackWebClientShap
   ): Effect.Effect<A, SlackClientError> =>
     Effect.tryPromise({
       try: run,
-      catch: (cause) =>
-        new SlackClientError({
-          operation,
-          message: `${label} failed`,
-          cause,
-          code: "slack/client",
-          repair: "Check the bot token and scopes, then retry the Slack call.",
-        }),
+      catch: (cause) => clientError(operation, `${label} failed`, cause),
     }).pipe(
       Effect.timeoutOrElse({
         duration: timeout,
@@ -180,12 +182,7 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
           if (!wasStarted) return;
           yield* Effect.tryPromise({
             try: () => app.stop(),
-            catch: (cause) =>
-              new SlackClientError({
-                operation: "stop",
-                message: "Slack app failed to stop",
-                cause,
-              }),
+            catch: (cause) => clientError("stop", "Slack app failed to stop", cause),
           }).pipe(Effect.ignoreCause);
         });
         const interactionRoots = new Map<string, SlackMessageRootLike>();
@@ -245,11 +242,7 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
                 yield* Effect.tryPromise({
                   try: () => payload.ack(),
                   catch: (cause) =>
-                    new SlackClientError({
-                      operation: "ack",
-                      message: "Slack action acknowledgement failed",
-                      cause,
-                    }),
+                    clientError("ack", "Slack action acknowledgement failed", cause),
                 }).pipe(
                   Effect.catchCause((cause) =>
                     Effect.logError("Slack action acknowledgement failed", Cause.squash(cause)),
@@ -287,12 +280,7 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
                   "unknown";
                 yield* Effect.tryPromise({
                   try: () => args.next(),
-                  catch: (cause) =>
-                    new SlackClientError({
-                      operation: "middleware",
-                      message: "Slack middleware failed",
-                      cause,
-                    }),
+                  catch: (cause) => clientError("middleware", "Slack middleware failed", cause),
                 });
                 yield* Effect.annotateCurrentSpan({ "arona.slack.event": event });
               }).pipe(
@@ -339,12 +327,7 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
             Effect.gen(function* () {
               yield* Effect.tryPromise({
                 try: () => app.start(),
-                catch: (cause) =>
-                  new SlackClientError({
-                    operation: "start",
-                    message: "Slack app failed to start",
-                    cause,
-                  }),
+                catch: (cause) => clientError("start", "Slack app failed to start", cause),
               });
               yield* Ref.set(started, true);
             }),

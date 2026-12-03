@@ -1,4 +1,5 @@
 import { Cause, Deferred, Effect, Exit, Latch, Schema, Semaphore, type Scope } from "effect";
+import { CodedErrorFields } from "../error";
 import {
   targetMachine,
   targetModeMachine,
@@ -33,8 +34,7 @@ export class MessageTargetError extends Schema.TaggedError<
 >()("MessageTargetError", {
   message: Schema.String,
   cause: Schema.Defect(),
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
 
 /** Builds a target error with its code and repair hint. */

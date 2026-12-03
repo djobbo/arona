@@ -1,6 +1,7 @@
 import { DiscordConfig, DiscordREST, DiscordRESTMemoryLive } from "dfx";
 import type { DiscordRESTError } from "dfx/DiscordREST";
 import * as Discord from "dfx/types";
+import { CodedErrorFields } from "@arona/core";
 import { Context, Duration, Effect, Layer, Redacted, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -49,8 +50,7 @@ export class DiscordRestError extends Schema.TaggedError<
   operation: Schema.String,
   message: Schema.String,
   cause: Schema.Defect(),
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
 
 const attachmentBody = (

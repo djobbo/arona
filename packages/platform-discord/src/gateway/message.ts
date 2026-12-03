@@ -32,6 +32,8 @@ const error = (operation: string, cause: unknown): DiscordMessageError =>
     operation,
     message: `Discord ${operation} failed`,
     cause,
+    code: "discord/message",
+    repair: "Check the gateway payload and permissions, then retry the operation.",
   });
 
 const authorOf = (author: RawMessage["author"]) => ({

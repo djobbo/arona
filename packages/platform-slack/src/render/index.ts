@@ -1,4 +1,9 @@
-import { mountBotMessage, paintMessageSnapshot, type AnyComponent } from "@arona/core";
+import {
+  CodedErrorFields,
+  mountBotMessage,
+  paintMessageSnapshot,
+  type AnyComponent,
+} from "@arona/core";
 import { Renderer, type View } from "effect/ui";
 import { Effect, Layer, Option, Schema, type Layer as LayerType } from "effect";
 import { createCapture, create as createHost, SlackHost } from "../host";
@@ -20,8 +25,7 @@ export class SlackRenderError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SlackRenderError", {
   message: Schema.String,
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
 
 /** Message rendering options plus Layers to use. */

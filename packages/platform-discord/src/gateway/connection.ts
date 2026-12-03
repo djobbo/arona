@@ -1,7 +1,7 @@
 import { layer as discordConfigLayer } from "dfx/DiscordConfig";
 import { DiscordGateway, DiscordLive } from "dfx/gateway";
 import * as Discord from "dfx/types";
-import { makeEventBus } from "@arona/core";
+import { CodedErrorFields, makeEventBus } from "@arona/core";
 import { Context, Deferred, Duration, Effect, Layer, Redacted, Ref, Schema, Stream } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as Socket from "effect/socket/Socket";
@@ -34,8 +34,7 @@ export class GatewayError extends Schema.TaggedError<
 >()("GatewayError", {
   message: Schema.String,
   cause: Schema.Defect(),
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
 
 export const gatewayError = (

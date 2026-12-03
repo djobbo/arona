@@ -1,6 +1,7 @@
 import type { Renderer } from "effect/ui";
 import { Context, DateTime, Effect, HashMap, Match, Option, PlatformError, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { CodedErrorFields } from "../error";
 import { LEASE_FREE, LeaseState, type Lease } from "../state-machine";
 
 /** The prefix that marks an Arona interaction id. */
@@ -96,8 +97,7 @@ export class SessionStoreError extends Schema.TaggedError<
 >()("SessionStoreError", {
   message: Schema.String,
   cause: Schema.optional(Schema.Defect()),
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
 
 /** A session id was not found. */
@@ -106,8 +106,7 @@ export class SessionNotFound extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SessionNotFound", {
   id: Schema.String,
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
 
 /** The caller's expected version is not the stored version. */
@@ -118,8 +117,7 @@ export class SessionConflict extends Schema.TaggedError<
   id: Schema.String,
   expected: Schema.Int,
   actual: Schema.Int,
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
 
 /** A new session reused an existing id. */
@@ -128,8 +126,7 @@ export class SessionAlreadyExists extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SessionAlreadyExists", {
   id: Schema.String,
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
 
 /** The session is closed and rejects mutations. */
@@ -138,8 +135,7 @@ export class SessionClosed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SessionClosed", {
   id: Schema.String,
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
 
 /** The session has expired but `sweep` has not removed it yet. */
@@ -149,8 +145,7 @@ export class SessionExpired extends Schema.TaggedError<
 >()("SessionExpired", {
   id: Schema.String,
   expiresAt: Schema.Finite,
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
 
 /** The interaction lost its writer lease before it could store state. */
@@ -160,8 +155,7 @@ export class SessionLeaseLost extends Schema.TaggedError<
 >()("SessionLeaseLost", {
   id: Schema.String,
   owner: Schema.String,
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
 
 /**
@@ -176,8 +170,7 @@ export class SessionStoreInconsistent extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SessionStoreInconsistent", {
   consistency: Schema.String,
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
 
 export type MutationError =

@@ -49,3 +49,25 @@ Telemetry.withSpan(program, "refresh-cache");
 ```
 
 Telemetry is a Layer. Exporters flush and close with the application Scope.
+
+## Error codes
+
+Arona's tagged errors carry optional `code` and `repair` fields. `code` is the
+stable, machine-readable identity (`session/conflict`, `message/send`,
+`discord/rest-timeout`, …); `repair` is a sentence describing what to do next.
+Log or metric on `code` and treat the tag name and message as free to change.
+
+| Prefix            | Source                                                       |
+| ----------------- | ------------------------------------------------------------ |
+| `session/*`       | `SessionStoreError`, `SessionNotFound`, `SessionConflict`, … |
+| `message/*`       | `MessageMountError`, `MessageTargetError`                    |
+| `discord/*`       | `DiscordRestError`, `DiscordMessageError`                    |
+| `slack/*`         | `SlackClientError`, `SlackRenderError`, `SlackHostError`     |
+| `gateway/*`       | `GatewayError`                                               |
+| `state-machine/*` | `IllegalTransitionError`                                     |
+
+`SessionErrorCode`, `SessionRepair`, `MessageErrorCode`, and `MessageRepair`
+list the current values. The fields are optional on the schema so a custom
+error can add its own; every built-in constructor supplies both. Spread
+`CodedErrorFields` from `@arona/core` into a custom `Schema.TaggedError` to get
+the same pair without redeclaring it.

@@ -1,6 +1,7 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
 import {
   BotHost as BaseBotHost,
+  CodedErrorFields,
   MessageErrorCode,
   MessageRepair,
   messageTargetError,
@@ -27,8 +28,7 @@ export class SlackHostError extends Schema.TaggedError<
   operation: Schema.String,
   message: Schema.String,
   cause: Schema.Defect(),
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
 
 export interface SlackHostOptions {

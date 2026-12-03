@@ -2,6 +2,7 @@ import type { Renderer } from "effect/ui";
 import { Data } from "effect";
 import {
   GONE,
+  IllegalTransitionError,
   isExpired,
   sessionAllows,
   sessionMachine,
@@ -67,7 +68,12 @@ const statusAfter = (current: MessageSession, event: SessionEvent): SessionStatu
   // here means the declaration and the store disagree. Throw instead of
   // silently keeping the old status.
   const next = transitionOrThrow(sessionMachine, current.status, event);
-  return next === GONE ? current.status : next;
+  if (next === GONE) {
+    // `sweep` is the only edge to `gone`; a stored-status mutation that
+    // reaches it is a declaration bug, not a state the store can persist.
+    throw new IllegalTransitionError(sessionMachine.id, current.status, event);
+  }
+  return next;
 };
 
 export const advanceSession = (

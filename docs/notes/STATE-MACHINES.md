@@ -119,14 +119,25 @@ It used to be dropped immediately ("session is busy; retry the interaction"),
 which loses a press the user already made. The wait is now explicit:
 
 ```
-   idle ──arrive──▶ waiting ──start──▶ running ──finish──▶ idle
+   idle ──arrive──▶ waiting ──start──▶ idle
                        │
                        └──expire──▶ idle
 ```
 
 `withLeaseWithin` runs the `waiting` state until a deadline (1 second by
 default, configurable through `interactionWindowMs` and `interactionRetryMs`).
-`start` means the lease was acquired and the handler runs; `expire` means the
-window closed and the press is dropped with a warning. The deadline is well
-inside Discord's three-second callback budget, so waiting is safer than losing
-the action.
+`start` means the lease was acquired and the handler ran; `expire` means the
+window closed and the press is dropped with a warning. The handler runs inside
+the lease, so it is not a state of this machine. The deadline is well inside
+Discord's three-second callback budget, so waiting is safer than losing the
+action.
+
+## Illegal transitions
+
+`transition` returns `undefined` for an edge the declaration does not allow.
+Callers used to coerce that with `?? "closed"`, which hid the mistake at the
+exact call site that made it. `transitionOrThrow` now raises
+`IllegalTransitionError` with the machine id, the current state, the event, and
+the stable code `state-machine/illegal-transition`. Idempotent operations
+(`pause` while paused, `close` on a closed root) keep an explicit early return
+at the call site instead of relying on coercion.

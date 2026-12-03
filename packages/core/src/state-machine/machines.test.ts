@@ -79,12 +79,12 @@ describe("XState machine models", () => {
       IllegalTransitionError,
     );
     expect(transitionOrThrow(interactionMachine, "idle", "arrive")).toBe("waiting");
-    expect(transitionOrThrow(interactionMachine, "waiting", "start")).toBe("running");
+    expect(transitionOrThrow(interactionMachine, "waiting", "start")).toBe("idle");
   });
 
   it("names the machine in a transition error", () => {
     try {
-      transitionOrThrow(interactionMachine, "running", "arrive");
+      transitionOrThrow(interactionMachine, "waiting", "arrive");
       throw new Error("expected an illegal transition");
     } catch (error) {
       expect(error).toBeInstanceOf(IllegalTransitionError);

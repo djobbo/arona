@@ -620,22 +620,24 @@ export const rootModeMachine: StateMachineTable<RootMode, RootModeEvent> = deriv
 /* Interaction lease wait                                                     */
 /* -------------------------------------------------------------------------- */
 
-export type InteractionState = "idle" | "waiting" | "running";
-export type InteractionEvent = "arrive" | "start" | "expire" | "finish";
+export type InteractionState = "idle" | "waiting";
+export type InteractionEvent = "arrive" | "start" | "expire";
 
 /**
  * A buffered interaction waiting for a writer lease.
  *
  * ```
- *   idle ──arrive──▶ waiting ──start──▶ running ──finish──▶ idle
+ *   idle ──arrive──▶ waiting ──start──▶ idle
  *                       │
  *                       └──expire──▶ idle
  * ```
  *
  * The wait is bounded by the caller's deadline: a press that loses the lease
  * race waits briefly for the current writer, then either runs (`start`) or is
- * dropped with an explicit `expire`. This is the "coyote time" for a user
- * action that arrives just outside the legal window.
+ * dropped with an explicit `expire`. Both outcomes return to `idle`; the
+ * handler itself runs inside the lease and is not a state of this machine.
+ * This is the "coyote time" for a user action that arrives just outside the
+ * legal window.
  */
 export const interactionModel = createMachine({
   id: "arona/interaction",
@@ -648,13 +650,7 @@ export const interactionModel = createMachine({
     },
     waiting: {
       on: {
-        start: { target: "running" },
-        expire: { target: "idle" },
-      },
-    },
-    running: {
-      on: {
-        finish: { target: "idle" },
+        start: { target: "idle" },
         expire: { target: "idle" },
       },
     },
@@ -664,8 +660,8 @@ export const interactionModel = createMachine({
 export const interactionMachine: StateMachineTable<InteractionState, InteractionEvent> =
   deriveMachineTable({
     initial: "idle",
-    states: ["idle", "waiting", "running"],
-    events: ["arrive", "start", "expire", "finish"],
+    states: ["idle", "waiting"],
+    events: ["arrive", "start", "expire"],
     terminal: [],
     machine: interactionModel,
   });

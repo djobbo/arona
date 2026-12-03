@@ -22,6 +22,7 @@ import {
 import type { BotMessageTarget, MessageTarget } from "./target";
 import { MessageErrorCode, MessageRepair, MessageTargetError } from "./target";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry";
+import { CodedErrorFields } from "../error";
 import type { AnyComponent } from "../component";
 import type { HostSession } from "../host";
 
@@ -32,8 +33,7 @@ export class MessageMountError extends Schema.TaggedError<
 >()("MessageMountError", {
   message: Schema.String,
   cause: Schema.Defect(),
-  code: Schema.optional(Schema.String),
-  repair: Schema.optional(Schema.String),
+  ...CodedErrorFields,
 }) {}
 
 /**

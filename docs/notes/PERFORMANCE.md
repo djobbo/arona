@@ -56,8 +56,12 @@ not micro-optimising pure functions.
 
 - The memory store now updates sessions, the message index and leases in one
   `Ref` transaction, so a read cannot observe a half-updated index.
-- Host commits still walk the tree, but the session path no longer scans all
-  sessions for a message id.
+- A host commit walks the tree once. The same pre-order list feeds interaction
+  ids, routing, modal collection and the structural fingerprint, so the target
+  can skip a no-op edit without serialising the payload again.
+- Gateway and Slack events use a two-lane bus: interactions and user messages
+  stay on an unbounded lane, while high-volume state dispatches use a bounded
+  sliding lane. A slow subscriber can no longer grow memory without bound.
 - The gateway and Worker mount lifecycles are one implementation
   (`render/session.ts`); the Worker entry point still avoids importing Resvg.
 

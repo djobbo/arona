@@ -118,6 +118,12 @@ Each handled interaction snapshots the tree, stores the next state with a CAS
 update, and edits the message. A resumed mount does not call `init` for
 instances whose state ships.
 
+A press can arrive while another process holds the writer lease. The interaction
+waits up to `interactionWindowMs` (1 second by default), retrying every
+`interactionRetryMs` (50 ms), and only drops with a warning when the window
+closes. That keeps a press made just after a slow commit instead of rejecting
+it as "session is busy".
+
 ## Client setup
 
 ```ts
@@ -218,7 +224,7 @@ const handler = (request: Request) =>
       client,
       publicKey: interactionConfig.publicKey,
       // Inline: process before responding, so a modal can be the answer.
-      // Finish within Discord's three-second deadline.
+      // A slow first frame auto-defers after `firstFrameTimeout` (2s default).
       defer: false,
     })(request);
   }).pipe(Effect.provide(clientLayer));
@@ -229,12 +235,17 @@ verifier uses Node's `crypto`; pass `verify` to plug in WebCrypto for a
 different runtime. Two modes:
 
 - `defer: false` (default) processes before responding. The first message
-  update or modal becomes the interaction response, so dialogs work. The whole
-  path must finish within three seconds; use a warm store and a warm runtime.
+  update or modal becomes the interaction response, so dialogs work. If no
+  response is ready within `firstFrameTimeout` (2 seconds by default), the
+  handler acknowledges with `type 5`/`type 6` and finishes through REST instead
+  of missing Discord's three-second callback window. A response produced just
+  before the budget is still used. Pass `firstFrameTimeout: false` to disable
+  the fallback.
 - `defer: true` returns `type 5`/`type 6` immediately and continues through
   REST. Use the platform's `background` hook (`ctx.waitUntil`, `waitUntil`,
   SQS, …). Modals cannot be opened after an acknowledgement, so keep
-  modal-opening interactions on the inline path.
+  modal-opening interactions on the inline path and below the first-frame
+  budget.
 
 Raw JSON messages, channel edits, and interaction-token edits are handled by
 the bundled `DiscordRest` client. Message file uploads over HTTP are not

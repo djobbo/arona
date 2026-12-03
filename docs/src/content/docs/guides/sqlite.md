@@ -70,9 +70,10 @@ and does not close it.
 
 ## Schema
 
-SQL migrations live in `packages/store-sqlite/migrations`. `migrateSqlite`
-creates the current table when it is missing, including the lease columns, and
-is safe to run on every startup.
+SQL migrations live in `packages/store-sqlite/migrations` for deploy tooling.
+`migrateSqlite` applies the same schema from code, so it also works where no
+filesystem is available; it creates the table when it is missing, adds the
+lease columns to an older database, and is safe to run on every startup.
 
 Close the database when the process shuts down. The Rick and Morty example
 releases it with `Effect.acquireRelease`.

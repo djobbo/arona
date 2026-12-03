@@ -1,6 +1,6 @@
 import { Clock, Duration, Effect, Exit, Option, Ref } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { interactionMachine, transitionOrThrow, type InteractionState } from "../state-machine";
+import { interactionMachine, transitionOrThrow } from "../state-machine";
 import {
   MessageSessionStore,
   SessionAlreadyExists,
@@ -26,6 +26,29 @@ type LeaseFailure =
   | SessionAlreadyExists
   | SessionStoreInconsistent;
 
+/** What the body of a leased operation can see. */
+interface LeaseUse {
+  readonly owner: string;
+  /** `true` after a renewal reported that this owner no longer holds the lease. */
+  readonly lost: Effect.Effect<boolean>;
+  readonly update: MessageSessionStoreShape["update"];
+}
+
+/** The fields shared by every lease helper. */
+interface LeaseOptions<A, E, R> {
+  readonly sessionId: string;
+  readonly leaseTtlMs: number;
+  readonly use: (lease: LeaseUse) => Effect.Effect<A, E, R>;
+}
+
+/** A lease that waits for a busy writer before giving up. */
+interface WindowLeaseOptions<A, E, R> extends LeaseOptions<A, E, R> {
+  /** Total time an interaction may wait. Defaults to 1000 ms. */
+  readonly windowMs?: number | undefined;
+  /** Delay between attempts. Defaults to 50 ms. */
+  readonly retryDelayMs?: number | undefined;
+}
+
 /**
  * Holds a session's writer lease for the duration of `use`.
  *
@@ -39,16 +62,7 @@ type LeaseFailure =
  */
 export const withLeaseOn = <A, E, R>(
   store: StrongMessageSessionStore,
-  options: {
-    readonly sessionId: string;
-    readonly leaseTtlMs: number;
-    readonly use: (lease: {
-      readonly owner: string;
-      /** `true` after a renewal reported that this owner no longer holds the lease. */
-      readonly lost: Effect.Effect<boolean>;
-      readonly update: MessageSessionStoreShape["update"];
-    }) => Effect.Effect<A, E, R>;
-  },
+  options: LeaseOptions<A, E, R>,
 ): Effect.Effect<Option.Option<A>, E | LeaseFailure, R> =>
   Effect.gen(function* () {
     const owner = SecureRandom.uuidV4Unsafe();
@@ -119,40 +133,23 @@ export const DEFAULT_INTERACTION_RETRY_MS = 50;
  */
 export const withLeaseWithin = <A, E, R>(
   store: StrongMessageSessionStore,
-  options: {
-    readonly sessionId: string;
-    readonly leaseTtlMs: number;
-    /** Total time an interaction may wait. Defaults to 1000 ms. */
-    readonly windowMs?: number | undefined;
-    /** Delay between attempts. Defaults to 50 ms. */
-    readonly retryDelayMs?: number | undefined;
-    readonly use: (lease: {
-      readonly owner: string;
-      readonly lost: Effect.Effect<boolean>;
-      readonly update: MessageSessionStoreShape["update"];
-    }) => Effect.Effect<A, E, R>;
-  },
+  options: WindowLeaseOptions<A, E, R>,
 ): Effect.Effect<Option.Option<A>, E | LeaseFailure, R> =>
   Effect.gen(function* () {
     const windowMs = Math.max(0, options.windowMs ?? DEFAULT_INTERACTION_WINDOW_MS);
     const retryDelayMs = Math.max(1, options.retryDelayMs ?? DEFAULT_INTERACTION_RETRY_MS);
     const deadline = (yield* Clock.currentTimeMillis) + windowMs;
-    const phase: InteractionState = transitionOrThrow(interactionMachine, "idle", "arrive");
 
     while (true) {
-      const claimed = yield* withLeaseOn(store, {
-        sessionId: options.sessionId,
-        leaseTtlMs: options.leaseTtlMs,
-        use: options.use,
-      });
+      const claimed = yield* withLeaseOn(store, options);
       if (Option.isSome(claimed)) {
-        transitionOrThrow(interactionMachine, phase, "start");
+        transitionOrThrow(interactionMachine, "waiting", "start");
         return claimed;
       }
 
       const now = yield* Clock.currentTimeMillis;
       if (now >= deadline) {
-        transitionOrThrow(interactionMachine, phase, "expire");
+        transitionOrThrow(interactionMachine, "waiting", "expire");
         return Option.none<A>();
       }
       yield* Effect.sleep(Duration.millis(Math.min(retryDelayMs, deadline - now)));
@@ -160,15 +157,9 @@ export const withLeaseWithin = <A, E, R>(
   });
 
 /** Holds a session's writer lease, reading `MessageSessionStore` from context. */
-export const withLease = <A, E, R>(options: {
-  readonly sessionId: string;
-  readonly leaseTtlMs: number;
-  readonly use: (lease: {
-    readonly owner: string;
-    readonly lost: Effect.Effect<boolean>;
-    readonly update: MessageSessionStoreShape["update"];
-  }) => Effect.Effect<A, E, R>;
-}): Effect.Effect<Option.Option<A>, E | LeaseFailure, R | MessageSessionStore> =>
+export const withLease = <A, E, R>(
+  options: LeaseOptions<A, E, R>,
+): Effect.Effect<Option.Option<A>, E | LeaseFailure, R | MessageSessionStore> =>
   Effect.gen(function* () {
     const store = yield* asStrongStore(yield* MessageSessionStore);
     return yield* withLeaseOn(store, options);
@@ -179,15 +170,5 @@ export const withSessionLease = <A, E, R>(options: {
   readonly store: StrongMessageSessionStore;
   readonly sessionId: string;
   readonly leaseTtlMs: number;
-  readonly use: (lease: {
-    readonly owner: string;
-    /** `true` after a renewal reported that this owner no longer holds the lease. */
-    readonly lost: Effect.Effect<boolean>;
-    readonly update: MessageSessionStoreShape["update"];
-  }) => Effect.Effect<A, E, R>;
-}): Effect.Effect<Option.Option<A>, E | LeaseFailure, R> =>
-  withLeaseOn(options.store, {
-    sessionId: options.sessionId,
-    leaseTtlMs: options.leaseTtlMs,
-    use: options.use,
-  });
+  readonly use: (lease: LeaseUse) => Effect.Effect<A, E, R>;
+}): Effect.Effect<Option.Option<A>, E | LeaseFailure, R> => withLeaseOn(options.store, options);

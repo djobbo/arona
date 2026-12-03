@@ -3,8 +3,8 @@ import {
   MessageSessionStore,
   nowMillis,
   sqlSessionStore,
-  type MessageSessionStoreShape,
   type SessionStoreError,
+  type StrongMessageSessionStore,
 } from "@arona/core";
 import { D1Client } from "@effect/sql-d1";
 import { Context, Effect, Layer, type Scope } from "effect";
@@ -40,7 +40,7 @@ export const migrateD1 = applySqlSessionSchema;
 export const d1SessionStore = (
   client: SqlClient.SqlClient,
   clock: () => number = nowMillis,
-): MessageSessionStoreShape => sqlSessionStore(client, clock);
+): StrongMessageSessionStore => sqlSessionStore(client, clock);
 
 /** A Layer for an already-open D1 client. */
 export const layerD1Client = (

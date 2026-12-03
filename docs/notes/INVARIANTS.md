@@ -10,7 +10,7 @@ state. Each entry names where it is enforced and what checks it.
 | I3  | `closed` is terminal: no mutation can make it `pending` or `active`.                                                                                                                                   | `checkSessionMutable` in every store                                                 | store model, TLA `ClosedTerminal`                                                                      |
 | I4  | An expired record is logically `gone` even before `sweep`; `update`, `setState`, `attachMessage`, `acquire` and `renew` fail with `SessionExpired`. `close` stays idempotent so `sweep` can remove it. | `sessionStateAt`, `checkSessionMutable`, `advanceSession`                            | store model, conformance test                                                                          |
 | I5  | `update` and `close` bump `version` exactly once; `setState`/`attachMessage` never bump it.                                                                                                            | `memoryStore`, `fileStore`, `d1SessionStore`, `kvSessionStore`, `sqliteSessionStore` | store model + D1/KV differential test                                                                  |
-| I6  | Compare-and-set: a write with a stale `expectedVersion` fails with `SessionConflict`; only one of two writers sharing a read can commit.                                                               | CAS in every store                                                                   | store model, TLA `NoLostUpdate`                                                                        |
+| I6  | Compare-and-set: a write with a stale `expectedVersion` fails with `SessionConflict`; only one of two writers sharing a read can commit.                                                               | CAS in every store                                                                   | store model, TLA `VersionAccounting`                                                                   |
 | I7  | A message id maps to at most one session; `findByMessage` returns it until `sweep`.                                                                                                                    | message index / `message_id` column                                                  | store model, conformance test                                                                          |
 | I8  | A live lease has exactly one owner; another owner cannot acquire it.                                                                                                                                   | `leaseTransition`                                                                    | lease property test, TLA `LeaseMutualExclusion`                                                        |
 | I9  | `renew` never changes the owner or revives an expired lease; ownership changes only after expiry.                                                                                                      | `leaseTransition`                                                                    | lease property test, TLA `LeaseOwnershipChangeRequiresExpiry`                                          |
@@ -27,6 +27,9 @@ state. Each entry names where it is enforced and what checks it.
 | I20 | A stale interaction is healed from stored state, not applied to a version that no longer exists.                                                                                                       | `makeDiscordClient.handleSessionInteraction`                                         | `platform-discord/src/render/session.test.ts`                                                          |
 | I21 | The node tree is acyclic; every child's `parent` points back to its parent; removing a node through a stale parent does not detach it from its real parent.                                            | `BotNode.#assertCanAdopt`, `append`, `insertBefore`, `remove`                        | `core/src/message/node.property.test.ts`                                                               |
 | I22 | A gateway login can retry after failure, but cannot start after `destroy`; `destroy` fails a connecting login and a late gateway result cannot overwrite a destroyed login.                            | `loginModel`, `loginMachine`, login actor                                            | `platform-discord/src/gateway/login.test.ts`, table check                                              |
+| I23 | A press that loses the writer-lease race waits within `interactionWindowMs` and is dropped only after the deadline; a writer that releases in time never loses the press.                              | `withLeaseWithin`, `interactionMachine`                                              | `core/src/session/session.test.ts`, `platform-discord/src/render/session.test.ts`                      |
+| I24 | Interactions and user messages are never dropped by the event bus; high-volume non-critical events use a bounded sliding lane.                                                                         | `makeEventBus`                                                                       | `core/src/events.test.ts`                                                                              |
+| I25 | The tree fingerprint changes for every visible edit (text, props, ids, order), so the target never skips a real change.                                                                                | `fingerprintNodes`, host commit walk                                                 | `core/src/message/node.property.test.ts`, `platform-discord/src/host/host.test.ts`                     |
 
 ## Bounded formal model
 
@@ -64,6 +67,23 @@ Consequences:
   `mountSessionMessage` narrows at the boundary, so KV cannot silently
   overwrite a concurrent writer. KV remains usable for a single writer that
   does not mount resumable sessions.
+
+## Error taxonomy
+
+Every tagged error that can cross a boundary carries an optional `code` and
+`repair`. `code` is stable and machine-readable; `repair` names the next action.
+The factories in `session/schema.ts` and `message/target.ts`, plus the small
+per-adapter factories, pair them at every production construction site. Codes
+are namespaced by subsystem: `session/*`, `message/*`, `discord/*`, `slack/*`,
+`gateway/*`, and `state-machine/*`. `IllegalTransitionError` uses
+`state-machine/illegal-transition` and keeps the machine id, state and event.
+
+The fields stay optional on the schema so a custom error can add its own, but
+every built-in constructor supplies both.
+
+The stream error codes `arona/http/body-too-large` and
+`arona/http/body-unreadable` are internal: the handler turns them into a
+rejected body rather than surfacing a tagged error.
 
 ## Invariants that are conventions, not proofs
 

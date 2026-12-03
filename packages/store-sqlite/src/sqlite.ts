@@ -6,7 +6,8 @@ import {
   nowMillis,
   sqlSessionStore,
   SessionStoreError,
-  type MessageSessionStoreShape,
+  storeError,
+  type StrongMessageSessionStore,
 } from "@arona/core";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Context, Duration, Effect, Layer, type Scope } from "effect";
@@ -16,9 +17,6 @@ const isMemory = (filename: string): boolean => filename === ":memory:" || filen
 
 const targetOf = (filename: string): string => (filename.trim() === "" ? ":memory:" : filename);
 
-const fail = (message: string, cause: unknown): SessionStoreError =>
-  new SessionStoreError({ message, cause });
-
 const ensureDirectory = (filename: string): Effect.Effect<void, SessionStoreError> =>
   Effect.try({
     try: () => {
@@ -26,7 +24,7 @@ const ensureDirectory = (filename: string): Effect.Effect<void, SessionStoreErro
         mkdirSync(path.dirname(path.resolve(filename)), { recursive: true });
       }
     },
-    catch: (cause) => fail(`SQLite directory failed: ${filename}`, cause),
+    catch: (cause) => storeError(`SQLite directory failed: ${filename}`, cause),
   });
 
 const clientLayer = (filename: string, busyTimeoutMs: number | undefined) => {
@@ -55,7 +53,7 @@ export const openSqlite = (
     const target = targetOf(filename);
     yield* ensureDirectory(target);
     const context = yield* Layer.build(clientLayer(target, options.busyTimeoutMs)).pipe(
-      Effect.mapError((cause) => fail(`SQLite open failed: ${target}`, cause)),
+      Effect.mapError((cause) => storeError(`SQLite open failed: ${target}`, cause)),
     );
     return Context.get(context, SqlClient.SqlClient);
   });
@@ -71,7 +69,7 @@ export const migrate = migrateSqlite;
 export const sqliteSessionStore = (
   client: SqlClient.SqlClient,
   clock: () => number = nowMillis,
-): MessageSessionStoreShape => sqlSessionStore(client, clock);
+): StrongMessageSessionStore => sqlSessionStore(client, clock);
 
 /** A Layer for an already-open SQLite client. */
 export const layerSqlite = (
@@ -104,7 +102,7 @@ export const layerSqliteFile = (
   const target = targetOf(filename);
   const client = clientLayer(target, options.busyTimeoutMs).pipe(
     Layer.catchCause((cause): Layer.Layer<SqlClient.SqlClient, SessionStoreError> =>
-      Layer.unwrap(Effect.fail(fail(`SQLite open failed: ${target}`, cause))),
+      Layer.unwrap(Effect.fail(storeError(`SQLite open failed: ${target}`, cause))),
     ),
   );
   return Layer.unwrap(

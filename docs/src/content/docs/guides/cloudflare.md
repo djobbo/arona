@@ -167,7 +167,8 @@ export default {
           return yield* createInteractionsHandler({
             client,
             publicKey: env.DISCORD_PUBLIC_KEY,
-            // Inline mode supports modals and must finish inside three seconds.
+            // Inline mode supports modals; a slow first frame auto-defers
+            // after firstFrameTimeout (2s default) and finishes through REST.
             // For slower work: defer: true, background: (work) => ctx.waitUntil(work).
             // autocomplete: (interaction) => Effect.succeed([{ name: "...", value: "..." }]),
           })(request);
@@ -212,5 +213,12 @@ TTL (`leaseTtlMs`, 10 seconds by default), so a crashed writer does not block
 the message forever. Memory and file stores use their own locks; D1 stores the
 lease in `lease_owner` / `lease_until` columns. Apply
 `0002_session_leases.sql` to an existing database.
+
+When a press arrives while another isolate holds the lease, it waits for up to
+`interactionWindowMs` (1 second by default) instead of failing immediately, so
+a short commit does not lose the click. Only a press that stays blocked past
+that window is dropped, with a warning. The wait stays well inside Discord's
+three-second callback budget; the handler still auto-defers at
+`firstFrameTimeout` if the rest of the work is slow.
 
 KV has no compare-and-set and no atomic lease; treat `layerKv` as best-effort.
