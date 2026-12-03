@@ -270,8 +270,9 @@ version instead.
 The `Release` workflow runs the gate, checks that every package version matches
 the tag, publishes each package with two retries, and attaches the packed
 `.tgz` files to a GitHub Release. A failed package does not stop the others, but
-the workflow still fails after every package is attempted. You can also create
-the tag by publishing a GitHub Release in the web UI.
+the workflow still fails after every package is attempted. Versions already on
+npm are skipped, so a partially completed release can be re-run. You can also
+create the tag by publishing a GitHub Release in the web UI.
 
 Each package must list `.github/workflows/release.yml` as a trusted publisher.
 This is a second trusted publisher beside `nightly-release.yml`.

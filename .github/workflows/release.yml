@@ -79,10 +79,6 @@ jobs:
               echo "::error file=${manifest}::${name} is not on npm. Bootstrap it before a release."
               exit 1
             fi
-            if npm view "${name}@${version}" version >/dev/null 2>&1; then
-              echo "::error file=${manifest}::${name}@${version} is already published. Bump the version and tag again."
-              exit 1
-            fi
           done
 
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -95,7 +91,7 @@ jobs:
       - name: Publish packages
         env:
           ARONA_TEMPLATE_PACKAGE_VERSION: ${{ steps.release.outputs.version }}
-        run: vpr publish:packages latest
+        run: vpr publish:packages latest --skip-existing
 
       - name: Pack release tarballs
         env:
