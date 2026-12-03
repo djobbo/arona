@@ -1,20 +1,10 @@
 name: Nightly release
 
-# Publishes every package under the `nightly` dist-tag with npm trusted
-# publishing (OIDC). This never moves `latest`.
+# Publishes the `nightly` dist-tag with OIDC. Each package needs
+# nightly-release.yml as a trusted publisher.
 #
-# Configure each package on npmjs.com once:
-#   Settings -> Trusted Publisher -> GitHub Actions
-#   user: djobbo
-#   repository: arona
-#   workflow: nightly-release.yml
-#   allowed action: npm publish
-#
-# npm cannot attach a trusted publisher before the package exists. For a new
-# package, dispatch this workflow with `bootstrap` enabled and NPM_TOKEN set.
-# That one-time token publish creates the records. Configure the trusted
-# publishers, then use the normal OIDC path. Remove the bootstrap input and
-# token steps after every package exists.
+# New packages need one token bootstrap: dispatch with bootstrap=true and
+# NPM_TOKEN. Remove the bootstrap path once every package exists.
 on:
   schedule:
     - cron: "0 4 * * *"
@@ -36,7 +26,6 @@ concurrency:
 jobs:
   publish:
     name: Publish nightly packages
-    # A manual run must not publish a feature branch as the nightly.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -54,8 +43,6 @@ jobs:
       - name: Test
         run: vpr test
 
-      # Trusted publishing needs an existing package record. Fail before the
-      # build if a package was never bootstrapped.
       - name: Check npm package records
         if: inputs.bootstrap != true
         run: |

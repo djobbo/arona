@@ -1,7 +1,6 @@
 name: Docs
 
-# Builds the Starlight site in `docs/` and publishes it to GitHub Pages.
-# TypeDoc reads package source directly, so package changes also rebuild it.
+# Builds the Starlight site and deploys it to GitHub Pages.
 on:
   push:
     branches: [main]
@@ -45,7 +44,7 @@ jobs:
       - run: vp install --frozen-lockfile
       - name: Build docs
         run: vpr --filter docs build
-      # Pull requests only verify the build; pushes to main publish.
+      # Pull requests build; pushes to main publish.
       - if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v6.0.0
       - if: github.event_name != 'pull_request'

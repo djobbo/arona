@@ -1,11 +1,6 @@
 name: Continuous releases
 
-# Preview packages for every push to main and every pull request, published
-# to pkg.pr.new. Nothing is written to npm and no registry token is needed; the
-# pkg.pr.new GitHub App posts the install links on the pull request.
-#
-# `check` and `test` live in code-qa.yml. This workflow only needs a build so
-# the packed tarballs contain `dist/`.
+# Publishes preview packages to pkg.pr.new. Nothing is published to npm.
 on:
   push:
     branches:
@@ -46,8 +41,7 @@ jobs:
       - name: Build packages
         run: vpr --filter "./packages/*" build
       - name: Publish preview packages
-        # --pnpm resolves the catalog: protocol; --previewVersion avoids
-        # colliding with the placeholder 0.0.0-dev version in a lockfile.
+        # --pnpm resolves catalog:; --previewVersion avoids lockfile collisions.
         run: >-
           vp exec pkg-pr-new publish
           --pnpm

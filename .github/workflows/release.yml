@@ -1,20 +1,11 @@
 name: Release
 
-# Publishes a stable version tag to npm under `latest`.
+# Publishes a stable v* tag to npm under `latest` and attaches package
+# tarballs to the GitHub Release. Each package needs release.yml as a trusted
+# publisher.
 #
-# Create the tag manually after the package versions are committed and pushed:
 #   git tag v0.0.1
 #   git push origin v0.0.1
-# Publishing a GitHub Release for the tag also triggers this workflow.
-#
-# Each package needs a trusted publisher for this workflow on npmjs.com:
-#   user: djobbo
-#   repository: arona
-#   workflow: release.yml
-#   allowed action: npm publish
-#
-# This is a second trusted publisher beside nightly-release.yml. npm allows up
-# to ten per package.
 on:
   push:
     tags:
@@ -113,14 +104,28 @@ jobs:
             --provenance \
             --report-summary
 
+      - name: Pack release tarballs
+        env:
+          ARONA_TEMPLATE_PACKAGE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          for manifest in packages/*/package.json; do
+            (cd "$(dirname "$manifest")" && vp pm pack --pack-destination "$RUNNER_TEMP/release")
+          done
+
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          mapfile -t assets < <(find "$RUNNER_TEMP/release" -maxdepth 1 -name '*.tgz' -type f | sort)
+          if [[ ${#assets[@]} -eq 0 ]]; then
+            echo "::error::No release tarballs were packed."
+            exit 1
+          fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "GitHub release already exists."
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" \
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
               --verify-tag \
               --generate-notes \
               --title "$GITHUB_REF_NAME"

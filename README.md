@@ -273,9 +273,9 @@ If the packages already hold the version you want to release, skip the bump and
 push the tag for that version.
 
 The `Release` workflow runs the gate, checks that every package version matches
-the tag, publishes all packages to npm with the `latest` tag, and creates a
-GitHub Release. You can also create the tag by publishing a GitHub Release in
-the web UI.
+the tag, publishes all packages to npm with the `latest` tag, and attaches the
+packed `.tgz` files to a GitHub Release. You can also create the tag by
+publishing a GitHub Release in the web UI.
 
 Each package must list `.github/workflows/release.yml` as a trusted publisher.
 This is a second trusted publisher beside `nightly-release.yml`.
