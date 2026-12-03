@@ -1,6 +1,6 @@
 {
   "name": "@arona/store-cloudflare",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Cloudflare D1 and KV session stores for Arona",
   "license": "MIT",
   "repository": {
