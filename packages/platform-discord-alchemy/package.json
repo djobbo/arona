@@ -1,6 +1,6 @@
 {
   "name": "@arona/platform-discord-alchemy",
-  "version": "0.0.0-dev",
+  "version": "0.0.1",
   "description": "Alchemy Worker recipe for an Arona Discord bot on Cloudflare",
   "license": "MIT",
   "repository": {

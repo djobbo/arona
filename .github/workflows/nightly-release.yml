@@ -1,0 +1,142 @@
+name: Nightly release
+
+# Publishes every package under the `nightly` dist-tag with npm trusted
+# publishing (OIDC). This never moves `latest`.
+#
+# Configure each package on npmjs.com once:
+#   Settings -> Trusted Publisher -> GitHub Actions
+#   user: djobbo
+#   repository: arona
+#   workflow: nightly-release.yml
+#   allowed action: npm publish
+#
+# npm cannot attach a trusted publisher before the package exists. For a new
+# package, dispatch this workflow with `bootstrap` enabled and NPM_TOKEN set.
+# That one-time token publish creates the records. Configure the trusted
+# publishers, then use the normal OIDC path. Remove the bootstrap input and
+# token steps after every package exists.
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      bootstrap:
+        description: "One-time NPM_TOKEN publish to create missing package records"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: nightly-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish nightly packages
+    # A manual run must not publish a feature branch as the nightly.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version: "26"
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+
+      - name: Check
+        run: vpr check
+      - name: Test
+        run: vpr test
+
+      # Trusted publishing needs an existing package record. Fail before the
+      # build if a package was never bootstrapped.
+      - name: Check npm package records
+        if: inputs.bootstrap != true
+        run: |
+          for manifest in packages/*/package.json; do
+            name="$(node -p "require('./${manifest}').name")"
+            if ! npm view "$name" name >/dev/null 2>&1; then
+              echo "::error file=${manifest}::${name} is not on npm. Dispatch with bootstrap=true and NPM_TOKEN first."
+              exit 1
+            fi
+          done
+
+      - name: Set nightly version
+        id: version
+        run: |
+          base="$(node -p "require('./package.json').version")"
+          base="${base%%-*}"
+          for manifest in packages/*/package.json; do
+            current="$(node -p "require('./${manifest}').version")"
+            if [[ "${current%%-*}" != "$base" ]]; then
+              echo "::error file=${manifest}::Expected base version ${base}, found ${current}"
+              exit 1
+            fi
+          done
+          version="${base}-nightly.$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          for manifest in packages/*/package.json; do
+            (cd "$(dirname "$manifest")" && npm version "$version" --no-git-tag-version)
+          done
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build packages
+        env:
+          ARONA_TEMPLATE_PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+        run: vpr --filter "./packages/*" build
+
+      - name: Authenticate with NPM_TOKEN
+        if: inputs.bootstrap == true
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [[ -z "$NODE_AUTH_TOKEN" ]]; then
+            echo "::error::Set NPM_TOKEN to bootstrap missing packages."
+            exit 1
+          fi
+          npm config set //registry.npmjs.org/:_authToken "$NODE_AUTH_TOKEN"
+          npm whoami
+
+      - name: Publish with a token (bootstrap only)
+        if: inputs.bootstrap == true
+        env:
+          ARONA_TEMPLATE_PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          vp pm publish -r \
+            --filter "!create-arona-app" \
+            --tag nightly \
+            --access public \
+            --no-git-checks \
+            --provenance \
+            --report-summary
+          vp pm publish ./packages/create-arona-app \
+            --tag nightly \
+            --access public \
+            --no-git-checks \
+            --provenance \
+            --report-summary
+
+      - name: Publish with OIDC
+        if: inputs.bootstrap != true
+        env:
+          ARONA_TEMPLATE_PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          vp pm publish -r \
+            --filter "!create-arona-app" \
+            --tag nightly \
+            --access public \
+            --no-git-checks \
+            --provenance \
+            --report-summary
+          vp pm publish ./packages/create-arona-app \
+            --tag nightly \
+            --access public \
+            --no-git-checks \
+            --provenance \
+            --report-summary

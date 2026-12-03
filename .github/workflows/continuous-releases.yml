@@ -1,6 +1,6 @@
 name: Continuous releases
 
-# Preview packages for every push to master and every pull request, published
+# Preview packages for every push to main and every pull request, published
 # to pkg.pr.new. Nothing is written to npm and no registry token is needed; the
 # pkg.pr.new GitHub App posts the install links on the pull request.
 #
@@ -9,7 +9,7 @@ name: Continuous releases
 on:
   push:
     branches:
-      - master
+      - main
     paths:
       - ".github/workflows/continuous-releases.yml"
       - "packages/**"

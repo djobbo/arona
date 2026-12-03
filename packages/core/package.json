@@ -1,6 +1,6 @@
 {
   "name": "@arona/core",
-  "version": "0.0.0-dev",
+  "version": "0.0.1",
   "description": "Effect UI based core for Arona chat bots",
   "license": "MIT",
   "repository": {

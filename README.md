@@ -1,253 +1,281 @@
-# Arona
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/src/assets/arona-logo-dark.svg">
+    <img src="docs/src/assets/arona-logo-light.svg" width="148" alt="Arona">
+  </picture>
+</p>
 
-Arona is a framework for building interactive chat bots with [Effect](https://github.com/Effect-TS/effect) and [`effect/ui`](https://github.com/Effect-TS/effect/tree/main/packages/ui). It ships custom Effect UI hosts for Discord and Slack, so message components are Schema-defined, purely updated, and serialized to each platform's native message format.
+<h1 align="center">Arona</h1>
+
+<p align="center"><strong>The Discord and Slack layer for Effect UI.</strong></p>
+
+<p align="center">
+  <a href="https://pkg.pr.new/~/djobbo/arona"><img src="https://pkg.pr.new/badge/djobbo/arona" alt="pkg.pr.new"></a>
+  <a href="https://github.com/djobbo/arona/actions/workflows/code-qa.yml"><img src="https://github.com/djobbo/arona/actions/workflows/code-qa.yml/badge.svg" alt="Code QA"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
+</p>
+
+Arona turns [`effect/ui`](https://ui.effect.website/) components into native
+Discord and Slack messages. A component tree renders as Discord Components V2
+or Slack Block Kit. Arona routes each interaction back to the component, runs a
+pure update, and edits the message in place.
 
 Guides and the generated API reference live at <https://djobbo.github.io/arona/>.
 
-## 🚀 Quick Start
+## Why Arona
+
+- **One model, two platforms.** The same Model, Message, and pure update rules
+  drive a Discord or Slack host, with a native view for each platform.
+- **Typed boundaries.** Props, models, messages, command options, and session
+  records decode with `Schema`.
+- **Interaction routing.** Every interactive element gets a stable id. A click
+  or submit returns to that element.
+- **Durable messages.** Session stores resume a message after a restart and
+  reject stale interactions.
+- **Explicit lifecycles.** Session, lease, message target, message root, and
+  gateway login lifecycles are XState 6 machines.
+- **Operational edges.** OTLP telemetry, test fakes, and a local DevTools host
+  ship with the packages.
+
+## Quick start
+
+Run the counter bot from this repository. You need Node `^22.18.0`,
+`^24.11.0`, or `>=26.0.0`, and a Discord application with the `bot` and
+`applications.commands` scopes. The [Discord guide](https://djobbo.github.io/arona/getting-started/discord/)
+shows how to create one.
 
 ```bash
-pnpm create arona-app my-bot
-cd my-bot
-pnpm install
-pnpm dev
+git clone https://github.com/djobbo/arona.git
+cd arona
+vp install
+vpr --filter "@arona/*" build
+cp examples/counter/.env.example examples/counter/.env
 ```
 
-> `effect/ui` is experimental and ships as part of `effect` 4.2.0. This branch applies small patches for snapshot/resume, `Renderer.paint`, and the devtools control surface; see `docs/notes/LOCAL-EFFECT.md`.
+Add the bot token and application id to `examples/counter/.env`, then start the
+bot:
 
-## 📦 Packages
+```bash
+vpr --filter @arona-ex/counter dev
+```
 
-- `@arona/core` — the `arona` CLI (Vite+ powered), shared renderer tree, and message lifecycle
-- `@arona/platform-discord` — the Discord Effect UI host, vocabulary, components, and slash commands
-- `@arona/platform-slack` — the Slack Block Kit host, vocabulary, and components
-- `@arona/store-cloudflare` — D1 and KV session stores
-- `@arona/store-sqlite` — Node SQLite session store
-- `@arona/platform-discord-alchemy` — Alchemy Worker recipe for a Discord bot on Cloudflare
-- `create-arona-app` — the scaffolding CLI
+The process logs in, registers `/counter`, and edits the message when you press
+`+1`.
 
-## 💻 Usage
+`vpr` is the [Vite+](https://viteplus.dev) task runner. If `vp` is not on your
+PATH, [install the global CLI](https://viteplus.dev/guide/global-cli) first.
+`vp install` installs the workspace with the pinned package manager.
+
+### Use Arona in your own app
+
+Arona is pre-release. Package changes publish preview builds to
+[pkg.pr.new](https://pkg.pr.new/~/djobbo/arona). Install the `@arona/*` packages
+from a build URL, or copy an example and rename its package.
+
+Nightly builds use the `nightly` dist-tag:
+
+```bash
+vp add @arona/platform-discord@nightly
+```
+
+## The model
+
+A component owns a Model. A Message describes what the view can send. `update`
+is pure. The platform host serializes the view and paints the result.
 
 ```ts
 import { UiSchema } from "effect/ui";
-import {
-  ActionRow,
-  DiscordGatewayClient,
-  Button,
-  Container,
-  SlashCommand,
-  Text,
-} from "@arona/platform-discord";
 import * as Discord from "@arona/platform-discord";
-import { Intent } from "@arona/platform-discord";
-import { NodeRuntime } from "@effect/platform-node";
-import { Telemetry } from "@arona/core";
-import { Config, Effect, Option, Schema } from "effect";
+import { ActionRow, Button, Container, Text } from "@arona/platform-discord";
+import { Schema } from "effect";
 
-const CounterMessage = UiSchema.TaggedEnum({ ClickedIncrement: {} });
+const Clicked = UiSchema.TaggedEnum({ Clicked: {} });
+const CounterProps = Schema.Struct({ start: Schema.optional(Schema.Int) });
 
-export const Counter = Discord.component({
+const Counter = Discord.component({
   name: "Counter",
-  model: Schema.Struct({ count: Schema.Number }),
-  message: CounterMessage,
+  props: CounterProps,
+  model: Schema.Struct({ count: Schema.Finite }),
+  message: Clicked,
 }).make({
-  init: () => ({ count: 0 }),
+  init: ($) => ({ count: $.props.start ?? 0 }),
   update: {
-    ClickedIncrement: ($) => $.evolve({ count: (count) => count + 1 }),
+    Clicked: ($) => $.evolve({ count: (count) => count + 1 }),
   },
   view: (h, model) =>
     Container(h, {
       children: [
-        Text(h, `# Step: \`${model.count}\``),
+        Text(h, `# Count: ${model.count}`),
         ActionRow(h, {
-          children: [
-            Button(h, {
-              onClick: CounterMessage.ClickedIncrement(),
-              children: ["+"],
-            }),
-          ],
+          children: [Button(h, { onClick: Clicked.Clicked(), children: ["+1"] })],
         }),
       ],
     }),
 });
-
-const counter = SlashCommand.make("counter", {
-  description: "Counting example command",
-  component: Counter,
-});
-
-const program = Effect.gen(function* () {
-  const config = yield* Config.all({
-    token: Config.Redacted("DISCORD_APP_TOKEN"),
-    clientId: Config.String("DISCORD_APP_ID"),
-    devGuildId: Config.option(Config.String("DISCORD_DEV_GUILD_ID")),
-  });
-
-  yield* Effect.gen(function* () {
-    const client = yield* DiscordGatewayClient;
-
-    const user = yield* client.login;
-    yield* Effect.log(`🚀 Logged in as ${user.username}`);
-    return yield* Effect.never;
-  }).pipe(
-    Effect.provide(
-      DiscordGatewayClient.layerEphemeral({
-        token: config.token,
-        clientId: config.clientId,
-        devGuildId: config.devGuildId,
-        intents: [Intent.Guilds],
-        commands: [counter],
-      }),
-    ),
-  );
-});
-
-NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));
 ```
 
-### Slack
+The full file also defines the slash command and the gateway client:
+[`examples/counter/src/index.ts`](examples/counter/src/index.ts). The workspace
+type-checks it.
 
-```ts
-import {
-  Actions,
-  AronaSlackClient,
-  Blocks,
-  Button,
-  renderMessage,
-  Section,
-  Text,
-} from "@arona/platform-slack";
-import { Config, Effect, Stream } from "effect";
-import { App } from "./app";
+### One interaction
 
-const program = Effect.gen(function* () {
-  const config = yield* Config.all({
-    token: Config.Redacted("SLACK_BOT_TOKEN"),
-    appToken: Config.Redacted("SLACK_APP_TOKEN"),
-  });
-
-  return yield* Effect.gen(function* () {
-    const client = yield* AronaSlackClient;
-
-    yield* Effect.forkChild(
-      client.messages.pipe(
-        Stream.filter((message) => "text" in message && /hi/i.test(message.text ?? "")),
-        Stream.runForEach((message) => renderMessage(message, App, {}).pipe(Effect.asVoid)),
-      ),
-    );
-
-    yield* client.start;
-    return yield* Effect.never;
-  }).pipe(
-    Effect.provide(
-      AronaSlackClient.layer({
-        token: config.token,
-        appToken: config.appToken,
-        socketMode: true,
-      }),
-    ),
-  );
-});
-
-NodeRuntime.runMain(program.pipe(Effect.provide(Telemetry.layerFromEnv)));
+```text
+click
+  │
+  ▼
+decode custom id
+  │
+  ▼
+load session ──▶ acquire lease
+  │
+  ▼
+pure update ──▶ CAS write (version)
+  │
+  ▼
+render tree ──▶ edit message
 ```
 
-Slack uses explicit `Blocks`, `Section`, `Actions`, and `Button` containers. See
-`packages/platform-slack/README.md` for composition rules and lifecycle details.
+The session write commits before the message is painted. A stale version
+returns a conflict. The host repairs the message from stored state instead of
+overwriting a newer version.
 
-## 🧠 How it works
+## Packages
 
-Arona implements an `effect/ui` `Renderer.Host` for each platform:
+- `@arona/core`: renderer tree, message lifecycle, sessions, telemetry, and the
+  Vite plugin.
+- `@arona/platform-discord`: gateway and Worker clients, Components V2
+  vocabulary, slash commands, and modals.
+- `@arona/platform-slack`: Socket Mode client and Block Kit vocabulary.
+- `@arona/store-sqlite`: durable Node session store.
+- `@arona/store-cloudflare`: D1 and KV session stores.
+- `@arona/platform-discord-alchemy`: Cloudflare Worker recipe for Alchemy.
+- `@arona/devtools`: local control host for pause, time travel, dispatch, and
+  MCP.
+- `create-arona-app`: scaffolding CLI and templates.
 
-1. A component's view builds a typed element tree with the platform vocabulary (`h.container`, `h.text`, `h.button`, ...).
-2. The host serializes the tree into Components V2 or Block Kit payloads.
-3. Each interactive element gets a stable generated id. When the platform sends an interaction, the client routes it back to that element and calls the renderer's `dispatch`, which sends the view's message.
-4. The component's pure `update` changes the Model, the view re-renders, and the host edits the message.
+## Repository layout
 
-## 🔭 Observability
+```text
+packages/   shipped libraries and the scaffold CLI
+examples/   runnable bots, type-checked by the workspace
+specs/      TLA+ session model and TLC check
+docs/       Starlight guides and generated API reference
+patches/    effect/ui patches for the pinned Effect release
+```
 
-Arona instruments message mounts, sends and edits, interactions, slash commands,
-and Slack events with Effect spans, counters, and duration histograms. The
-built-in telemetry runtime uses Effect's `effect/observability` OTLP exporters,
-so sending telemetry to an OpenTelemetry collector only needs an endpoint:
+## Sessions and correctness
+
+- Durable stores keep message versions and leases. D1 is the authoritative
+  Cloudflare store. KV is eventually consistent, so it fits caches or a single
+  writer.
+- `DiscordGatewayClient.layerEphemeral` keeps sessions in memory.
+  `DiscordGatewayClient.layer` requires a store and resumes messages across
+  restarts.
+- Every lifecycle has one XState machine and one derived transition table.
+  Behavior tests drive real `send` and `waitFor` calls through `@xstate/effect`.
+- Property tests cover stores, interaction ids, leases, target coalescing, the
+  node tree, and Discord Node/Worker serializer parity.
+- `./specs/check.sh` model-checks the session protocol with TLC. It needs a JRE
+  and downloads `tla2tools.jar` on the first run.
+
+Read [`docs/notes/INVARIANTS.md`](docs/notes/INVARIANTS.md) for the invariant
+catalogue and [`docs/notes/BUG-REGRESSIONS.md`](docs/notes/BUG-REGRESSIONS.md)
+for bug-to-test traceability.
+
+## Observability
+
+Arona records spans, counters, and duration histograms for mounts, sends,
+edits, interactions, slash commands, Slack events, and command reloads.
 
 ```bash
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 pnpm dev
+ARONA_TELEMETRY_CONSOLE=true vpr --filter @arona-ex/counter dev
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 vpr --filter @arona-ex/counter dev
 ```
 
-To inspect traces locally without a collector, print them to the console:
+`Telemetry.layerFromEnv` reads the standard `OTEL_*` variables. Use
+`Telemetry.withSpan` to instrument your own effects with the same operation
+metrics. See the [observability guide](https://djobbo.github.io/arona/guides/observability/).
+
+## Examples
+
+- `examples/counter`: the smallest bot, one slash command and one counter
+  button.
+- `examples/default`: a counter with telemetry and DevTools.
+- `examples/simple`: selects, modals, and form fields.
+- `examples/rick-and-morty`: an API-backed command with a character picker.
+- `examples/slack`: an interactive Block Kit message.
+- `examples/serverless`: HTTP interactions with resumable messages.
+- `examples/alchemy`: a Discord Worker on Cloudflare.
+
+## Documentation
+
+- [Installation](https://djobbo.github.io/arona/getting-started/installation/)
+- [Why Arona](https://djobbo.github.io/arona/getting-started/why-arona/)
+- [Commands](https://djobbo.github.io/arona/guides/commands/)
+- [Components](https://djobbo.github.io/arona/guides/components/)
+- [Sessions](https://djobbo.github.io/arona/guides/sessions/) and
+  [resumable messages](https://djobbo.github.io/arona/guides/resumable-messages/)
+- [SQLite](https://djobbo.github.io/arona/guides/sqlite/) and
+  [Cloudflare](https://djobbo.github.io/arona/guides/cloudflare/)
+- [Testing](https://djobbo.github.io/arona/guides/testing/)
+- [API reference](https://djobbo.github.io/arona/reference/core/)
+
+## Development
+
+Use `vp` for installs and `vpr` for workspace tasks:
 
 ```bash
-ARONA_TELEMETRY_CONSOLE=true pnpm dev
+vp install        # install workspace dependencies
+vpr build         # build every package
+vpr test          # build packages, then run tests
+vpr check         # format, Effect lint, and type diagnostics
+vpr check:fallow  # dead code and complexity report
+vpr fmt           # rewrite formatting
+vpr dev           # watch every package
+vpr docs:dev      # run the docs site
 ```
 
-Telemetry is an Effect Layer, so it composes with the rest of your application:
-
-```ts
-import { Telemetry } from "@arona/core";
-import { Layer } from "effect";
-
-const Observability = Telemetry.layer({
-  endpoint: "http://localhost:4318",
-  serviceName: "my-bot",
-});
-
-NodeRuntime.runMain(program.pipe(Effect.provide(Observability)));
-```
-
-`Telemetry.layerFromEnv` reads the standard `OTEL_*` variables. Arona only uses
-native `Effect.withSpan` and `Metric` operations; use `Telemetry.withSpan` when
-you want the same operation metrics around your own effects. See
-`packages/core/README.md` for the full list of supported variables.
-
-## 🛡️ Correctness
-
-- Session, lease, message-target, message-root and gateway-login lifecycles are
-  explicit [XState 6](https://stately.ai/docs/xstate) state machines hosted with
-  [`@xstate/effect`](https://github.com/statelyai/xstate/tree/main/packages/xstate-effect)
-  (`packages/core/src/state-machine/index.ts`,
-  `packages/platform-discord/src/gateway/login.ts`).
-- Property tests cover the session stores, interaction ids, lease protocol,
-  target coalescing, the node tree, and gateway/Worker serializer parity.
-- Each derived table is checked against its XState declaration, the session
-  machine is exercised through `@xstate/effect`, and a bounded TLA+ model of the
-  session protocol is model-checked with TLC.
-- The invariant catalogue and the bug-to-test traceability live in
-  [`docs/notes/INVARIANTS.md`](docs/notes/INVARIANTS.md) and
-  [`docs/notes/BUG-REGRESSIONS.md`](docs/notes/BUG-REGRESSIONS.md).
+Run the full gate before you claim a change is ready:
 
 ```bash
-vpr test           # builds workspace packages, then runs the property tests
-./specs/check.sh   # bounded TLA+ model check (needs a JRE)
-```
-
-## 📚 Examples
-
-- `examples/default` — slash command with a counter and a rendered PNG
-- `examples/counter` — the smallest working bot: one slash command with a counter button
-- `examples/simple` — message-component counter, select, and modal
-- `examples/rick-and-morty` — API-backed command with a character picker
-- `examples/slack` — interactive Block Kit message with buttons
-
-## 🔧 Development
-
-Arona uses [Vite+](https://viteplus.dev) (`vp`) for installs and workspace
-tasks:
-
-```bash
-vp install   # install workspace dependencies
-vpr build    # build every package
-vpr test     # build workspace packages, then run their tests
-vpr check    # effect-tsgo vp check: format, Effect lint, and tsrs type check
-vpr dev      # watch all packages
+vpr check && vpr test && vpr build
 ```
 
 The test task builds the workspace packages first because examples and store
-tests import their published entry points, not their source files.
+tests import their published entry points.
 
-Arona uses the strict `@effect/tsgo` Oxlint preset and the `tsrs` compiler.
-See [`docs/notes/LINTING.md`](docs/notes/LINTING.md) for the rules, the
-`unstable-api-usage` warning exception, and the per-command details.
+The gate uses the strict `@effect/tsgo` Oxlint preset and the `tsrs` compiler.
+`effecttsgo/unstable-api-usage` stays a warning while `effect/ui` and the OTLP
+exporter are unstable. An `any` or `unknown` in an error channel fails the gate.
+See [`docs/notes/LINTING.md`](docs/notes/LINTING.md) for the rules.
 
-## 📝 License
+## Working in this repository
 
-MIT
+Read [`AGENTS.md`](AGENTS.md) before you change code. It names the stack pins,
+state machine rules, Effect rules, test rules, and package boundaries.
+
+- Keep provider types out of `@arona/core`.
+- Declare lifecycles with XState 6 and host them with `@xstate/effect` when they
+  need Effect services, scopes, or cancellation.
+- Keep the store lease and session protocol in sync with `specs/`.
+- Do not weaken `vite.config.ts`, the `@effect/tsgo` preset, or
+  `tsconfig.base.json` to pass a check.
+- Nightly releases use npm trusted publishing. Each package lists
+  `.github/workflows/nightly-release.yml` as a trusted publisher. A package that
+  is not on npm yet needs one `bootstrap` dispatch with `NPM_TOKEN`.
+
+## Status
+
+Arona is pre-release. It pins Effect 4.2.0, XState 6 beta, and Alchemy beta. The
+pinned Effect release is patched in `patches/` for the `effect/ui` snapshot,
+paint, and control APIs. Regenerate both patches when you bump Effect. See
+[`docs/notes/LOCAL-EFFECT.md`](docs/notes/LOCAL-EFFECT.md).
+
+Package changes publish preview builds to
+[pkg.pr.new](https://pkg.pr.new/~/djobbo/arona) on every pull request and every
+push to `main`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

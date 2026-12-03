@@ -1,6 +1,6 @@
 {
   "name": "@arona/devtools",
-  "version": "0.0.0-dev",
+  "version": "0.0.1",
   "description": "DevTools transport and control host for Arona",
   "license": "MIT",
   "repository": {

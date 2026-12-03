@@ -8,6 +8,9 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PACKAGE_VERSION = JSON.parse(
+  fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+).version;
 
 const TEMPLATES = {
   default: "Default template with basic setup",
@@ -135,5 +138,5 @@ const command = Command.make("create-arona-app", {}, () => scaffold).pipe(
 );
 
 NodeRuntime.runMain(
-  Command.run(command, { version: "0.0.0-dev" }).pipe(Effect.provide(NodeServices.layer)),
+  Command.run(command, { version: PACKAGE_VERSION }).pipe(Effect.provide(NodeServices.layer)),
 );

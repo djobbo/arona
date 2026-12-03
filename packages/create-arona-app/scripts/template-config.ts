@@ -5,7 +5,9 @@ const CATALOG_VERSIONS: Readonly<Record<string, string>> = {
   "vite-plus": "1.8.0",
 };
 
-export const LOCAL_PACKAGE_VERSION = "dev";
+// The nightly workflow sets this to the version it publishes, so scaffolded
+// apps install the same packages. Local template builds keep the `dev` tag.
+export const LOCAL_PACKAGE_VERSION = process.env["ARONA_TEMPLATE_PACKAGE_VERSION"] ?? "dev";
 
 export const TEMPLATE_TSCONFIG = {
   compilerOptions: {

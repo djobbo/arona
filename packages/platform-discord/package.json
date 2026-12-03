@@ -1,6 +1,6 @@
 {
   "name": "@arona/platform-discord",
-  "version": "0.0.0-dev",
+  "version": "0.0.1",
   "description": "Discord platform host for Arona",
   "license": "MIT",
   "repository": {
