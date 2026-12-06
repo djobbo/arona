@@ -42,6 +42,7 @@ implementations:
 ```ts
 import { MemoryStore } from "@arona/core";
 import { FileStore } from "@arona/core/node";
+import * as PostgresStore from "@arona/store-postgres";
 import * as SqliteStore from "@arona/store-sqlite";
 
 // Tests and a single gateway process.
@@ -52,6 +53,9 @@ const files = FileStore.layerNode("./.arona/sessions");
 
 // One Node process, SQL compare-and-swap. Opens, migrates and closes the file.
 const sqlite = SqliteStore.layer({ filename: "./.arona/sessions.sqlite" });
+
+// A gateway fleet. Opens a pool, applies the schema and closes it on shutdown.
+const postgres = PostgresStore.layer({ url: process.env.DATABASE_URL! });
 ```
 
 A client layer reads `MessageSessionStore` from the context when it is present,

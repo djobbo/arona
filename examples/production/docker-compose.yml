@@ -1,0 +1,49 @@
+name: arona-production
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: arona
+      POSTGRES_PASSWORD: arona
+      POSTGRES_DB: arona
+    ports:
+      - "5432:5432"
+    volumes:
+      - arona-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arona -d arona"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  bot:
+    build:
+      context: ../..
+      dockerfile: examples/production/Dockerfile
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgres://arona:arona@postgres:5432/arona
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_SERVICE_NAME: arona-bot
+      PORT: "8080"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Traces, metrics and logs land in Jaeger at http://localhost:16686.
+  # Swap for your collector, Grafana stack or managed OTLP endpoint.
+  jaeger:
+    image: jaegertracing/all-in-one:1.62
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+      - "4318:4318"
+
+volumes:
+  arona-postgres:
