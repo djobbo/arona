@@ -85,6 +85,7 @@ export default defineConfig({
             { label: "Resumable messages", slug: "guides/resumable-messages" },
             { label: "Cloudflare D1 and KV", slug: "guides/cloudflare" },
             { label: "SQLite", slug: "guides/sqlite" },
+            { label: "PostgreSQL", slug: "guides/postgres" },
             { label: "Observability", slug: "guides/observability" },
             { label: "Testing", slug: "guides/testing" },
           ],

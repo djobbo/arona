@@ -84,8 +84,9 @@ export const start = (options: {
       Effect.tryPromise({
         try: () =>
           new Promise<void>((resolve, reject) => {
+            // `close` stops accepting and waits for in-flight requests; idle
+            // keep-alive sockets are closed by Node so shutdown stays bounded.
             server.close((error) => (error === undefined ? resolve() : reject(error)));
-            server.closeAllConnections();
           }),
         catch: (cause) =>
           new HealthServerError({ message: "Could not stop the health server", cause }),

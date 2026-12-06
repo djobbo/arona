@@ -48,14 +48,18 @@ export type PostgresOptions =
 const configOf = (options: PostgresOptions): PgClient.PgClientConfig =>
   options.url !== undefined ? { url: Redacted.make(options.url) } : options.config;
 
-const database = (options: PostgresOptions): string =>
-  options.url !== undefined ? options.url : "configured client";
+// Keep the log-safe target: host and database are useful, credentials are not.
+const target = (options: PostgresOptions): string => {
+  if (options.url !== undefined) return "configured url";
+  const host = options.config.host ?? "configured client";
+  return options.config.database === undefined ? host : `${host}/${options.config.database}`;
+};
 
 const clientLayer = (options: PostgresOptions) =>
   PgClient.layer(configOf(options)).pipe(
     Layer.catchCause(
       (cause): Layer.Layer<PgClient.PgClient | SqlClient.SqlClient, SessionStoreError> =>
-        Layer.unwrap(Effect.fail(storeError(`Postgres open failed: ${database(options)}`, cause))),
+        Layer.unwrap(Effect.fail(storeError(`Postgres open failed: ${target(options)}`, cause))),
     ),
   );
 

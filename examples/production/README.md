@@ -41,8 +41,8 @@ That starts:
 ```sh
 docker compose -f examples/production/docker-compose.yml --env-file examples/production/.env up -d postgres jaeger
 cp examples/production/.env.example examples/production/.env
-pnpm install
-pnpm --filter @arona-ex/production dev
+vp install
+vpr --filter @arona-ex/production dev
 ```
 
 ## Migrations
@@ -85,5 +85,5 @@ differential property test against the in-memory reference store. Run it with
 
 ```sh
 ARONA_TEST_POSTGRES_URL=postgres://arona:arona@localhost:5432/arona \
-  pnpm --filter @arona/store-postgres test
+  vpr --filter @arona/store-postgres test
 ```

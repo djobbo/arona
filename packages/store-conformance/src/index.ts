@@ -314,6 +314,28 @@ export const describeStoreConformance = <E>(
       );
     });
 
+    it("round-trips wall-clock timestamps", async () => {
+      await withStore(options, Date.now, (store) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            // Production clocks are epoch milliseconds, not small integers.
+            // This keeps the wide-integer driver path covered.
+            const now = Date.now();
+            yield* store.create(fixture("wall-clock", now));
+            const found = yield* store.get("wall-clock");
+            expect(Option.getOrUndefined(found)?.createdAt).toBe(now);
+
+            expect(yield* store.acquire("wall-clock", "wall-clock-owner", 60_000)).toBe(true);
+            expect(yield* store.renew("wall-clock", "wall-clock-owner", 60_000)).toBe(true);
+            yield* store.release("wall-clock", "wall-clock-owner");
+
+            yield* store.close("wall-clock");
+            expect((yield* store.sweep(now + 1_000, { limit: 10 })).removed).toBe(1);
+          }),
+        ),
+      );
+    });
+
     it("agrees with the in-memory reference for every operation sequence", async () => {
       const clock = { now: 1_000 };
       await withStore(
