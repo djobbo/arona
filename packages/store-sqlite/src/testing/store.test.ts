@@ -51,8 +51,18 @@ const lifecycle = (store: MessageSessionStoreShape) =>
       ...current,
       status: "active",
       props: { message: "updated" },
+      timers: [
+        {
+          id: "close",
+          kind: "after",
+          dueAt: 10,
+          message: { _tag: "Closed" },
+          firedAt: 10,
+        },
+      ],
     }));
     expect(updated.version).toBe(1);
+    expect(Option.getOrUndefined(yield* store.get(id))?.timers).toEqual(updated.timers);
 
     const conflict = yield* Effect.exit(
       store.update(id, 0, (current) => ({ ...current, props: { message: "stale" } })),
@@ -197,5 +207,6 @@ describe("@arona/store-sqlite", () => {
   it("ships the session schema migrations", () => {
     expect(existsSync(path.join(migrationsDir, "0001_message_sessions.sql"))).toBe(true);
     expect(existsSync(path.join(migrationsDir, "0002_session_leases.sql"))).toBe(true);
+    expect(existsSync(path.join(migrationsDir, "0003_session_timers.sql"))).toBe(true);
   });
 });

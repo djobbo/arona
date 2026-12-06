@@ -25,6 +25,7 @@ import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry"
 import { CodedErrorFields } from "../error";
 import type { AnyComponent } from "../component";
 import type { HostSession } from "../host";
+import type { TimersShape } from "./timers";
 
 /** The renderer could not be mounted or its first target message failed. */
 export class MessageMountError extends Schema.TaggedError<
@@ -145,6 +146,8 @@ export interface MountBotMessageOptions<
         state: (path: string) => Renderer.Recorded | undefined,
       ) => Effect.Effect<Renderer.Painted, MessageTargetError>)
     | undefined;
+  /** Durable timers attached to this mounted component, for inspection. */
+  readonly timers?: TimersShape | undefined;
 }
 
 /**
@@ -278,17 +281,20 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
         target,
         client,
         interaction: onInteraction,
+        send: (message) => rendered.send(message as never),
         snapshot: rendered.snapshot,
         ...(isCommittable(host) ? { refresh: () => host.commit() } : {}),
         ...(options.session === undefined ? {} : { session: options.session }),
       });
 
       if (controllables.enabled) {
+        const timers = options.timers;
         const unregister = controllables.register(
           toControllable(rendered, {
             pause: () => root.pause(),
             resume: () => root.resume(),
             paint: options.paint,
+            ...(timers === undefined ? {} : { timers: () => timers.pending() }),
           }),
         );
         yield* Scope.addFinalizer(scope, Effect.sync(unregister));

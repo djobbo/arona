@@ -1,11 +1,15 @@
 import {
+  bindMessageTimers,
   CodedErrorFields,
+  makeTimers,
   mountBotMessage,
   paintMessageSnapshot,
+  scheduleTimers,
+  TimersLayer,
   type AnyComponent,
 } from "@arona/core";
 import { Renderer, type View } from "effect/ui";
-import { Effect, Layer, Option, Schema, type Layer as LayerType } from "effect";
+import { Clock, Effect, Layer, Option, Schema, type Layer as LayerType } from "effect";
 import { createCapture, create as createHost, SlackHost } from "../host";
 import type { SlackMessageRoot } from "../host/root";
 import { makeSlackMessageTarget, MessageTarget } from "../host/target";
@@ -83,8 +87,10 @@ export const mountMessage = <
     const client = yield* webClientOf();
     const target = makeSlackMessageTarget(client, ref, options);
     const host = createHost(target);
-    const base = SlackHost.layerFrom(host).pipe(
-      Layer.provideMerge(MessageTarget.layerFrom(target)),
+    const timers = makeTimers({ origin: yield* Clock.currentTimeMillis });
+    const base = Layer.merge(
+      SlackHost.layerFrom(host).pipe(Layer.provideMerge(MessageTarget.layerFrom(target))),
+      TimersLayer(timers),
     );
     const layer = options.layer === undefined ? base : Layer.merge(base, options.layer);
     const paint =
@@ -104,7 +110,7 @@ export const mountMessage = <
               session: host.session,
             });
 
-    return yield* mountBotMessage<
+    const mounted = yield* mountBotMessage<
       SlackHost,
       SlackMessage,
       ReadonlyArray<SlackBlock>,
@@ -125,8 +131,13 @@ export const mountMessage = <
           Effect.catchCause((cause) => Effect.logError("Slack interaction dispatch failed", cause)),
         ),
       renderOptions: options,
+      timers,
       ...(paint === undefined ? {} : { paint }),
     });
+
+    yield* bindMessageTimers(timers, mounted.root, host);
+    yield* scheduleTimers(timers, mounted.root, options.timers);
+    return mounted;
   });
 
 /**

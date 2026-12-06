@@ -28,7 +28,7 @@ import {
 const TABLE = "arona_message_sessions";
 const MIGRATIONS_TABLE = "arona_sql_migrations";
 const COLUMNS =
-  "id, version, status, component, build, props, state, message_id, channel_id, guild_id, ephemeral, created_at, updated_at, expires_at, last_interaction_id";
+  "id, version, status, component, build, props, state, timers, message_id, channel_id, guild_id, ephemeral, created_at, updated_at, expires_at, last_interaction_id";
 
 const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS ${TABLE} (
   id TEXT PRIMARY KEY,
@@ -38,6 +38,7 @@ const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS ${TABLE} (
   build TEXT NOT NULL,
   props TEXT NOT NULL,
   state TEXT,
+  timers TEXT,
   message_id TEXT,
   channel_id TEXT,
   guild_id TEXT,
@@ -55,6 +56,7 @@ const CREATE_INDEXES = [
 
 const ADD_LEASE_OWNER = `ALTER TABLE ${TABLE} ADD COLUMN lease_owner TEXT`;
 const ADD_LEASE_UNTIL = `ALTER TABLE ${TABLE} ADD COLUMN lease_until INTEGER`;
+const ADD_TIMERS = `ALTER TABLE ${TABLE} ADD COLUMN timers TEXT`;
 
 const createSessions = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -70,9 +72,17 @@ const addLeases = Effect.gen(function* () {
   if (!names.has("lease_until")) yield* sql.unsafe(ADD_LEASE_UNTIL);
 });
 
+const addTimers = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const columns = yield* sql.unsafe<{ readonly name: string }>(`PRAGMA table_info(${TABLE})`);
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has("timers")) yield* sql.unsafe(ADD_TIMERS);
+});
+
 const sessionMigrations = Migrator.fromRecord({
   "1_message_sessions": createSessions,
   "2_session_leases": addLeases,
+  "3_session_timers": addTimers,
 });
 
 const runSessionMigrations = Migrator.make({});
@@ -85,6 +95,7 @@ interface Row {
   readonly build: string;
   readonly props: string;
   readonly state: string | null;
+  readonly timers: string | null;
   readonly message_id: string | null;
   readonly channel_id: string | null;
   readonly guild_id: string | null;
@@ -121,6 +132,8 @@ const rowToSession = (row: Row): Effect.Effect<MessageSession, SessionStoreError
     const props = yield* parseJson(row.props, "props");
     const state =
       row.state === null || row.state === "" ? undefined : yield* parseJson(row.state, "state");
+    const timers =
+      row.timers === null || row.timers === "" ? undefined : yield* parseJson(row.timers, "timers");
     return yield* Schema.decodeUnknownEffect(MessageSessionSchema)({
       id: row.id,
       version: row.version,
@@ -129,6 +142,7 @@ const rowToSession = (row: Row): Effect.Effect<MessageSession, SessionStoreError
       build: row.build,
       props,
       state,
+      timers,
       ...(message === undefined ? {} : { message }),
       ephemeral: row.ephemeral === 1,
       createdAt: row.created_at,
@@ -140,6 +154,9 @@ const rowToSession = (row: Row): Effect.Effect<MessageSession, SessionStoreError
 
 const encodedState = (session: MessageSession): string | null =>
   session.state === undefined ? null : JSON.stringify(session.state);
+
+const encodedTimers = (session: MessageSession): string | null =>
+  session.timers === undefined ? null : JSON.stringify(session.timers);
 
 const messageField = (session: MessageSession, key: "id" | "channelId" | "guildId"): unknown =>
   session.message?.[key] ?? null;
@@ -188,6 +205,9 @@ export const applySqlSessionSchema = (
     }
     if (!names.has("lease_until")) {
       yield* run(client.unsafe(ADD_LEASE_UNTIL), "migrate");
+    }
+    if (!names.has("timers")) {
+      yield* run(client.unsafe(ADD_TIMERS), "migrate");
     }
   });
 
@@ -244,6 +264,7 @@ export const sqlSessionStore = (
         build = ${next.build},
         props = ${JSON.stringify(next.props ?? null)},
         state = ${encodedState(next)},
+        timers = ${encodedTimers(next)},
         message_id = ${messageField(next, "id")},
         channel_id = ${messageField(next, "channelId")},
         guild_id = ${messageField(next, "guildId")},
@@ -269,6 +290,7 @@ export const sqlSessionStore = (
               ${session.build},
               ${JSON.stringify(session.props ?? null)},
               ${encodedState(session)},
+              ${encodedTimers(session)},
               ${messageField(session, "id")},
               ${messageField(session, "channelId")},
               ${messageField(session, "guildId")},

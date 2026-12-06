@@ -30,6 +30,7 @@
 - interaction routing by generated ids
 - modals and modal submit values
 - opacity, ephemeral replies, and `unmountAfter`
+- durable `Timer.after`, `Timer.every`, and `Timer.at` schedules attached to a mount
 
 ## Message Components
 
@@ -87,6 +88,8 @@ Arona does not add structural components implicitly.
 - `mountSessionMessage` persists after mount and after every interaction
 - deterministic custom ids `ar1.<session>.<version>.<key>` assigned at commit time
 - gateway client lazily resumes from the store after a restart
+- durable timers persist their due times and fired markers with the session and resume after a restart
+- pending timers are projected onto the DevTools control contract
 - stale interactions heal the message from stored state and are dropped
 - slash commands use sessions automatically when the client has a store
 - `decodeProps` hook reattaches live props on resume
