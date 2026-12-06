@@ -63,9 +63,28 @@
 - `Blocks` (explicit top-level container)
 - `Section`
 - `Text` / `Markdown`
+- `Header`
+- `Context`
+- `Image`
 - `Actions`
 - `Button`
+- `Overflow` / `Option`
+- `Select` / `Option`
+- `UserSelect`
+- `ChannelSelect`
+- `ConversationSelect`
+- `DatePicker`
+- `TimePicker`
 - `Divider`
+- `Modal` / `Input` / `TextInput`
+- native confirmation dialogs on `Button` and `Overflow`
+
+## Slack Commands
+
+- `SlackCommand.make` declares a slash command and its manifest entry
+- `AronaSlackClient.layer({ commands })` registers the commands on the Bolt app
+- `manifest({ commands })` emits a Slack app manifest with scopes, events and commands
+- modals open from interactions and route `view_submission` values back by action id
 
 ## Composition rules
 
@@ -75,10 +94,12 @@ Arona does not add structural components implicitly.
 - `Media` and `Canvas` must be placed in a `Gallery`.
 - Modal fields (`TextInput`, selects, `Checkbox`, `CheckboxGroup`, `RadioGroup`, `FileUpload`) must be placed in a `Label`.
 - A Discord section must have an accessory.
-- A Slack `Text` or `Markdown` must be inside a `Section`.
-- A Slack `Button` must be inside `Actions` or used as a `Section` accessory.
+- A Slack `Text` or `Markdown` must be inside a `Section` or `Context`.
+- A Slack `Button`, `Overflow`, `Select`, `DatePicker` or `TimePicker` must be inside `Actions`, or be a `Section` accessory.
+- A Slack `Image` belongs at the top level, in a `Context`, or as a `Section` accessory.
 - A Slack `Section` must contain a `Text` or `Markdown` child.
-- A Slack `Actions` block must contain at least one `Button`.
+- A Slack `Actions` block must contain at least one element and at most 25.
+- A Slack modal `Input` must contain exactly one field element.
 
 ## Resumable messages
 

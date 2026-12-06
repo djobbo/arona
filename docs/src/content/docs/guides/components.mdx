@@ -111,9 +111,18 @@ The working example is
 
 ## Slack
 
-Slack uses `Blocks`, `Section`, `Text`, `Markdown`, `Actions`, `Button`, and
-`Divider`. See [Create a Slack bot](../../getting-started/slack/) for the app
-setup and the block rules.
+Slack uses a Block Kit vocabulary:
+
+- `Blocks`, `Section`, `Text`, `Markdown`, `Header`, `Context`, `Image`, `Divider`
+- `Actions`, `Button`, `Overflow`, `Select`, `UserSelect`, `ChannelSelect`,
+  `ConversationSelect`, `DatePicker`, `TimePicker`
+- `Modal`, `Input`, `TextInput`
+
+`Button` and `Overflow` accept a `confirm` dialog. Options live in `Option`.
+Every interactive element takes an `actionId` and a `change` or `click`
+handler. See [Discord and Slack parity](../platform-parity/) for the full
+feature matrix and [Create a Slack bot](../../getting-started/slack/) for the
+app setup and block rules.
 
 ## Next
 

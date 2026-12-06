@@ -79,6 +79,7 @@ export default defineConfig({
           items: [
             { label: "Commands", slug: "guides/commands" },
             { label: "Components", slug: "guides/components" },
+            { label: "Discord and Slack parity", slug: "guides/platform-parity" },
             { label: "Sessions", slug: "guides/sessions" },
             { label: "Resumable messages", slug: "guides/resumable-messages" },
             { label: "Cloudflare D1 and KV", slug: "guides/cloudflare" },

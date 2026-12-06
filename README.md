@@ -21,6 +21,8 @@ or Slack Block Kit. Arona routes each interaction back to the component, runs a
 pure update, and edits the message in place.
 
 Guides and the generated API reference live at <https://djobbo.github.io/arona/>.
+The [Discord and Slack parity matrix](https://djobbo.github.io/arona/guides/platform-parity/)
+lists every element each platform supports.
 
 ## Why Arona
 

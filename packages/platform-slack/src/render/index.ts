@@ -6,14 +6,14 @@ import {
 } from "@arona/core";
 import { Renderer, type View } from "effect/ui";
 import { Effect, Layer, Option, Schema, type Layer as LayerType } from "effect";
-import { createCapture, create as createHost, SlackHost } from "../host";
+import { createCapture, create as createHost, SlackHost, SlackHostError } from "../host";
 import type { SlackMessageRoot } from "../host/root";
 import { makeSlackMessageTarget, MessageTarget } from "../host/target";
 import { SlackWebClient } from "../client";
 import type {
   MessageRenderOptions,
-  SlackActionPayload,
   SlackBlock,
+  SlackInteractionPayload,
   SlackMessage,
   SlackMessageRef,
   SlackWebClientShape,
@@ -82,7 +82,28 @@ export const mountMessage = <
   Effect.gen(function* () {
     const client = yield* webClientOf();
     const target = makeSlackMessageTarget(client, ref, options);
-    const host = createHost(target);
+    const host = createHost(target, {
+      openModal: (request) => {
+        const opened = client.views.open({
+          trigger_id: request.triggerId,
+          view: request.view,
+        });
+        return opened.pipe(
+          Effect.asVoid,
+          Effect.mapError(
+            (cause) =>
+              new SlackHostError({
+                operation: "views.open",
+                message: "Slack modal could not be opened",
+                cause,
+                code: "slack/view",
+                repair:
+                  "Open the modal from a fresh interaction trigger within three seconds and check the views:write scope.",
+              }),
+          ),
+        );
+      },
+    });
     const base = SlackHost.layerFrom(host).pipe(
       Layer.provideMerge(MessageTarget.layerFrom(target)),
     );
@@ -108,7 +129,7 @@ export const mountMessage = <
       SlackHost,
       SlackMessage,
       ReadonlyArray<SlackBlock>,
-      SlackActionPayload,
+      SlackInteractionPayload,
       Props,
       LayerR,
       LayerE
