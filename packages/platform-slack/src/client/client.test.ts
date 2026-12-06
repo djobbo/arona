@@ -1,8 +1,12 @@
 import { Reliability } from "@arona/core";
-import type { App } from "@slack/bolt";
-import { Duration, Effect, Redacted } from "effect";
+import { Clock, Duration, Effect, Redacted } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { AronaSlackClient, makeWebClient, type SlackMessageRootLike } from "./index";
+import {
+  AronaSlackClient,
+  makeWebClient,
+  type SlackMessageRootLike,
+  type SlackWebClientCalls,
+} from "./index";
 import { fakeAction } from "../testing";
 
 const fakeRoot = (actionId: string) => {
@@ -81,37 +85,41 @@ describe("makeWebClient retries", () => {
     jitter: 0,
   };
 
-  const fakeApp = (chat: {
-    postMessage: () => Promise<unknown>;
-    update: () => Promise<unknown>;
-  }): App => ({ client: { chat } }) as unknown as App;
+  const callsOf = (chat: {
+    postMessage: SlackWebClientCalls["postMessage"];
+    update: SlackWebClientCalls["update"];
+  }): SlackWebClientCalls => chat;
 
   const request = { channel: "C123", blocks: [] };
 
-  it("retries a rate-limited postMessage with the same request", () =>
+  it("waits the provider retryAfter and reuses the same request", () =>
     Effect.runPromise(
       Effect.gen(function* () {
         let calls = 0;
-        const app = fakeApp({
+        const callsSpy = callsOf({
           postMessage: () => {
             calls += 1;
             if (calls < 3) {
               return Promise.reject({
                 code: "slack_webapi_rate_limited_error",
-                retryAfter: 0,
+                retryAfter: 0.02,
               });
             }
             return Promise.resolve({ ok: true, channel: "C123", ts: "1" });
           },
-          update: () => Promise.resolve({ ok: true }),
+          update: () => Promise.resolve({ ok: true, channel: "C123", ts: "1" }),
         });
-        const web = makeWebClient(app, Duration.seconds(5), policy);
+        const web = makeWebClient(callsSpy, Duration.seconds(5), policy);
+        const started = yield* Clock.currentTimeMillis;
 
-        // The public WebClient shape exposes `unknown` errors; tests treat a
-        // provider failure as a defect so the assertion below stays simple.
-        const result = yield* web.chat.postMessage(request).pipe(Effect.orDie);
+        const result = yield* web.chat.postMessage(request);
+        const elapsed = (yield* Clock.currentTimeMillis) - started;
+
         expect(result).toMatchObject({ ok: true });
         expect(calls).toBe(3);
+        // Two rejected attempts each waited the provider's 20ms, not the 1ms
+        // local backoff.
+        expect(elapsed).toBeGreaterThanOrEqual(30);
       }),
     ));
 
@@ -119,16 +127,16 @@ describe("makeWebClient retries", () => {
     Effect.runPromise(
       Effect.gen(function* () {
         let calls = 0;
-        const app = fakeApp({
+        const callsSpy = callsOf({
           postMessage: () => {
             calls += 1;
             return Promise.reject({ status: 500 });
           },
-          update: () => Promise.resolve({ ok: true }),
+          update: () => Promise.resolve({ ok: true, channel: "C123", ts: "1" }),
         });
-        const web = makeWebClient(app, Duration.seconds(5), policy);
+        const web = makeWebClient(callsSpy, Duration.seconds(5), policy);
 
-        yield* Effect.exit(web.chat.postMessage(request).pipe(Effect.orDie));
+        yield* Effect.exit(web.chat.postMessage(request));
         expect(calls).toBe(1);
       }),
     ));
@@ -137,19 +145,17 @@ describe("makeWebClient retries", () => {
     Effect.runPromise(
       Effect.gen(function* () {
         let calls = 0;
-        const app = fakeApp({
-          postMessage: () => Promise.resolve({ ok: true }),
+        const callsSpy = callsOf({
+          postMessage: () => Promise.resolve({ ok: true, channel: "C123", ts: "1" }),
           update: () => {
             calls += 1;
             if (calls === 1) return Promise.reject({ status: 503 });
             return Promise.resolve({ ok: true, channel: "C123", ts: "1" });
           },
         });
-        const web = makeWebClient(app, Duration.seconds(5), policy);
+        const web = makeWebClient(callsSpy, Duration.seconds(5), policy);
 
-        const result = yield* web.chat
-          .update({ channel: "C123", ts: "1", blocks: [] })
-          .pipe(Effect.orDie);
+        const result = yield* web.chat.update({ channel: "C123", ts: "1", blocks: [] });
         expect(result).toMatchObject({ ok: true });
         expect(calls).toBe(2);
       }),

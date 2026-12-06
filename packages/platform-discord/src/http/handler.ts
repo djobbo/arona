@@ -13,6 +13,7 @@ import {
   Layer,
   Option,
   Ref,
+  Schema,
   Stream,
 } from "effect";
 import { InteractionsClient, type InteractionsClientShape } from "../client/core";
@@ -27,6 +28,15 @@ import {
 import { verifyDiscordSignature } from "./signature";
 
 const EPHEMERAL_FLAG = MessageFlags.Ephemeral;
+
+/** A response body could not be read to store a replayable interaction reply. */
+class ResponseBodyError extends Schema.TaggedError<
+  ResponseBodyError,
+  { readonly brand: unique symbol }
+>()("ResponseBodyError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
 /**
  * Discord interaction payloads are small. Reject larger bodies before
@@ -125,11 +135,23 @@ const json = (body: unknown, status = 200): Response =>
   });
 
 const captureResponse = (response: Response): Effect.Effect<StoredResponse> =>
-  Effect.promise(async () => ({
-    status: response.status,
-    headers: [...response.headers],
-    body: await response.text(),
-  }));
+  Effect.tryPromise({
+    try: () => response.text(),
+    catch: (cause) =>
+      new ResponseBodyError({
+        message: "Failed to read an interaction response body for dedupe",
+        cause,
+      }),
+  }).pipe(
+    Effect.orDie,
+    Effect.map((body) => ({
+      status: response.status,
+      headers: Array.from(response.headers.entries()).map(
+        ([name, value]) => [name, value] as const,
+      ),
+      body,
+    })),
+  );
 
 const restoreResponse = (stored: StoredResponse): Response => {
   const headers = new Headers();
@@ -141,20 +163,20 @@ const restoreResponse = (stored: StoredResponse): Response => {
 const shedResponse = (): Response =>
   new Response(null, { status: 429, headers: { "Retry-After": "1" } });
 
-/** Registers detached work with the drain, dropping it once shutdown started. */
-const admitted = (
+/** Registers work with the drain, dropping it once shutdown started. */
+const admitted = <A, E, R>(
   options: DiscordInteractionsHandlerOptions,
-  work: Effect.Effect<void>,
-): Effect.Effect<void> =>
+  work: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
   options.drain === undefined
     ? work
-    : options.drain
-        .track(work)
-        .pipe(
-          Effect.catchTag("DrainClosed", (error) =>
-            Effect.logWarning(error.message).pipe(Effect.andThen(Effect.interrupt)),
-          ),
-        );
+    : options.drain.track(work).pipe(
+        Effect.catchIf(
+          (error: E | Reliability.DrainClosed): error is Reliability.DrainClosed =>
+            error instanceof Reliability.DrainClosed,
+          (error) => Effect.logWarning(error.message).pipe(Effect.andThen(Effect.interrupt)),
+        ),
+      );
 
 const defaultResponse = (raw: RawDiscordInteraction): DiscordInteractionResponse =>
   raw.type === 2
@@ -268,18 +290,15 @@ const runInteractionWork = (
 ): Effect.Effect<Exit.Exit<void>> =>
   admitted(
     options,
-    options.client.handleInteraction(interaction, { fresh: true }).pipe(
-      Effect.ensuring(
-        options.client.closeRoots.pipe(
-          Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
+    options.client
+      .handleInteraction(interaction, { fresh: true })
+      .pipe(
+        Effect.ensuring(
+          options.client.closeRoots.pipe(
+            Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
+          ),
         ),
       ),
-      Effect.catchCause((cause) =>
-        Effect.sync(() => {
-          onError(Cause.squash(cause));
-        }),
-      ),
-    ),
   ).pipe(Effect.exit);
 
 const inlineResponse = (

@@ -1,4 +1,4 @@
-import { Duration, Effect, Predicate, Schedule } from "effect";
+import { Clock, DateTime, Duration, Effect, Option, Predicate, Schedule } from "effect";
 import { dual } from "effect/Function";
 
 /**
@@ -66,13 +66,16 @@ const numericStatus = (record: Record<string, unknown>): number | undefined => {
   return undefined;
 };
 
-const secondsToMillis = (value: unknown): number | undefined => {
+const dateMillis = (value: string): number | undefined =>
+  Option.getOrUndefined(Option.map(DateTime.make(value), DateTime.toEpochMillis));
+
+const secondsToMillis = (value: unknown, nowMillis: number): number | undefined => {
   if (typeof value === "number" && Number.isFinite(value) && value >= 0) return value * 1000;
   if (Predicate.isString(value)) {
     const seconds = Number(value);
     if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
-    const date = Date.parse(value);
-    if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
+    const date = dateMillis(value);
+    if (date !== undefined) return Math.max(0, date - nowMillis);
   }
   return undefined;
 };
@@ -94,21 +97,21 @@ const headerOf = (source: unknown, name: string): unknown => {
   return record[name] ?? record[name.toLowerCase()];
 };
 
-const retryAfterFromHeaders = (headers: unknown): number | undefined => {
+const retryAfterFromHeaders = (headers: unknown, nowMillis: number): number | undefined => {
   const direct = headerOf(headers, "retry-after");
   if (direct !== undefined) {
-    const millis = secondsToMillis(direct);
+    const millis = secondsToMillis(direct, nowMillis);
     if (millis !== undefined) return millis;
   }
   const resetAfter = headerOf(headers, "x-ratelimit-reset-after");
   if (resetAfter !== undefined) {
-    const millis = secondsToMillis(resetAfter);
+    const millis = secondsToMillis(resetAfter, nowMillis);
     if (millis !== undefined) return millis;
   }
   const epoch = headerOf(headers, "x-ratelimit-reset");
   if (epoch !== undefined) {
     const seconds = typeof epoch === "number" ? epoch : Number(epoch);
-    if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000 - Date.now());
+    if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000 - nowMillis);
   }
   return undefined;
 };
@@ -119,20 +122,41 @@ const retryAfterFromHeaders = (headers: unknown): number | undefined => {
  * Understands `Retry-After` (seconds or HTTP date), Discord's
  * `X-RateLimit-Reset-After`/`X-RateLimit-Reset`, Slack's `retryAfter`
  * (seconds), and explicit `retryAfterMs`/`retry_after_ms` fields. Values are
- * read from headers and from the error record itself.
+ * read from headers and from the error record itself. Like the retry predicate,
+ * it follows a nested `cause` so a provider error wrapped by an Arona tagged
+ * error keeps its delay.
  */
-export const retryAfterMillis = (error: unknown): number | undefined => {
+export const retryAfterMillisAt = (
+  error: unknown,
+  nowMillis: number,
+  depth = 0,
+): number | undefined => {
   const record = recordOf(error);
   if (record === undefined) return undefined;
 
   const explicit = millisValue(record["retryAfterMs"]) ?? millisValue(record["retry_after_ms"]);
   if (explicit !== undefined) return explicit;
 
-  const seconds = secondsToMillis(record["retryAfter"]) ?? secondsToMillis(record["retry_after"]);
+  const seconds =
+    secondsToMillis(record["retryAfter"], nowMillis) ??
+    secondsToMillis(record["retry_after"], nowMillis);
   if (seconds !== undefined) return seconds;
 
-  return retryAfterFromHeaders(record["headers"] ?? record["response"] ?? record);
+  const fromHeaders = retryAfterFromHeaders(
+    record["headers"] ?? record["response"] ?? record,
+    nowMillis,
+  );
+  if (fromHeaders !== undefined) return fromHeaders;
+
+  const cause = record["cause"];
+  return depth < 2 && cause !== undefined
+    ? retryAfterMillisAt(cause, nowMillis, depth + 1)
+    : undefined;
 };
+
+/** `retryAfterMillisAt` at the current `Clock` time. */
+export const retryAfterMillis = (error: unknown): Effect.Effect<number | undefined> =>
+  Clock.currentTimeMillis.pipe(Effect.map((now) => retryAfterMillisAt(error, now)));
 
 const isRetryableRecord = (record: Record<string, unknown>): boolean => {
   const status = numericStatus(record);
@@ -146,16 +170,15 @@ const isRetryableRecord = (record: Record<string, unknown>): boolean => {
   // Slack returns `{ ok: false, error: "ratelimited" }` without a status.
   if (record["ok"] === false && record["error"] === "ratelimited") return true;
 
-  return retryAfterMillis(record) !== undefined;
+  // Presence-only check: the value is not used for scheduling here.
+  return retryAfterMillisAt(record, 0) !== undefined;
 };
 
 const isRateLimitedRecord = (record: Record<string, unknown>): boolean => {
   if (numericStatus(record) === 429) return true;
   const code = stringCode(record);
   if (code === "slack_webapi_rate_limited_error" || code === "ratelimited") return true;
-  if (record["ok"] === false && record["error"] === "ratelimited") return true;
-  const retryAfter = retryAfterMillis(record);
-  return retryAfter !== undefined && numericStatus(record) === 429;
+  return record["ok"] === false && record["error"] === "ratelimited";
 };
 
 /**
@@ -219,11 +242,13 @@ export const retrySchedule = (
 ): Schedule.Schedule<number, unknown, never, never> =>
   Schedule.recurs(Math.max(0, policy.maxAttempts - 1)).pipe(
     Schedule.modifyDelay((meta) =>
-      Effect.succeed(
-        retryDelay(policy, meta.attempt, {
-          retryAfter: retryAfterMillis(meta.input),
-          random,
-        }),
+      Clock.currentTimeMillis.pipe(
+        Effect.map((now) =>
+          retryDelay(policy, meta.attempt, {
+            retryAfter: retryAfterMillisAt(meta.input, now),
+            random,
+          }),
+        ),
       ),
     ),
   );

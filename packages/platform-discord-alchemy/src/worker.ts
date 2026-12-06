@@ -1,12 +1,14 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
+import { Reliability } from "@arona/core";
 import { D1, type D1DatabaseLike, type KVNamespaceLike } from "@arona/store-cloudflare";
 import {
   createInteractionsHandler,
   DiscordWorkerClient,
   DiscordRest,
+  type StoredResponse,
   type WorkerCommand,
 } from "@arona/platform-discord/worker";
-import { Context, Effect, Layer, Option, Predicate, Redacted } from "effect";
+import { Context, Duration, Effect, Layer, Option, Predicate, Redacted } from "effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 /** The env values the Worker reads at runtime. */
@@ -166,17 +168,33 @@ const fetchHandler = (
 const workerModule = (
   runtime: DiscordCloudflareRuntimeEnv,
   workerLayer: Layer.Layer<any, never, never>,
-) => ({
-  fetch: Effect.gen(function* () {
-    const rest = yield* DiscordRest;
-    const client = yield* DiscordWorkerClient;
-    const handler = createInteractionsHandler({
-      client,
-      publicKey: runtime.DISCORD_PUBLIC_KEY,
+) =>
+  Effect.gen(function* () {
+    // Construction runs once per isolate, so the gate's admission count and the
+    // dedupe cache survive across requests; the layer-backed client and REST
+    // services are rebuilt per request by `fetch`.
+    const gate = yield* Reliability.makeGate({ concurrency: 1, capacity: 64 });
+    const dedupe = yield* Reliability.makeSingleFlight<string, StoredResponse, never>({
+      capacity: 1_000,
+      timeToLive: Duration.minutes(15),
     });
-    return yield* fetchHandler(handler, rest);
-  }).pipe(Effect.provide(workerLayer), Effect.scoped),
-});
+    const drain = yield* Reliability.makeDrain({ timeout: Duration.seconds(10) });
+
+    return {
+      fetch: Effect.gen(function* () {
+        const rest = yield* DiscordRest;
+        const client = yield* DiscordWorkerClient;
+        const handler = createInteractionsHandler({
+          client,
+          publicKey: runtime.DISCORD_PUBLIC_KEY,
+          gate,
+          dedupe,
+          drain,
+        });
+        return yield* fetchHandler(handler, rest);
+      }).pipe(Effect.provide(workerLayer), Effect.scoped),
+    };
+  });
 
 export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
   Cloudflare.Worker(
@@ -188,7 +206,7 @@ export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
     },
     Effect.gen(function* () {
       const runtime = requireEnv(yield* Cloudflare.WorkerEnvironment);
-      return workerModule(
+      return yield* workerModule(
         runtime,
         Layer.merge(
           clientLayer(options, runtime),

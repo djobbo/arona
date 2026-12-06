@@ -1,6 +1,6 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { Predicate } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import {
   validateRenderBudget,
   type BudgetViolation,
@@ -18,6 +18,23 @@ export interface BudgetPreview {
 export interface BudgetPreviewsModule {
   readonly previews: ReadonlyArray<BudgetPreview>;
 }
+
+/** A previews module could not be loaded or did not match the contract. */
+export class PreviewLoadError extends Schema.TaggedError<
+  PreviewLoadError,
+  { readonly brand: unique symbol }
+>()("PreviewLoadError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
+/** A production build found previews that exceed a provider limit. */
+export class RenderBudgetBuildError extends Schema.TaggedError<
+  RenderBudgetBuildError,
+  { readonly brand: unique symbol }
+>()("RenderBudgetBuildError", {
+  message: Schema.String,
+}) {}
 
 /** One preview that would fail at the provider. */
 export interface PreviewFailure {
@@ -63,14 +80,30 @@ export const readPreviews = (module: unknown): ReadonlyArray<BudgetPreview> => {
  * without a second Vite build. Path aliases that only exist in a bundler are
  * not resolved here.
  */
-export const loadPreviews = async (options: {
+export const loadPreviews = (options: {
   readonly root: string;
   readonly module: string;
-}): Promise<ReadonlyArray<BudgetPreview>> => {
-  const file = path.resolve(options.root, options.module);
-  const loaded: unknown = await import(pathToFileURL(file).href);
-  return readPreviews(loaded);
-};
+}): Effect.Effect<ReadonlyArray<BudgetPreview>, PreviewLoadError> =>
+  Effect.tryPromise({
+    try: () => import(pathToFileURL(path.resolve(options.root, options.module)).href),
+    catch: (cause) =>
+      new PreviewLoadError({
+        message: `Failed to load render budget previews from ${options.module}`,
+        cause,
+      }),
+  }).pipe(
+    Effect.flatMap((loaded) =>
+      Effect.try({
+        try: () => readPreviews(loaded),
+        catch: (cause) =>
+          new PreviewLoadError({
+            message:
+              cause instanceof Error ? cause.message : "Invalid render budget previews module",
+            cause,
+          }),
+      }),
+    ),
+  );
 
 /** The previews that would be rejected by their platform. */
 export const previewFailures = (

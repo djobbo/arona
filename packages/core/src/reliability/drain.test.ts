@@ -1,4 +1,4 @@
-import { Deferred, Duration, Effect, Exit, Fiber, Option, Ref } from "effect";
+import { Clock, Deferred, Duration, Effect, Exit, Fiber, Option, Ref } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { DrainClosed, makeDrain } from "./drain";
 
@@ -71,9 +71,9 @@ describe("makeDrain", () => {
         );
         yield* Effect.sleep(Duration.millis(2));
 
-        const started = Date.now();
+        const started = yield* Clock.currentTimeMillis;
         yield* drain.drain;
-        expect(Date.now() - started).toBeLessThan(500);
+        expect((yield* Clock.currentTimeMillis) - started).toBeLessThan(500);
 
         yield* Deferred.succeed(gate, undefined);
         yield* Fiber.join(tracked);

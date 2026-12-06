@@ -319,6 +319,34 @@ describe("HTTP interactions", () => {
     expect(firstResponse.status).toBe(200);
   });
 
+  it("answers a failed inline interaction with the failure reply", async () => {
+    const client: InteractionsClientShape = {
+      handleInteraction: () => Effect.die(new Error("component exploded")),
+      closeRoots: Effect.void,
+      addRoot: () => {},
+      removeInteractionListener: () => {},
+    };
+    const handler = createInteractionsHandler({ client, publicKey: publicHex });
+    const body = JSON.stringify({
+      id: "interaction-fails",
+      application_id: "app",
+      type: 2,
+      token: "interaction-token",
+      channel_id: "channel",
+      data: { name: "hello", options: [], resolved: {} },
+    });
+
+    const response = await runHandler(handler, signedRequest(body), api.apiBase);
+    const payload = (await response.json()) as {
+      type: number;
+      data?: { content?: string };
+    };
+
+    expect(response.status).toBe(200);
+    expect(payload.type).toBe(4);
+    expect(payload.data?.content).toContain("This interaction failed");
+  });
+
   it("defers when the first frame misses its budget", async () => {
     let handled = false;
     const client: InteractionsClientShape = {

@@ -7,6 +7,7 @@ import {
   withSpan,
 } from "@arona/core";
 import { App, type AppOptions } from "@slack/bolt";
+import type { ChatPostMessageResponse, ChatUpdateResponse } from "@slack/web-api";
 import { MessageRootClient, type MessageRootClientShape } from "@arona/core";
 import {
   Cause,
@@ -121,12 +122,20 @@ export interface AronaSlackClientShape {
   removeInteractionListener(uuid: string): void;
 }
 
+/**
+ * The Bolt WebClient calls the adapter wraps. Promises stop here: callers get
+ * `SlackWebClientShape`, whose methods are Effects.
+ */
+export interface SlackWebClientCalls {
+  readonly postMessage: (request: SlackPostMessageRequest) => Promise<ChatPostMessageResponse>;
+  readonly update: (request: SlackUpdateRequest) => Promise<ChatUpdateResponse>;
+}
+
 export const makeWebClient = (
-  app: App,
+  calls: SlackWebClientCalls,
   timeout: Duration.Duration,
   retryPolicy: Reliability.RetryPolicy = Reliability.defaultRetryPolicy,
 ): SlackWebClientShape => {
-  const client = app.client;
   const call = <A>(
     operation: string,
     label: string,
@@ -162,14 +171,14 @@ export const makeWebClient = (
         call(
           "chat.postMessage",
           "Slack chat.postMessage",
-          () => client.chat.postMessage(request),
+          () => calls.postMessage(request),
           Reliability.isRateLimitedError,
         ),
       update: (request: SlackUpdateRequest) =>
         call(
           "chat.update",
           "Slack chat.update",
-          () => client.chat.update(request),
+          () => calls.update(request),
           Reliability.isRetryableError,
         ),
     },
@@ -225,7 +234,14 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
           capacity: 1_024,
           isCritical: () => false,
         });
-        const webClient = makeWebClient(app, timeout, options.retry);
+        const webClient = makeWebClient(
+          {
+            postMessage: (request) => app.client.chat.postMessage(request),
+            update: (request) => app.client.chat.update(request),
+          },
+          timeout,
+          options.retry,
+        );
 
         let slackClient: AronaSlackClientShape;
         const rootClient: MessageRootClientShape = {

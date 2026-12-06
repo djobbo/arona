@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import {
   formatPreviewFailures,
@@ -65,7 +66,9 @@ describe("loadPreviews", () => {
           { name: "welcome", platform: "slack", payload: [{ type: "divider" }] },
         ];`,
       );
-      const previews = await loadPreviews({ root: directory, module: "previews.mjs" });
+      const previews = await Effect.runPromise(
+        loadPreviews({ root: directory, module: "previews.mjs" }),
+      );
       expect(previews).toEqual([
         { name: "welcome", platform: "slack", payload: [{ type: "divider" }] },
       ]);
@@ -78,9 +81,9 @@ describe("loadPreviews", () => {
     const directory = mkdtempSync(path.join(tmpdir(), "arona-budget-"));
     try {
       writeFileSync(path.join(directory, "previews.mjs"), "export const nope = [];");
-      await expect(loadPreviews({ root: directory, module: "previews.mjs" })).rejects.toThrow(
-        /must export "previews"/,
-      );
+      await expect(
+        Effect.runPromise(loadPreviews({ root: directory, module: "previews.mjs" })),
+      ).rejects.toThrow(/must export "previews"/);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

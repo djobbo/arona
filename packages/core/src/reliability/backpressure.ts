@@ -41,33 +41,32 @@ export interface Gate {
  * still queue without limit. The counter adds the ceiling that lets a chat
  * endpoint answer `429`/`503` instead of accepting work it cannot finish.
  */
-export const makeGate = (options: GateOptions): Effect.Effect<Gate> =>
-  Effect.gen(function* () {
-    const concurrency = Math.max(1, Math.floor(options.concurrency));
-    const capacity = Math.max(concurrency, Math.floor(options.capacity));
-    const permits = Semaphore.makeUnsafe(concurrency);
-    const admitted = yield* Ref.make(0);
+export const makeGate = Effect.fnUntraced(function* (options: GateOptions): Effect.fn.Return<Gate> {
+  const concurrency = Math.max(1, Math.floor(options.concurrency));
+  const capacity = Math.max(concurrency, Math.floor(options.capacity));
+  const permits = Semaphore.makeUnsafe(concurrency);
+  const admitted = yield* Ref.make(0);
 
-    const run = <A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E | GateOverflow, R> =>
-      Effect.gen(function* () {
-        const accepted = yield* Ref.modify(admitted, (current) =>
-          current < capacity ? ([true, current + 1] as const) : ([false, current] as const),
-        );
-        if (!accepted) {
-          return yield* new GateOverflow({
-            message: `Backpressure gate is full (${capacity} admitted); shed or retry this work`,
-            capacity,
-            code: "arona/backpressure",
-            repair: "Retry after the caller drains, or raise capacity if the bound is wrong.",
-          });
-        }
-        return yield* permits
-          .withPermits(1)(work)
-          .pipe(Effect.ensuring(Ref.update(admitted, (current) => current - 1)));
-      });
+  const run = <A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E | GateOverflow, R> =>
+    Effect.gen(function* () {
+      const accepted = yield* Ref.modify(admitted, (current) =>
+        current < capacity ? ([true, current + 1] as const) : ([false, current] as const),
+      );
+      if (!accepted) {
+        return yield* new GateOverflow({
+          message: `Backpressure gate is full (${capacity} admitted); shed or retry this work`,
+          capacity,
+          code: "arona/backpressure",
+          repair: "Retry after the caller drains, or raise capacity if the bound is wrong.",
+        });
+      }
+      return yield* permits
+        .withPermits(1)(work)
+        .pipe(Effect.ensuring(Ref.update(admitted, (current) => current - 1)));
+    });
 
-    return {
-      run,
-      inFlight: Ref.get(admitted),
-    };
-  });
+  return {
+    run,
+    inFlight: Ref.get(admitted),
+  };
+});

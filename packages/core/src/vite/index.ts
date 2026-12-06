@@ -2,7 +2,12 @@ import path from "node:path";
 import dotenv from "dotenv";
 import { Effect } from "effect";
 import type { Plugin } from "vite";
-import { formatPreviewFailures, loadPreviews, previewFailures } from "./budget";
+import {
+  formatPreviewFailures,
+  loadPreviews,
+  previewFailures,
+  RenderBudgetBuildError,
+} from "./budget";
 import { aronaBuildConfig } from "./config";
 import { createBotSupervisor, type BotSupervisor } from "./supervisor";
 
@@ -68,15 +73,23 @@ export const plugin = (options: AronaOptions): Plugin => {
       root = config.root;
       outputFile = path.resolve(config.root, config.build.outDir, "index.js");
     },
-    async buildStart() {
+    buildStart() {
       if (watching) currentSupervisor();
       if (watching || options.budgetPreviews === undefined) return;
-      const previews = await loadPreviews({
-        root,
-        module: options.budgetPreviews,
-      });
-      const failures = previewFailures(previews);
-      if (failures.length > 0) this.error(formatPreviewFailures(failures));
+      return Effect.runPromise(
+        loadPreviews({ root, module: options.budgetPreviews }).pipe(
+          Effect.flatMap((previews) => {
+            const failures = previewFailures(previews);
+            return failures.length === 0
+              ? Effect.void
+              : Effect.fail(
+                  new RenderBudgetBuildError({
+                    message: formatPreviewFailures(failures),
+                  }),
+                );
+          }),
+        ),
+      );
     },
     closeBundle() {
       if (watching) currentSupervisor().restart();
@@ -95,7 +108,9 @@ export {
   formatPreviewFailures,
   loadPreviews,
   previewFailures,
+  PreviewLoadError,
   readPreviews,
+  RenderBudgetBuildError,
   type BudgetPreview,
   type BudgetPreviewsModule,
   type PreviewFailure,

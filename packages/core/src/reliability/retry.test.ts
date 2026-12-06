@@ -1,4 +1,4 @@
-import { Duration, Effect, Exit, Ref, Schema } from "effect";
+import { DateTime, Duration, Effect, Exit, Ref, Schema } from "effect";
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -6,6 +6,7 @@ import {
   isRateLimitedError,
   isRetryableError,
   retryAfterMillis,
+  retryAfterMillisAt,
   retryDelay,
   retryTransient,
   type RetryPolicy,
@@ -61,27 +62,44 @@ describe("retryDelay", () => {
 
 describe("retryAfterMillis", () => {
   it("reads Retry-After seconds and HTTP dates", () => {
-    expect(retryAfterMillis({ headers: new Headers({ "retry-after": "3" }) })).toBe(3_000);
-    const date = new Date(Date.now() + 4_000).toUTCString();
-    expect(retryAfterMillis({ headers: new Headers({ "retry-after": date }) })).toBeGreaterThan(
-      2_000,
-    );
+    expect(retryAfterMillisAt({ headers: new Headers({ "retry-after": "3" }) }, 0)).toBe(3_000);
+
+    const httpDate = "Sun, 06 Nov 1994 08:49:37 GMT";
+    const parsed = DateTime.makeUnsafe(httpDate);
+    expect(
+      retryAfterMillisAt(
+        { headers: new Headers({ "retry-after": httpDate }) },
+        DateTime.toEpochMillis(parsed) - 4_000,
+      ),
+    ).toBe(4_000);
   });
 
   it("reads Discord reset headers and Slack retry fields", () => {
-    const fromEpoch = retryAfterMillis({
-      headers: { "x-ratelimit-reset": String((Date.now() + 2_000) / 1_000) },
-    });
-    expect(fromEpoch).toBeGreaterThan(1_000);
-    expect(fromEpoch).toBeLessThanOrEqual(2_500);
-    expect(retryAfterMillis({ "x-ratelimit-reset-after": 0.5 })).toBe(500);
-    expect(retryAfterMillis({ retryAfter: 2 })).toBe(2_000);
-    expect(retryAfterMillis({ retryAfterMs: 750 })).toBe(750);
+    const now = 1_000_000;
+    expect(
+      retryAfterMillisAt({ headers: { "x-ratelimit-reset": String((now + 2_000) / 1_000) } }, now),
+    ).toBe(2_000);
+    expect(retryAfterMillisAt({ "x-ratelimit-reset-after": 0.5 }, now)).toBe(500);
+    expect(retryAfterMillisAt({ retryAfter: 2 }, now)).toBe(2_000);
+    expect(retryAfterMillisAt({ retryAfterMs: 750 }, now)).toBe(750);
+  });
+
+  it("follows a wrapped cause so a provider delay survives an Arona error", () => {
+    const wrapped = {
+      code: "slack/client",
+      message: "Slack chat.postMessage failed",
+      cause: { code: "slack_webapi_rate_limited_error", retryAfter: 30 },
+    };
+    expect(retryAfterMillisAt(wrapped, 0)).toBe(30_000);
+  });
+
+  it("reads the delay at the current Clock time", () => {
+    expect(Effect.runSync(retryAfterMillis({ headers: { "retry-after": "2" } }))).toBe(2_000);
   });
 
   it("returns undefined when there is no hint", () => {
-    expect(retryAfterMillis(new Error("boom"))).toBeUndefined();
-    expect(retryAfterMillis("boom")).toBeUndefined();
+    expect(retryAfterMillisAt(new Error("boom"), 0)).toBeUndefined();
+    expect(retryAfterMillisAt("boom", 0)).toBeUndefined();
   });
 });
 
