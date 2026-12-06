@@ -1,6 +1,14 @@
-import { TelemetryMetrics, TelemetrySpans, count, makeEventBus, withSpan } from "@arona/core";
+import {
+  Reliability,
+  TelemetryMetrics,
+  TelemetrySpans,
+  count,
+  makeEventBus,
+  withSpan,
+} from "@arona/core";
 import { App, type AppOptions } from "@slack/bolt";
-import { CodedErrorFields, MessageRootClient, type MessageRootClientShape } from "@arona/core";
+import type { ChatPostMessageResponse, ChatUpdateResponse } from "@slack/web-api";
+import { MessageRootClient, type MessageRootClientShape } from "@arona/core";
 import {
   Cause,
   Context,
@@ -11,9 +19,9 @@ import {
   Predicate,
   Redacted,
   Ref,
-  Schema,
   Stream,
 } from "effect";
+import { SlackClientError } from "./error";
 import type {
   SlackActionPayload,
   SlackMessageEvent,
@@ -22,16 +30,7 @@ import type {
   SlackWebClientShape,
 } from "../types";
 
-/** A Slack client operation failed. */
-export class SlackClientError extends Schema.TaggedError<
-  SlackClientError,
-  { readonly brand: unique symbol }
->()("SlackClientError", {
-  operation: Schema.String,
-  message: Schema.String,
-  cause: Schema.Defect(),
-  ...CodedErrorFields,
-}) {}
+export { SlackClientError } from "./error";
 
 /** A lifecycle failure inside the Bolt app, with a stable code and repair hint. */
 const clientError = (operation: string, message: string, cause: unknown): SlackClientError =>
@@ -80,10 +79,16 @@ export type AronaSlackClientOptions = Omit<AppOptions, keyof SlackTokens> &
   SlackTokens & {
     /** How long one Slack Web API call may wait. */
     readonly timeout?: Duration.Input | undefined;
+    /**
+     * Rate-limit-aware retry budget for Web API calls. `maxAttempts: 1`
+     * disables retries. Posting a new message only retries rate limits, since a
+     * timeout could already have delivered it; updates retry transient errors.
+     */
+    readonly retry?: Reliability.RetryPolicy | undefined;
   };
 
 const resolveAppOptions = (options: AronaSlackClientOptions): AppOptions => {
-  const { token, appToken, timeout: _timeout, ...rest } = options;
+  const { token, appToken, timeout: _timeout, retry: _retry, ...rest } = options;
   return {
     ...rest,
     token: Redacted.value(token),
@@ -117,39 +122,65 @@ export interface AronaSlackClientShape {
   removeInteractionListener(uuid: string): void;
 }
 
-const makeWebClient = (app: App, timeout: Duration.Duration): SlackWebClientShape => {
-  const client = app.client;
+/**
+ * The Bolt WebClient calls the adapter wraps. Promises stop here: callers get
+ * `SlackWebClientShape`, whose methods are Effects.
+ */
+export interface SlackWebClientCalls {
+  readonly postMessage: (request: SlackPostMessageRequest) => Promise<ChatPostMessageResponse>;
+  readonly update: (request: SlackUpdateRequest) => Promise<ChatUpdateResponse>;
+}
+
+export const makeWebClient = (
+  calls: SlackWebClientCalls,
+  timeout: Duration.Duration,
+  retryPolicy: Reliability.RetryPolicy = Reliability.defaultRetryPolicy,
+): SlackWebClientShape => {
   const call = <A>(
     operation: string,
     label: string,
     run: () => Promise<A>,
+    isRetryable: (error: SlackClientError) => boolean,
   ): Effect.Effect<A, SlackClientError> =>
-    Effect.tryPromise({
-      try: run,
-      catch: (cause) => clientError(operation, `${label} failed`, cause),
-    }).pipe(
-      Effect.timeoutOrElse({
-        duration: timeout,
-        orElse: () =>
-          Effect.fail(
-            new SlackClientError({
-              operation,
-              message: `${label} timed out after ${Duration.toMillis(timeout)}ms`,
-              cause: new Error("Slack provider timeout"),
-              code: "slack/timeout",
-              repair:
-                "Increase SlackClientTimeout or check network reachability; the timeout stops the wait, not the remote call.",
-            }),
-          ),
-      }),
+    Reliability.retryTransient(
+      Effect.tryPromise({
+        try: run,
+        catch: (cause) => clientError(operation, `${label} failed`, cause),
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: timeout,
+          orElse: () =>
+            Effect.fail(
+              new SlackClientError({
+                operation,
+                message: `${label} timed out after ${Duration.toMillis(timeout)}ms`,
+                cause: new Error("Slack provider timeout"),
+                code: "slack/timeout",
+                repair:
+                  "Increase SlackClientTimeout or check network reachability; the timeout stops the wait, not the remote call.",
+              }),
+            ),
+        }),
+      ),
+      { policy: retryPolicy, isRetryable },
     );
 
   return {
     chat: {
       postMessage: (request: SlackPostMessageRequest) =>
-        call("chat.postMessage", "Slack chat.postMessage", () => client.chat.postMessage(request)),
+        call(
+          "chat.postMessage",
+          "Slack chat.postMessage",
+          () => calls.postMessage(request),
+          Reliability.isRateLimitedError,
+        ),
       update: (request: SlackUpdateRequest) =>
-        call("chat.update", "Slack chat.update", () => client.chat.update(request)),
+        call(
+          "chat.update",
+          "Slack chat.update",
+          () => calls.update(request),
+          Reliability.isRetryableError,
+        ),
     },
   };
 };
@@ -203,7 +234,14 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
           capacity: 1_024,
           isCritical: () => false,
         });
-        const webClient = makeWebClient(app, timeout);
+        const webClient = makeWebClient(
+          {
+            postMessage: (request) => app.client.chat.postMessage(request),
+            update: (request) => app.client.chat.update(request),
+          },
+          timeout,
+          options.retry,
+        );
 
         let slackClient: AronaSlackClientShape;
         const rootClient: MessageRootClientShape = {

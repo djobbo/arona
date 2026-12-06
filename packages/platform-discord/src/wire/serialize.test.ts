@@ -1,3 +1,4 @@
+import { Reliability } from "@arona/core";
 import { describe, expect, it } from "vite-plus/test";
 import { DiscordNode } from "../node";
 import type { DiscordAttachment, DiscordInteraction } from "../model";
@@ -449,5 +450,44 @@ describe("new modal components", () => {
       },
     });
     expect(values.files.attachments?.[0]).toMatchObject({ id: "file-1" });
+  });
+});
+
+describe("serializeMessage render budget", () => {
+  it("rejects a message above the component ceiling", () => {
+    const root = node("#root");
+    for (let rowIndex = 0; rowIndex < 8; rowIndex += 1) {
+      const row = child(root, "actionRow", { id: `row-${rowIndex}` });
+      for (let index = 0; index < 5; index += 1) {
+        const button = child(row, "button");
+        button.customId = `button-${rowIndex}-${index}`;
+        appendText(button, "button");
+      }
+    }
+
+    let caught: unknown;
+    try {
+      serializeMessage(root);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Reliability.RenderBudgetError);
+    if (caught instanceof Reliability.RenderBudgetError) {
+      expect(caught.violations.map((item) => item.code)).toContain("too-many-components");
+    }
+  });
+
+  it("accepts a message exactly at the component ceiling", () => {
+    const root = node("#root");
+    for (let rowIndex = 0; rowIndex < 5; rowIndex += 1) {
+      const row = child(root, "actionRow", { id: `row-${rowIndex}` });
+      for (let index = 0; index < 5; index += 1) {
+        const button = child(row, "button");
+        button.customId = `button-${rowIndex}-${index}`;
+        appendText(button, "button");
+      }
+    }
+
+    expect(() => serializeMessage(root)).not.toThrow();
   });
 });

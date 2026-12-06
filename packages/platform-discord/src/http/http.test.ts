@@ -1,6 +1,11 @@
-import { MemoryStore, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
+import {
+  MemoryStore,
+  MessageSessionStore,
+  Reliability,
+  type MessageSessionStoreShape,
+} from "@arona/core";
 import { UiSchema } from "effect/ui";
-import { Effect, Option, Redacted, Schema } from "effect";
+import { Deferred, Effect, Exit, Option, Redacted, Schema } from "effect";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -12,6 +17,7 @@ import {
   createInteractionsHandler,
   RestModalFields,
   RestOptions,
+  type StoredResponse,
   verifyDiscordSignature,
 } from "./index";
 import { mountSessionMessage } from "../render";
@@ -234,6 +240,111 @@ describe("HTTP interactions", () => {
     expect(textOf(payload.data)).toBe("# Count: 1");
     expect(api.calls).toHaveLength(0);
     await Effect.runPromise(client.closeRoots);
+  });
+
+  it("processes a redelivered interaction once and replays its response", async () => {
+    let handled = 0;
+    const client: InteractionsClientShape = {
+      handleInteraction: (interaction) =>
+        Effect.gen(function* () {
+          handled += 1;
+          yield* interaction.reply({ components: [] });
+        }).pipe(Effect.ignoreCause),
+      closeRoots: Effect.void,
+      addRoot: () => {},
+      removeInteractionListener: () => {},
+    };
+    const dedupe = await Effect.runPromise(
+      Reliability.makeSingleFlight<string, StoredResponse, never>({
+        capacity: 10,
+        timeToLive: "1 minute",
+      }),
+    );
+    const handler = createInteractionsHandler({
+      client,
+      publicKey: publicHex,
+      dedupe,
+    });
+
+    const body = JSON.stringify({
+      id: "interaction-dedupe",
+      application_id: "app",
+      type: 2,
+      token: "interaction-token",
+      channel_id: "channel",
+      data: { name: "hello", options: [], resolved: {} },
+    });
+    const first = await runHandler(handler, signedRequest(body), api.apiBase);
+    const firstPayload = await first.json();
+    const second = await runHandler(handler, signedRequest(body), api.apiBase);
+
+    expect(await second.json()).toEqual(firstPayload);
+    expect(handled).toBe(1);
+    expect(api.calls).toHaveLength(0);
+  });
+
+  it("answers 429 when the admission gate is full", async () => {
+    const release = Deferred.makeUnsafe<void>();
+    const client: InteractionsClientShape = {
+      handleInteraction: () => Deferred.await(release),
+      closeRoots: Effect.void,
+      addRoot: () => {},
+      removeInteractionListener: () => {},
+    };
+    const gate = await Effect.runPromise(Reliability.makeGate({ concurrency: 1, capacity: 1 }));
+    const handler = createInteractionsHandler({
+      client,
+      publicKey: publicHex,
+      gate,
+    });
+    const body = (id: string) =>
+      JSON.stringify({
+        id,
+        application_id: "app",
+        type: 2,
+        token: "interaction-token",
+        channel_id: "channel",
+        data: { name: "hello", options: [], resolved: {} },
+      });
+
+    const first = runHandler(handler, signedRequest(body("interaction-busy")), api.apiBase);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const second = await runHandler(handler, signedRequest(body("interaction-shed")), api.apiBase);
+
+    expect(second.status).toBe(429);
+    expect(second.headers.get("retry-after")).toBe("1");
+
+    Deferred.doneUnsafe(release, Exit.void);
+    const firstResponse = await first;
+    expect(firstResponse.status).toBe(200);
+  });
+
+  it("answers a failed inline interaction with the failure reply", async () => {
+    const client: InteractionsClientShape = {
+      handleInteraction: () => Effect.die(new Error("component exploded")),
+      closeRoots: Effect.void,
+      addRoot: () => {},
+      removeInteractionListener: () => {},
+    };
+    const handler = createInteractionsHandler({ client, publicKey: publicHex });
+    const body = JSON.stringify({
+      id: "interaction-fails",
+      application_id: "app",
+      type: 2,
+      token: "interaction-token",
+      channel_id: "channel",
+      data: { name: "hello", options: [], resolved: {} },
+    });
+
+    const response = await runHandler(handler, signedRequest(body), api.apiBase);
+    const payload = (await response.json()) as {
+      type: number;
+      data?: { content?: string };
+    };
+
+    expect(response.status).toBe(200);
+    expect(payload.type).toBe(4);
+    expect(payload.data?.content).toContain("This interaction failed");
   });
 
   it("defers when the first frame misses its budget", async () => {

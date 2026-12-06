@@ -8,7 +8,7 @@ import type {
   SectionBlock,
   TextObject,
 } from "@slack/types";
-import { type BotNode, booleanValue, stringValue } from "@arona/core";
+import { type BotNode, Reliability, booleanValue, stringValue } from "@arona/core";
 
 const textOf = (node: BotNode): string => node.textContent();
 
@@ -102,9 +102,6 @@ const serializeActions = (node: BotNode): ActionsBlock => {
   if (elements.length === 0) {
     throw new Error(`Actions ${node.id} must contain at least one Button`);
   }
-  if (elements.length > 25) {
-    throw new Error(`Actions ${node.id} can contain at most 25 elements`);
-  }
 
   return {
     type: "actions",
@@ -118,9 +115,13 @@ const serializeDivider = (node: BotNode): DividerBlock => ({
   block_id: node.id,
 });
 
-/** Serializes a rendered Slack tree into Block Kit blocks. */
+/**
+ * Serializes a rendered Slack tree into Block Kit blocks and enforces Slack's
+ * message limits (at most 50 blocks, 25 elements per Actions block) before the
+ * payload can reach the Web API.
+ */
 export const serializeBlocks = (root: BotNode): ReadonlyArray<KnownBlock> =>
-  root.children.flatMap(serializeChild);
+  Reliability.assertRenderBudget("slack", root.children.flatMap(serializeChild));
 
 const invalidSectionChild = (child: BotNode): never => {
   throw new Error(`${child.tag} must be inside a Section, not a ${child.parent?.tag ?? "root"}`);
