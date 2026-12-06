@@ -1,10 +1,8 @@
-import { Effect } from "effect";
-import fs from "fs";
-import path from "path";
+import { Effect, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { HttpClient } from "effect/http";
 import {
   aronaDependencyVersions,
-  parseEnvFile,
-  readIfPresent,
   satisfiesEngines,
   type Platform,
   type ProjectInfo,
@@ -25,6 +23,10 @@ export interface DoctorInput {
   readonly project: ProjectInfo;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly envExampleKeys: ReadonlyArray<string>;
+  /** Whether a `.env` file exists in the project root. */
+  readonly hasEnvFile: boolean;
+  /** Migrations shipped by the installed Cloudflare store, or `undefined` when absent. */
+  readonly migrations: ReadonlyArray<string> | undefined;
   readonly nodeVersion: string;
   readonly engines: string;
   readonly cliVersion: string;
@@ -35,6 +37,8 @@ const REQUIRED_ENV: Readonly<Record<Exclude<Platform, "none">, ReadonlyArray<str
   slack: ["SLACK_BOT_TOKEN", "SLACK_APP_TOKEN"],
   both: ["DISCORD_APP_TOKEN", "DISCORD_APP_ID", "SLACK_BOT_TOKEN", "SLACK_APP_TOKEN"],
 };
+
+const REQUIRED_MIGRATIONS = ["0001_message_sessions.sql", "0002_session_leases.sql"] as const;
 
 const isSnowflake = (value: string): boolean => /^\d{17,20}$/.test(value);
 
@@ -70,12 +74,14 @@ export const checkProject = (input: DoctorInput): ReadonlyArray<Finding> => {
 
   add("ok", "project-manifest", `Project ${input.project.manifest.name ?? "(unnamed)"} found`);
 
-  if (!input.project.hasViteConfig) {
+  if (input.project.hasAlchemyConfig) {
+    add("ok", "deploy-config", "alchemy.run.ts found (no Vite config needed)");
+  } else if (!input.project.hasViteConfig) {
     add(
       "fail",
       "vite-config",
       "vite.config.ts is missing",
-      "arona dev builds the bot through the Arona Vite plugin.",
+      "arona dev builds a Vite bot through the Arona plugin.",
       "Restore the template's vite.config.ts, or scaffold a new app with `arona create <name>`.",
     );
   } else {
@@ -108,8 +114,7 @@ export const checkProject = (input: DoctorInput): ReadonlyArray<Finding> => {
 
   if (input.project.platform !== "none") {
     const required = REQUIRED_ENV[input.project.platform] ?? [];
-    const envFile = readIfPresent(path.join(input.root, ".env"));
-    if (envFile === undefined) {
+    if (!input.hasEnvFile) {
       add(
         "fail",
         "env-file",
@@ -131,7 +136,7 @@ export const checkProject = (input: DoctorInput): ReadonlyArray<Finding> => {
           `env-${key}`,
           `${key} is missing`,
           "The bot cannot authenticate without it.",
-          envFile === undefined
+          !input.hasEnvFile
             ? input.project.envExampleKeys.includes(key)
               ? `Run \`cp .env.example .env\`, then set ${key}.`
               : `Run \`touch .env\`, then add ${key}.`
@@ -191,7 +196,7 @@ export const checkProject = (input: DoctorInput): ReadonlyArray<Finding> => {
     }
 
     const missingFromEnv = input.envExampleKeys.filter((key) => input.env[key] === undefined);
-    if (envFile !== undefined && missingFromEnv.length > 0) {
+    if (input.hasEnvFile && missingFromEnv.length > 0) {
       add(
         "warn",
         "env-drift",
@@ -224,26 +229,34 @@ export const checkProject = (input: DoctorInput): ReadonlyArray<Finding> => {
     add("ok", "package-drift", `All @arona/* packages use ${concrete[0]}`);
   }
 
-  const storeVersion = versions["@arona/store-cloudflare"];
-  if (storeVersion !== undefined) {
-    const migrations = path.join(
-      input.root,
-      "node_modules",
-      "@arona",
-      "store-cloudflare",
-      "migrations",
-      "0001_message_sessions.sql",
-    );
-    if (!fs.existsSync(migrations)) {
+  if (versions["@arona/store-cloudflare"] !== undefined) {
+    const installed = input.migrations;
+    if (installed === undefined) {
       add(
         "warn",
         "schema-drift",
-        "@arona/store-cloudflare migrations are not installed",
-        `Expected ${migrations}. D1 deploys then run without the session schema.`,
-        "Run `pnpm install` (or your package manager's install) so the published migrations directory is present, then redeploy with `arona deploy`.",
+        "@arona/store-cloudflare has no installed migrations directory",
+        "A D1 deploy then runs without the session schema.",
+        "Run `pnpm install` (or your package manager's install) so the published migrations directory is present, then run `arona deploy`.",
       );
     } else {
-      add("ok", "schema-drift", "D1 session migrations are present");
+      const missing = REQUIRED_MIGRATIONS.filter((file) => !installed.includes(file));
+      if (missing.length > 0) {
+        add(
+          "fail",
+          "schema-drift",
+          `D1 is missing ${missing.length} migration${missing.length === 1 ? "" : "s"}`,
+          `Installed: ${installed.join(", ") || "(none)"}. Required: ${REQUIRED_MIGRATIONS.join(", ")}.`,
+          "Upgrade @arona/store-cloudflare to a version that ships every migration, run `pnpm install`, then apply the schema with `arona deploy` or `wrangler d1 migrations apply`.",
+        );
+      } else {
+        add(
+          "ok",
+          "schema-drift",
+          `D1 migrations present: ${REQUIRED_MIGRATIONS.join(", ")}`,
+          "Applied migrations are checked by the deploy provider (Alchemy or Wrangler).",
+        );
+      }
     }
   }
 
@@ -252,8 +265,8 @@ export const checkProject = (input: DoctorInput): ReadonlyArray<Finding> => {
       "info",
       "limits-discord",
       "Discord limits",
-      "4,000 characters per message, 40 components per message, 5 components per action row, 100-character interaction ids.",
-      "Keep generated copy short and split large views into separate messages; arona doctor reports violations before Discord rejects them.",
+      "4,000 characters per message, 40 components per message, 5 components per action row, 100-character interaction ids. REST: 50 requests/second globally; per-route buckets are returned in X-RateLimit-* headers.",
+      "Keep generated copy short and split large views into separate messages; back off when X-RateLimit-Remaining reaches 0.",
     );
   }
   if (input.project.platform === "slack" || input.project.platform === "both") {
@@ -261,140 +274,162 @@ export const checkProject = (input: DoctorInput): ReadonlyArray<Finding> => {
       "info",
       "limits-slack",
       "Slack limits",
-      "50 blocks per message, 3,000 characters per section, 2,000 characters per button label.",
-      "Split long Block Kit views into sections or messages; Slack truncates or rejects oversized payloads.",
+      "50 blocks per message, 3,000 characters per section, 2,000 characters per button label. Web API methods are rate limited per method (tier 1-4); Socket Mode has its own connection limits.",
+      "Split long Block Kit views into sections or messages; handle HTTP 429 Retry-After for Web API calls.",
     );
   }
 
   return findings;
 };
 
-/** Loads `.env` without replacing values already present in the process. */
-export const loadEnv = (root: string): Record<string, string | undefined> => {
-  const file = readIfPresent(path.join(root, ".env"));
-  return {
-    ...(file === undefined ? {} : parseEnvFile(file)),
-    ...process.env,
-  };
-};
+const DiscordUserSchema = Schema.Struct({
+  username: Schema.optional(Schema.String),
+});
 
-const networkFinding = async (
-  id: string,
-  label: string,
-  run: () => Promise<Finding>,
-): Promise<Finding> => {
-  try {
-    return await run();
-  } catch (cause) {
-    return {
-      id,
-      severity: "warn",
-      title: `Could not verify ${label} online`,
-      detail: cause instanceof Error ? cause.message : String(cause),
-      fix: `Check your network, then run \`arona doctor --online\` again.`,
-    };
-  }
-};
+const DiscordApplicationSchema = Schema.Struct({
+  install_params: Schema.optional(
+    Schema.Struct({
+      scopes: Schema.optional(Schema.Array(Schema.String)),
+    }),
+  ),
+});
 
-const discordOnline = async (
+const SlackAuthSchema = Schema.Struct({
+  ok: Schema.Boolean,
+  error: Schema.optional(Schema.String),
+  team: Schema.optional(Schema.String),
+});
+
+const SlackConnectionSchema = Schema.Struct({
+  ok: Schema.Boolean,
+  error: Schema.optional(Schema.String),
+});
+
+const causeMessage = (cause: unknown): string =>
+  cause instanceof Error ? cause.message : String(cause);
+
+const onlineFailure = (id: string, label: string, cause: unknown): Finding => ({
+  id,
+  severity: "warn",
+  title: `Could not verify ${label} online`,
+  detail: causeMessage(cause),
+  fix: "Check your network, then run `arona doctor --online` again.",
+});
+
+const settle = <A, R>(effect: Effect.Effect<A, Finding, R>): Effect.Effect<A | Finding, never, R> =>
+  effect.pipe(
+    Effect.result,
+    Effect.map((result) => (result._tag === "Success" ? result.success : result.failure)),
+  );
+
+const discordOnline = Effect.fnUntraced(function* (
   env: Readonly<Record<string, string | undefined>>,
-): Promise<ReadonlyArray<Finding>> => {
+) {
   const token = env["DISCORD_APP_TOKEN"];
   if (token === undefined || token.trim() === "") return [];
-  const headers = { Authorization: `Bot ${token}` };
-  return [
-    await networkFinding("online-discord-token", "the Discord token", async () => {
-      const response = await fetch("https://discord.com/api/v10/users/@me", { headers });
-      if (response.status === 401) {
-        return {
-          id: "online-discord-token",
-          severity: "fail",
-          title: "Discord rejected DISCORD_APP_TOKEN",
-          detail: "The token is invalid or was reset.",
-          fix: "Reset the token in the Discord Developer Portal's Bot page and put the new value in .env.",
-        };
-      }
-      if (!response.ok) {
-        return {
-          id: "online-discord-token",
-          severity: "warn",
-          title: `Discord returned HTTP ${response.status} for the token check`,
-          fix: "Retry shortly; Discord may be rate limiting or unavailable.",
-        };
-      }
-      const body = (await response.json()) as { username?: string };
+  const headers = { authorization: `Bot ${token}` };
+
+  const tokenFinding = yield* Effect.gen(function* () {
+    const response = yield* HttpClient.get("https://discord.com/api/v10/users/@me", { headers });
+    if (response.status === 401) {
       return {
         id: "online-discord-token",
-        severity: "ok",
-        title: `Discord token works${body.username === undefined ? "" : ` (${body.username})`}`,
-      };
-    }),
-    await networkFinding("online-discord-app", "the Discord application", async () => {
-      const response = await fetch("https://discord.com/api/v10/applications/@me", { headers });
-      if (!response.ok) {
-        return {
-          id: "online-discord-app",
-          severity: "warn",
-          title: `Discord returned HTTP ${response.status} for the application check`,
-          fix: "Confirm the bot owns this application and the token has access to it.",
-        };
-      }
-      const body = (await response.json()) as {
-        install_params?: { scopes?: ReadonlyArray<string> };
-      };
-      const scopes = body.install_params?.scopes ?? [];
-      if (!scopes.includes("applications.commands")) {
-        return {
-          id: "online-discord-app",
-          severity: "fail",
-          title: "The Discord install link is missing the applications.commands scope",
-          detail:
-            scopes.length === 0
-              ? "No install parameters are configured."
-              : `Scopes: ${scopes.join(", ")}`,
-          fix: "Open Installation in the Discord Developer Portal, add bot and applications.commands, then reinstall the app.",
-        };
-      }
+        severity: "fail",
+        title: "Discord rejected DISCORD_APP_TOKEN",
+        detail: "The token is invalid or was reset.",
+        fix: "Reset the token in the Discord Developer Portal's Bot page and put the new value in .env.",
+      } satisfies Finding;
+    }
+    if (response.status !== 200) {
+      return {
+        id: "online-discord-token",
+        severity: "warn",
+        title: `Discord returned HTTP ${response.status} for the token check`,
+        fix: "Retry shortly; Discord may be rate limiting or unavailable.",
+      } satisfies Finding;
+    }
+    const body = yield* Schema.decodeUnknownEffect(DiscordUserSchema)(yield* response.json);
+    return {
+      id: "online-discord-token",
+      severity: "ok",
+      title: `Discord token works${body.username === undefined ? "" : ` (${body.username})`}`,
+    } satisfies Finding;
+  }).pipe(
+    Effect.mapError((cause) => onlineFailure("online-discord-token", "the Discord token", cause)),
+    settle,
+  );
+
+  const appFinding = yield* Effect.gen(function* () {
+    const response = yield* HttpClient.get("https://discord.com/api/v10/applications/@me", {
+      headers,
+    });
+    if (response.status !== 200) {
       return {
         id: "online-discord-app",
-        severity: "ok",
-        title: "Discord install scopes include applications.commands",
-      };
-    }),
-  ];
-};
+        severity: "warn",
+        title: `Discord returned HTTP ${response.status} for the application check`,
+        fix: "Confirm the bot owns this application and the token has access to it.",
+      } satisfies Finding;
+    }
+    const body = yield* Schema.decodeUnknownEffect(DiscordApplicationSchema)(yield* response.json);
+    const scopes = body.install_params?.scopes ?? [];
+    if (!scopes.includes("applications.commands")) {
+      return {
+        id: "online-discord-app",
+        severity: "fail",
+        title: "The Discord install link is missing the applications.commands scope",
+        detail:
+          scopes.length === 0
+            ? "No install parameters are configured."
+            : `Scopes: ${scopes.join(", ")}`,
+        fix: "Open Installation in the Discord Developer Portal, add bot and applications.commands, then reinstall the app.",
+      } satisfies Finding;
+    }
+    return {
+      id: "online-discord-app",
+      severity: "ok",
+      title: "Discord install scopes include applications.commands",
+    } satisfies Finding;
+  }).pipe(
+    Effect.mapError((cause) =>
+      onlineFailure("online-discord-app", "the Discord application", cause),
+    ),
+    settle,
+  );
 
-const slackOnline = async (
+  return [tokenFinding, appFinding];
+});
+
+const slackOnline = Effect.fnUntraced(function* (
   env: Readonly<Record<string, string | undefined>>,
-): Promise<ReadonlyArray<Finding>> => {
+) {
+  const findings: Finding[] = [];
   const botToken = env["SLACK_BOT_TOKEN"];
   const appToken = env["SLACK_APP_TOKEN"];
-  const findings: Finding[] = [];
 
   if (botToken !== undefined && botToken.trim() !== "") {
     findings.push(
-      await networkFinding("online-slack-bot", "the Slack bot token", async () => {
-        const response = await fetch("https://slack.com/api/auth.test", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${botToken}` },
+      yield* Effect.gen(function* () {
+        const response = yield* HttpClient.post("https://slack.com/api/auth.test", {
+          headers: { authorization: `Bearer ${botToken}` },
         });
-        const scopes = response.headers.get("x-oauth-scopes") ?? "";
-        if (!response.ok) {
+        if (response.status !== 200) {
           return {
             id: "online-slack-bot",
             severity: "warn",
             title: `Slack returned HTTP ${response.status} for auth.test`,
             fix: "Retry shortly; Slack may be rate limiting or unavailable.",
-          };
+          } satisfies Finding;
         }
-        const body = (await response.json()) as { ok?: boolean; error?: string; team?: string };
-        if (body.ok !== true) {
+        const scopes = response.headers["x-oauth-scopes"] ?? "";
+        const body = yield* Schema.decodeUnknownEffect(SlackAuthSchema)(yield* response.json);
+        if (!body.ok) {
           return {
             id: "online-slack-bot",
             severity: "fail",
             title: `Slack rejected SLACK_BOT_TOKEN (${body.error ?? "unknown error"})`,
             fix: "Copy the Bot User OAuth Token from Slack's OAuth & Permissions page into .env.",
-          };
+          } satisfies Finding;
         }
         const missing = ["chat:write", "commands"].filter(
           (scope) =>
@@ -411,56 +446,62 @@ const slackOnline = async (
             title: `The Slack bot token is missing ${missing.join(", ")}`,
             detail: `Granted scopes: ${scopes}`,
             fix: "Add the missing scopes on Slack's OAuth & Permissions page, then reinstall the app.",
-          };
+          } satisfies Finding;
         }
         return {
           id: "online-slack-bot",
           severity: "ok",
           title: `Slack bot token works${body.team === undefined ? "" : ` (${body.team})`}`,
-        };
-      }),
+        } satisfies Finding;
+      }).pipe(
+        Effect.mapError((cause) => onlineFailure("online-slack-bot", "the Slack bot token", cause)),
+        settle,
+      ),
     );
   }
 
   if (appToken !== undefined && appToken.trim() !== "") {
     findings.push(
-      await networkFinding("online-slack-app", "the Slack app token", async () => {
-        const response = await fetch("https://slack.com/api/apps.connections.open", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${appToken}` },
+      yield* Effect.gen(function* () {
+        const response = yield* HttpClient.post("https://slack.com/api/apps.connections.open", {
+          headers: { authorization: `Bearer ${appToken}` },
         });
-        const body = (await response.json()) as { ok?: boolean; error?: string };
-        if (body.ok !== true) {
+        const body = yield* Schema.decodeUnknownEffect(SlackConnectionSchema)(yield* response.json);
+        if (!body.ok) {
           return {
             id: "online-slack-app",
             severity: "fail",
             title: `Slack rejected SLACK_APP_TOKEN (${body.error ?? "unknown error"})`,
             fix: "Create an app-level token with connections:write on Slack's Basic Information page and update .env.",
-          };
+          } satisfies Finding;
         }
-        return { id: "online-slack-app", severity: "ok", title: "Slack app token works" };
-      }),
+        return {
+          id: "online-slack-app",
+          severity: "ok",
+          title: "Slack app token works",
+        } satisfies Finding;
+      }).pipe(
+        Effect.mapError((cause) => onlineFailure("online-slack-app", "the Slack app token", cause)),
+        settle,
+      ),
     );
   }
 
   return findings;
-};
+});
 
 /** Network checks that use the project's tokens, never persisting them. */
-export const checkOnline = (input: DoctorInput): Effect.Effect<ReadonlyArray<Finding>> => {
+export const checkOnline = Effect.fnUntraced(function* (input: DoctorInput) {
   const hasDiscordToken = (input.env["DISCORD_APP_TOKEN"] ?? "").trim() !== "";
   const hasSlackToken = (input.env["SLACK_BOT_TOKEN"] ?? "").trim() !== "";
-  if (input.project.platform === "none" || (!hasDiscordToken && !hasSlackToken)) {
-    return Effect.succeed([]);
+  if (input.project.platform === "none" || (!hasDiscordToken && !hasSlackToken)) return [];
+
+  const findings: Finding[] = [];
+  if (input.project.platform === "discord" || input.project.platform === "both") {
+    findings.push(...(yield* discordOnline(input.env)));
   }
-  return Effect.promise(async () => {
-    const findings: Finding[] = [];
-    if (input.project.platform === "discord" || input.project.platform === "both") {
-      findings.push(...(await discordOnline(input.env)));
-    }
-    if (input.project.platform === "slack" || input.project.platform === "both") {
-      findings.push(...(await slackOnline(input.env)));
-    }
-    return findings;
-  });
-};
+  if (input.project.platform === "slack" || input.project.platform === "both") {
+    findings.push(...(yield* slackOnline(input.env)));
+  }
+  return findings;
+}, Effect.provide(FetchHttpClient.layer));

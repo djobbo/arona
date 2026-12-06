@@ -1,3 +1,5 @@
+import { NodeServices } from "@effect/platform-node";
+import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import {
   aronaDependencyVersions,
@@ -75,8 +77,13 @@ describe("detectPlatform", () => {
 });
 
 describe("detectPackageManager", () => {
-  it("honours packageManager before lockfiles", () => {
-    expect(detectPackageManager("/tmp", { packageManager: "yarn@4.0.0" }).name).toBe("yarn");
+  it("honours packageManager before lockfiles", async () => {
+    const manager = await Effect.runPromise(
+      detectPackageManager("/tmp", { packageManager: "yarn@4.0.0" }).pipe(
+        Effect.provide(NodeServices.layer),
+      ),
+    );
+    expect(manager.name).toBe("yarn");
   });
 });
 

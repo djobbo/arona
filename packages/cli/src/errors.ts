@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 
 /**
  * A CLI operation failed in a way the command knows how to explain.
@@ -25,15 +25,4 @@ export const cliError = (message: string, cause?: unknown, fix?: string): CliErr
     message,
     cause: cause ?? new Error(message),
     ...(fix === undefined ? {} : { fix }),
-  });
-
-/** Wraps a promise that can fail into the CLI error channel. */
-export const attempt = <A>(
-  message: string,
-  run: () => Promise<A>,
-  fix?: string,
-): Effect.Effect<A, CliError> =>
-  Effect.tryPromise({
-    try: run,
-    catch: (cause) => cliError(message, cause, fix),
   });

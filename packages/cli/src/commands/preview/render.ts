@@ -1,6 +1,20 @@
+import { Schema } from "effect";
+
 export type PreviewPlatform = "discord" | "slack";
 
-type Json = Record<string, unknown>;
+type Json = Schema.Json;
+
+const isRecord = (value: Json | undefined): value is { readonly [key: string]: Json } =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const recordOf = (value: Json | undefined): { readonly [key: string]: Json } =>
+  isRecord(value) ? value : {};
+
+const arrayOf = (value: Json | undefined): ReadonlyArray<Json> =>
+  Array.isArray(value) ? value : [];
+
+const stringOf = (value: Json | undefined): string | undefined =>
+  typeof value === "string" && value !== "" ? value : undefined;
 
 const escapeHtml = (value: string): string =>
   value
@@ -20,10 +34,7 @@ const renderInline = (text: string): string => {
   return html.replace(/\n/g, "<br>");
 };
 
-const stringOf = (value: unknown): string | undefined =>
-  typeof value === "string" && value !== "" ? value : undefined;
-
-const buttonStyle = (style: unknown): string => {
+const buttonStyle = (style: Json | undefined): string => {
   switch (style) {
     case 1:
       return "primary";
@@ -36,20 +47,18 @@ const buttonStyle = (style: unknown): string => {
   }
 };
 
-const emojiOf = (value: unknown): string => {
+const emojiOf = (value: Json | undefined): string => {
   if (typeof value === "string") return value;
-  if (typeof value === "object" && value !== null) {
-    const name = (value as Json)["name"];
-    if (typeof name === "string") return name;
-  }
+  if (isRecord(value)) return stringOf(value["name"]) ?? "";
   return "";
 };
 
 const renderButton = (component: Json): string => {
-  const label = stringOf(component["label"]) ?? emojiOf(component["emoji"]);
-  const disabled = component["disabled"] === true;
-  const url = stringOf(component["url"]);
-  const style = buttonStyle(component["style"]);
+  const record = recordOf(component);
+  const label = stringOf(record["label"]) ?? emojiOf(record["emoji"]);
+  const disabled = record["disabled"] === true;
+  const url = stringOf(record["url"]);
+  const style = buttonStyle(record["style"]);
   const content = `<span>${renderInline(label)}</span>`;
   return url === undefined
     ? `<span class="button ${style}${disabled ? " disabled" : ""}">${content}</span>`
@@ -57,12 +66,12 @@ const renderButton = (component: Json): string => {
 };
 
 const renderDiscordComponent = (component: Json): string => {
-  const type = component["type"];
-  switch (type) {
-    case 1: {
-      const children = Array.isArray(component["components"]) ? component["components"] : [];
-      return `<div class="action-row">${children.map(renderDiscordComponent).join("")}</div>`;
-    }
+  const record = recordOf(component);
+  switch (record["type"]) {
+    case 1:
+      return `<div class="action-row">${arrayOf(record["components"])
+        .map(renderDiscordComponent)
+        .join("")}</div>`;
     case 2:
       return renderButton(component);
     case 3:
@@ -70,78 +79,93 @@ const renderDiscordComponent = (component: Json): string => {
     case 6:
     case 7:
     case 8: {
-      const placeholder = stringOf(component["placeholder"]) ?? "Select an option";
-      const options = Array.isArray(component["options"]) ? component["options"] : [];
+      const placeholder = stringOf(record["placeholder"]) ?? "Select an option";
+      const options = arrayOf(record["options"]);
       return `<div class="select"><span>${escapeHtml(placeholder)}</span><span class="chevron">▾</span>${
         options.length === 0
           ? ""
           : `<div class="select-options">${options
-              .map((option) => {
-                const record = option as Json;
-                return `<div>${renderInline(stringOf(record["label"]) ?? "")}</div>`;
-              })
+              .map((option) => renderInline(stringOf(recordOf(option)["label"]) ?? ""))
               .join("")}</div>`
       }</div>`;
     }
     case 9: {
-      const children = Array.isArray(component["components"]) ? component["components"] : [];
-      const accessory = component["accessory"];
-      return `<div class="section"><div class="section-text">${children
+      const accessory = record["accessory"];
+      return `<div class="section"><div class="section-text">${arrayOf(record["components"])
         .map(renderDiscordComponent)
         .join("")}</div>${
-        typeof accessory === "object" && accessory !== null
-          ? `<div class="section-accessory">${renderDiscordComponent(accessory as Json)}</div>`
+        isRecord(accessory)
+          ? `<div class="section-accessory">${renderDiscordComponent(accessory)}</div>`
           : ""
       }</div>`;
     }
     case 10:
-      return `<div class="text">${renderInline(stringOf(component["content"]) ?? "")}</div>`;
+      return `<div class="text">${renderInline(stringOf(record["content"]) ?? "")}</div>`;
     case 11: {
-      const media = component["media"] as Json | undefined;
-      const url = media === undefined ? undefined : stringOf(media["url"]);
+      const media = recordOf(record["media"]);
+      const url = stringOf(media["url"]);
       return url === undefined
         ? ""
-        : `<img class="thumbnail" src="${escapeHtml(url)}" alt="${escapeHtml(stringOf(media?.["description"]) ?? "")}">`;
+        : `<img class="thumbnail" src="${escapeHtml(url)}" alt="${escapeHtml(stringOf(media["description"]) ?? "")}">`;
     }
-    case 12: {
-      const items = Array.isArray(component["items"]) ? component["items"] : [];
-      return `<div class="gallery">${items
-        .map((item) => renderDiscordComponent(item as Json))
+    case 12:
+      return `<div class="gallery">${arrayOf(record["items"])
+        .map(renderDiscordComponent)
         .join("")}</div>`;
-    }
     case 13: {
-      const file = component["file"] as Json | undefined;
-      const url = file === undefined ? undefined : stringOf(file["url"]);
-      return `<div class="file">📎 ${escapeHtml(url ?? "attachment")}</div>`;
+      const file = recordOf(record["file"]);
+      const url = stringOf(file["url"]) ?? stringOf(file["name"]) ?? "attachment";
+      return `<div class="file">📎 ${escapeHtml(url)}</div>`;
     }
     case 14:
       return '<hr class="separator">';
     case 17: {
-      const children = Array.isArray(component["components"]) ? component["components"] : [];
-      const accent = component["accent_color"];
+      const accent = record["accent_color"];
       const border =
         typeof accent === "number"
           ? ` style="border-left:4px solid #${accent.toString(16).padStart(6, "0")}"`
           : "";
-      return `<div class="container"${border}>${children.map(renderDiscordComponent).join("")}</div>`;
+      return `<div class="container"${border}>${arrayOf(record["components"])
+        .map(renderDiscordComponent)
+        .join("")}</div>`;
     }
     default:
-      return `<pre class="unknown">${escapeHtml(JSON.stringify(component, null, 2))}</pre>`;
+      return `<pre class="unknown">${escapeHtml(JSON.stringify(record, null, 2))}</pre>`;
   }
 };
 
+const textBlock = (value: Json | undefined): string => {
+  if (!isRecord(value)) return "";
+  return renderInline(stringOf(value["text"]) ?? "");
+};
+
+const renderSlackButton = (element: Json): string => {
+  const record = recordOf(element);
+  if (record["type"] !== "button") {
+    return `<pre class="unknown">${escapeHtml(JSON.stringify(record, null, 2))}</pre>`;
+  }
+  const text = record["text"];
+  const label = isRecord(text) ? (stringOf(text["text"]) ?? "") : (stringOf(record["label"]) ?? "");
+  const style =
+    record["style"] === "primary"
+      ? "primary"
+      : record["style"] === "danger"
+        ? "danger"
+        : "secondary";
+  const url = stringOf(record["url"]);
+  return url === undefined
+    ? `<span class="button ${style}">${renderInline(label)}</span>`
+    : `<a class="button ${style} link" href="${escapeHtml(url)}" rel="noreferrer">${renderInline(label)}</a>`;
+};
+
 const renderSlackBlock = (block: Json): string => {
-  const type = block["type"];
-  const textBlock = (value: unknown): string => {
-    if (typeof value !== "object" || value === null) return "";
-    const record = value as Json;
-    return renderInline(stringOf(record["text"]) ?? "");
-  };
+  const record = recordOf(block);
+  const type = record["type"];
   switch (type) {
     case "section": {
-      const accessory = block["accessory"] as Json | undefined;
-      const fields = Array.isArray(block["fields"]) ? block["fields"] : [];
-      return `<div class="section">${textBlock(block["text"])}${
+      const accessory = record["accessory"];
+      const fields = arrayOf(record["fields"]);
+      return `<div class="section">${textBlock(record["text"])}${
         fields.length === 0
           ? ""
           : `<div class="fields">${fields
@@ -149,70 +173,41 @@ const renderSlackBlock = (block: Json): string => {
               .map((field) => `<div>${field}</div>`)
               .join("")}</div>`
       }${
-        accessory?.type === "button"
+        isRecord(accessory) && accessory["type"] === "button"
           ? `<div class="section-accessory">${renderSlackButton(accessory)}</div>`
           : ""
       }</div>`;
     }
-    case "actions": {
-      const elements = Array.isArray(block["elements"]) ? block["elements"] : [];
-      return `<div class="action-row">${elements
-        .map((element) => renderSlackButton(element as Json))
+    case "actions":
+      return `<div class="action-row">${arrayOf(record["elements"])
+        .map(renderSlackButton)
         .join("")}</div>`;
-    }
     case "divider":
       return '<hr class="separator">';
     case "header":
-      return `<h2>${textBlock(block["text"])}</h2>`;
-    case "context": {
-      const elements = Array.isArray(block["elements"]) ? block["elements"] : [];
-      return `<div class="context">${elements.map((element) => textBlock(element)).join(" ")}</div>`;
-    }
+      return `<h2>${textBlock(record["text"])}</h2>`;
+    case "context":
+      return `<div class="context">${arrayOf(record["elements"]).map(textBlock).join(" ")}</div>`;
     case "image": {
-      const url = stringOf(block["image_url"]);
+      const url = stringOf(record["image_url"]);
       return url === undefined
         ? ""
-        : `<img class="gallery-image" src="${escapeHtml(url)}" alt="${escapeHtml(stringOf(block["alt_text"]) ?? "")}">`;
+        : `<img class="gallery-image" src="${escapeHtml(url)}" alt="${escapeHtml(stringOf(record["alt_text"]) ?? "")}">`;
     }
     default:
-      return `<pre class="unknown">${escapeHtml(JSON.stringify(block, null, 2))}</pre>`;
+      return `<pre class="unknown">${escapeHtml(JSON.stringify(record, null, 2))}</pre>`;
   }
-};
-
-const renderSlackButton = (element: Json): string => {
-  if (element["type"] !== "button") {
-    return `<pre class="unknown">${escapeHtml(JSON.stringify(element, null, 2))}</pre>`;
-  }
-  const text = element["text"];
-  const label =
-    typeof text === "object" && text !== null
-      ? (stringOf((text as Json)["text"]) ?? "")
-      : (stringOf(element["label"]) ?? "");
-  const style =
-    element["style"] === "primary"
-      ? "primary"
-      : element["style"] === "danger"
-        ? "danger"
-        : "secondary";
-  const url = stringOf(element["url"]);
-  return url === undefined
-    ? `<span class="button ${style}">${renderInline(label)}</span>`
-    : `<a class="button ${style} link" href="${escapeHtml(url)}" rel="noreferrer">${renderInline(label)}</a>`;
 };
 
 /** Renders a platform snapshot into the inert preview page body. */
-export const renderPreviewBody = (platform: PreviewPlatform, snapshot: unknown): string => {
+export const renderPreviewBody = (platform: PreviewPlatform, snapshot: Json): string => {
   if (platform === "discord") {
-    const record = (snapshot ?? {}) as Json;
-    const components = Array.isArray(record["components"]) ? record["components"] : [];
-    return `<div class="message discord">${components
-      .map((component) => renderDiscordComponent(component as Json))
+    const record = recordOf(snapshot);
+    return `<div class="message discord">${arrayOf(record["components"])
+      .map(renderDiscordComponent)
       .join("")}</div>`;
   }
-  const blocks = Array.isArray(snapshot) ? snapshot : [];
-  return `<div class="message slack">${blocks
-    .map((block) => renderSlackBlock(block as Json))
-    .join("")}</div>`;
+  return `<div class="message slack">${arrayOf(snapshot).map(renderSlackBlock).join("")}</div>`;
 };
 
 const platformStyles: Readonly<Record<PreviewPlatform, string>> = {
@@ -270,7 +265,7 @@ const baseStyles = `
 export const renderPreviewHtml = (options: {
   readonly platform: PreviewPlatform;
   readonly component: string;
-  readonly snapshot: unknown;
+  readonly snapshot: Json;
 }): string => `<!doctype html>
 <html lang="en">
 <head>

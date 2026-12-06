@@ -1,13 +1,14 @@
 import { DevToolsServer } from "@effect/ui-devtools/node";
-import fs from "fs-extra";
-import path from "path";
-import { pathToFileURL } from "url";
-import { Effect, Layer, Option } from "effect";
+import { layer as aronaDevtools } from "@arona/devtools";
+import { DiscordHost } from "@arona/platform-discord";
+import { SlackHost } from "@arona/platform-slack";
+import { Cause, Deferred, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
+import { Renderer, type Component } from "effect/ui";
+import { bundleComponent, asProps, type PreviewComponent } from "./build";
 import { Argument, Command, Flag } from "effect/cli";
-import { cliError } from "../../errors";
+import { cliError, type CliError } from "../../errors";
 import { inspectProject, projectRoot } from "../../project";
-import { buildPreviewRunner, previewEntry } from "./build";
-import { renderPreviewHtml, type PreviewPlatform } from "./render";
+import { renderPreviewHtml } from "./render";
 import { withPreviewServer } from "./server";
 
 const file = Argument.String("file").pipe(
@@ -36,23 +37,87 @@ const port = Flag.Int("port").pipe(
 
 const devtoolsPort = Flag.Int("devtools-port").pipe(
   Flag.withDefault(DevToolsServer.defaultPort),
-  Flag.withDescription("Port for the optional DevTools server and viewer."),
+  Flag.withDescription("Port for the DevTools server and viewer."),
 );
 
 const cwd = Flag.String("cwd").pipe(Flag.withDefault("."));
 
-const parseProps = (raw: string): Effect.Effect<unknown, import("../../errors").CliError> => {
-  try {
-    return Effect.succeed(JSON.parse(raw) as unknown);
-  } catch (cause) {
-    return Effect.fail(
-      cliError(
-        "Could not parse --props as JSON",
-        cause,
-        `Pass a JSON object, for example: arona preview src/counter.ts --props '{"start":5}'.`,
+const PropsSchema = Schema.fromJsonString(Schema.Json);
+
+type PreviewSnapshot = Deferred.Deferred<Schema.Json, CliError>;
+
+const capture = Effect.fnUntraced(function* (snapshot: PreviewSnapshot, value: unknown) {
+  const captured = yield* Schema.decodeUnknownEffect(Schema.Json)(value).pipe(
+    Effect.mapError((cause) =>
+      cliError("The component produced a snapshot preview cannot encode", cause),
+    ),
+  );
+  yield* Deferred.succeed(snapshot, captured);
+});
+
+const discordPreview = (
+  component: PreviewComponent,
+  props: Component.PropsInput<unknown>,
+  devtoolsUrl: string,
+  snapshot: PreviewSnapshot,
+): Effect.Effect<never, CliError> => {
+  const host = new DiscordHost({ prefix: "preview" });
+  return Effect.scoped(
+    Effect.gen(function* () {
+      yield* Renderer.mount(component, props, host.container);
+      const current = host.snapshot();
+      yield* capture(snapshot, { components: current.components });
+      return yield* Effect.never;
+    }),
+  ).pipe(
+    Effect.provide(
+      Layer.merge(
+        DiscordHost.layerFrom(host),
+        aronaDevtools({ server: devtoolsUrl, host: "server" }),
       ),
-    );
-  }
+    ),
+    Effect.onError((cause) =>
+      Deferred.fail(
+        snapshot,
+        cliError(
+          `Could not mount the preview component: ${String(Cause.squash(cause))}`,
+          Cause.squash(cause),
+        ),
+      ),
+    ),
+  );
+};
+
+const slackPreview = (
+  component: PreviewComponent,
+  props: Component.PropsInput<unknown>,
+  devtoolsUrl: string,
+  snapshot: PreviewSnapshot,
+): Effect.Effect<never, CliError> => {
+  const host = new SlackHost({ prefix: "preview" });
+  return Effect.scoped(
+    Effect.gen(function* () {
+      yield* Renderer.mount(component, props, host.container);
+      yield* capture(snapshot, host.snapshot());
+      return yield* Effect.never;
+    }),
+  ).pipe(
+    Effect.provide(
+      Layer.merge(
+        SlackHost.layerFrom(host),
+        aronaDevtools({ server: devtoolsUrl, host: "server" }),
+      ),
+    ),
+    Effect.onError((cause) =>
+      Deferred.fail(
+        snapshot,
+        cliError(
+          `Could not mount the preview component: ${String(Cause.squash(cause))}`,
+          Cause.squash(cause),
+        ),
+      ),
+    ),
+  );
 };
 
 export const previewCommand = Command.make(
@@ -61,8 +126,9 @@ export const previewCommand = Command.make(
   ({ file, platform, export: exportName, props, port, devtoolsPort, cwd }) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const root = projectRoot(cwd);
-        const project = inspectProject(root);
+        const pathService = yield* Path.Path;
+        const root = yield* projectRoot(cwd);
+        const project = yield* inspectProject(root);
         if (project.manifest === null) {
           return yield* cliError(
             `No package.json found in ${root}`,
@@ -71,8 +137,9 @@ export const previewCommand = Command.make(
           );
         }
 
-        const componentFile = path.resolve(root, file);
-        if (!fs.existsSync(componentFile)) {
+        const componentFile = pathService.resolve(root, file);
+        const fileSystem = yield* FileSystem.FileSystem;
+        if (!(yield* fileSystem.exists(componentFile).pipe(Effect.orElseSucceed(() => false)))) {
           return yield* cliError(
             `${componentFile} does not exist`,
             new Error("Missing component file"),
@@ -80,11 +147,15 @@ export const previewCommand = Command.make(
           );
         }
 
-        const parsedProps = yield* parseProps(props);
-        const exportNameValue = Option.getOrUndefined(exportName);
-        const hasDevtools =
-          project.manifest.dependencies?.["@arona/devtools"] !== undefined ||
-          project.manifest.devDependencies?.["@arona/devtools"] !== undefined;
+        const parsedProps = yield* Schema.decodeEffect(PropsSchema)(props).pipe(
+          Effect.mapError((cause) =>
+            cliError(
+              "Could not parse --props as JSON",
+              cause,
+              `Pass a JSON object, for example: arona preview src/counter.ts --props '{"start":5}'.`,
+            ),
+          ),
+        );
 
         const devtoolsUrl = DevToolsServer.url({ port: devtoolsPort });
         yield* Layer.build(DevToolsServer.layer({ port: devtoolsPort })).pipe(
@@ -97,37 +168,34 @@ export const previewCommand = Command.make(
           ),
         );
 
-        const runner = yield* Effect.acquireRelease(
-          buildPreviewRunner(
-            root,
-            previewEntry({
-              componentUrl: pathToFileURL(componentFile).href,
-              platform: platform as PreviewPlatform,
-              props: parsedProps,
-              ...(exportNameValue === undefined ? {} : { exportName: exportNameValue }),
-              ...(hasDevtools ? { devtoolsUrl } : {}),
-            }),
-          ),
-          (running) => Effect.promise(() => running.stop()),
+        const component = yield* bundleComponent(
+          root,
+          componentFile,
+          Option.getOrUndefined(exportName),
         );
 
-        const componentName = path.basename(componentFile, path.extname(componentFile));
+        const snapshot = yield* Deferred.make<Schema.Json, CliError>();
+        yield* Effect.forkScoped(
+          platform === "discord"
+            ? discordPreview(component, asProps(parsedProps), devtoolsUrl, snapshot)
+            : slackPreview(component, asProps(parsedProps), devtoolsUrl, snapshot),
+        );
+        const captured = yield* Deferred.await(snapshot);
+        const componentName = pathService.basename(
+          componentFile,
+          pathService.extname(componentFile),
+        );
         const html = renderPreviewHtml({
-          platform: runner.platform,
+          platform,
           component: componentName,
-          snapshot: runner.snapshot,
+          snapshot: captured,
         });
 
-        yield* withPreviewServer(port, html, runner.snapshot, (server) =>
+        yield* withPreviewServer(port, html, captured, (server) =>
           Effect.gen(function* () {
             yield* Effect.log(`Arona preview: ${server.url}`);
             yield* Effect.log(`Arona DevTools: ${devtoolsUrl}`);
             yield* Effect.log(`Arona DevTools MCP: ${devtoolsUrl}/mcp`);
-            if (!hasDevtools) {
-              yield* Effect.log(
-                "DevTools streaming is off because the project does not depend on @arona/devtools; the preview page is fully self-contained.",
-              );
-            }
             yield* Effect.log("Press Ctrl-C to stop the preview.");
             return yield* Effect.never;
           }),

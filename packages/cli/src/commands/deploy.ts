@@ -26,8 +26,8 @@ const extra = Argument.String("args").pipe(Argument.variadic({ min: 0 }));
 
 export const deployCommand = Command.make("deploy", { cwd, extra }, ({ cwd, extra }) =>
   Effect.gen(function* () {
-    const root = projectRoot(cwd);
-    const project = inspectProject(root);
+    const root = yield* projectRoot(cwd);
+    const project = yield* inspectProject(root);
     if (project.manifest === null) {
       return yield* cliError(
         `No package.json found in ${root}`,
@@ -52,7 +52,7 @@ export const deployCommand = Command.make("deploy", { cwd, extra }, ({ cwd, extr
       return;
     }
 
-    const binary = resolveBinary(root, target.binary);
+    const binary = yield* resolveBinary(root, target.binary);
     if (binary === undefined) {
       return yield* cliError(
         `${target.binary} is not installed in this project`,

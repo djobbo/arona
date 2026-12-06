@@ -1,11 +1,12 @@
 import { Effect } from "effect";
 import { Command } from "effect/cli";
-import { PACKAGE_VERSION, createCommand } from "./commands/create";
+import { createCommand } from "./commands/create";
 import { deployCommand } from "./commands/deploy";
 import { devCommand } from "./commands/dev";
 import { doctorCommand } from "./commands/doctor";
 import { previewCommand } from "./commands/preview";
-import { CliError } from "./errors";
+import { CliError, cliError } from "./errors";
+import { packageManifest } from "./paths";
 
 /** The `arona` command tree. */
 export const command = Command.make("arona").pipe(
@@ -28,9 +29,14 @@ const reportCliError = (error: CliError): Effect.Effect<void> =>
   });
 
 /** The `arona` entry point. */
-export const main: Effect.Effect<void, Error, Command.Environment> = Effect.suspend(() =>
-  Command.runWith(command, { version: PACKAGE_VERSION })(process.argv.slice(2)),
-).pipe(Effect.catchIf((error): error is CliError => error instanceof CliError, reportCliError));
+export const main: Effect.Effect<void, Error, Command.Environment> = Effect.gen(function* () {
+  const manifest = yield* packageManifest(import.meta.url).pipe(
+    Effect.mapError((cause) => cliError("Could not read the @arona/cli manifest", cause)),
+  );
+  return yield* Command.runWith(command, { version: manifest.version ?? "0.0.0" })(
+    process.argv.slice(2),
+  );
+}).pipe(Effect.catchIf((error): error is CliError => error instanceof CliError, reportCliError));
 
 export { CliError, cliError } from "./errors";
 export { createCommand } from "./commands/create";

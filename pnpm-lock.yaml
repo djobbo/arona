@@ -512,18 +512,30 @@ importers:
 
   packages/cli:
     dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      '@arona/devtools':
+        specifier: workspace:*
+        version: link:../devtools
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../platform-discord
+      '@arona/platform-slack':
+        specifier: workspace:*
+        version: link:../platform-slack
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0)
       '@effect/ui-devtools':
         specifier: 'catalog:'
         version: 4.2.0(patch_hash=22ad36757502fa25e2f69f989407a44f88b662bd43bf8e2ab85ffa126d8e1eef)(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
+      dotenv:
+        specifier: ^16.5.0
+        version: 16.6.1
       effect:
         specifier: 'catalog:'
         version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
-      fs-extra:
-        specifier: ^11.2.0
-        version: 11.4.1
       vite:
         specifier: 'catalog:'
         version: '@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(jiti@2.7.0)(typescript@5.9.3)(yaml@2.9.1)'
@@ -534,6 +546,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
+      fs-extra:
+        specifier: ^11.2.0
+        version: 11.4.1
       typescript:
         specifier: 'catalog:'
         version: 5.9.3

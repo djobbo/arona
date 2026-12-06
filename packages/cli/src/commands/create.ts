@@ -1,39 +1,58 @@
-import fs from "fs-extra";
-import path from "path";
-import { Effect, Option } from "effect";
+import { Effect, FileSystem, Option, Path, Schema } from "effect";
 import { Argument, Command, Flag, Prompt } from "effect/cli";
-import { attempt, cliError, type CliError } from "../errors";
-import { findPackageRoot, packageManifest } from "../paths";
-import { detectPackageManager, projectRoot, type PackageManagerName } from "../project";
+import type { ChildProcessSpawner } from "effect/process";
+import { cliError, type CliError } from "../errors";
+import { templatesDirectory } from "../paths";
+import {
+  detectPackageManager,
+  managerFor,
+  PackageJsonSchema,
+  PackageManagerNameSchema,
+  projectRoot,
+  type PackageJson,
+  type PackageManagerName,
+} from "../project";
 import { runChecked } from "../process";
-
-export const PACKAGE_VERSION = packageManifest(import.meta.url).version ?? "0.0.0";
 
 interface Template {
   readonly name: string;
   readonly description: string;
 }
 
-const templatesDirectory = (): string => path.join(findPackageRoot(import.meta.url), "templates");
+const TemplateManifestSchema = Schema.Struct({
+  description: Schema.optional(Schema.String),
+});
 
-export const listTemplates = (directory: string): ReadonlyArray<Template> => {
-  if (!fs.existsSync(directory)) {
-    throw new Error(
-      "The bundled templates are missing. Reinstall the arona package, or run `pnpm build` in the repository.",
+export const listTemplates = Effect.fnUntraced(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if (!(yield* fs.exists(directory).pipe(Effect.orElseSucceed(() => false)))) {
+    return yield* cliError(
+      "The bundled templates are missing",
+      new Error(`Missing ${directory}`),
+      "Reinstall @arona/cli, or run `pnpm build` in the repository.",
     );
   }
-  return fs
-    .readdirSync(directory)
-    .filter((entry) => fs.statSync(path.join(directory, entry)).isDirectory())
-    .sort()
-    .map((name) => {
-      const manifestPath = path.join(directory, name, "package.json");
-      const description = fs.existsSync(manifestPath)
-        ? (fs.readJsonSync(manifestPath) as { description?: string }).description
-        : undefined;
-      return { name, description: description ?? name };
-    });
-};
+
+  const entries = yield* fs
+    .readDirectory(directory)
+    .pipe(Effect.mapError((cause) => cliError("Could not read the templates directory", cause)));
+  const templates: Template[] = [];
+  for (const name of entries.sort()) {
+    const templatePath = path.join(directory, name);
+    const info = yield* fs.stat(templatePath).pipe(Effect.option);
+    if (info._tag === "None" || info.value.type !== "Directory") continue;
+
+    const manifestPath = path.join(templatePath, "package.json");
+    const manifest = (yield* fs.exists(manifestPath).pipe(Effect.orElseSucceed(() => false)))
+      ? yield* Schema.decodeEffect(Schema.fromJsonString(TemplateManifestSchema))(
+          yield* fs.readFileString(manifestPath).pipe(Effect.orElseSucceed(() => "{}")),
+        ).pipe(Effect.orElseSucceed(() => ({ description: undefined })))
+      : { description: undefined };
+    templates.push({ name, description: manifest.description ?? name });
+  }
+  return templates;
+});
 
 const substituteReadme = (
   content: string,
@@ -61,76 +80,95 @@ export interface ScaffoldOptions {
 }
 
 /** Copies one template and rewrites its package name and README placeholders. */
-export const scaffold = (options: ScaffoldOptions): Effect.Effect<void, CliError> =>
-  Effect.gen(function* () {
-    const targetPath = path.resolve(options.target);
+export const scaffold = Effect.fnUntraced(function* (
+  options: ScaffoldOptions,
+): Effect.fn.Return<
+  void,
+  CliError,
+  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const targetPath = path.resolve(options.target);
 
-    if (fs.existsSync(targetPath)) {
-      return yield* cliError(
-        `${targetPath} already exists`,
-        new Error("Target directory exists"),
-        "Pick another project name, or remove the directory first.",
-      );
-    }
-
-    const templatePath = path.join(options.templatesDirectory, options.template);
-    if (!fs.existsSync(templatePath)) {
-      return yield* cliError(
-        `Template "${options.template}" does not exist`,
-        new Error("Missing template"),
-        "Run `arona create <name> --template <template>` with one of the bundled templates.",
-      );
-    }
-
-    yield* Effect.log("Creating your Arona app...");
-    yield* attempt("Could not create the project directory", () => fs.mkdir(targetPath));
-    yield* attempt("Could not copy the template", () => fs.copy(templatePath, targetPath));
-
-    const packageJsonPath = path.join(targetPath, "package.json");
-    if (fs.existsSync(packageJsonPath)) {
-      const manifest = (yield* attempt("Could not read package.json", () =>
-        fs.readJson(packageJsonPath),
-      )) as Record<string, unknown>;
-      manifest["name"] = path.basename(targetPath);
-      yield* attempt("Could not write package.json", () =>
-        fs.writeJson(packageJsonPath, manifest, { spaces: 2 }),
-      );
-    }
-
-    const readmePath = path.join(targetPath, "README.md");
-    if (fs.existsSync(readmePath)) {
-      const content = (yield* attempt("Could not read README.md", () =>
-        fs.readFile(readmePath, "utf8"),
-      )) as string;
-      const manager = detectPackageManager(targetPath, null);
-      yield* attempt("Could not write README.md", () =>
-        fs.writeFile(
-          readmePath,
-          substituteReadme(
-            content,
-            path.basename(targetPath),
-            manager.install,
-            devInstruction(manager.name),
-          ),
-        ),
-      );
-    }
-
-    if (options.install) {
-      yield* Effect.log(`Installing dependencies with ${options.packageManager}...`);
-      const manager = detectPackageManager(targetPath, null);
-      yield* runChecked(manager.installArgv, { cwd: targetPath }, "Dependency install");
-    }
-
-    yield* Effect.log(`Project created at ${targetPath}`);
-    yield* Effect.log("Next steps:");
-    const relative = path.relative(process.cwd(), targetPath);
-    yield* Effect.log(
-      `  cd ${relative === "" || relative.startsWith("..") ? targetPath : relative}`,
+  if (yield* fs.exists(targetPath).pipe(Effect.orElseSucceed(() => false))) {
+    return yield* cliError(
+      `${targetPath} already exists`,
+      new Error("Target directory exists"),
+      "Pick another project name, or remove the directory first.",
     );
-    yield* Effect.log(`  ${devInstruction(options.packageManager)}`);
-    yield* Effect.log("Happy coding! 🚀");
-  });
+  }
+
+  const templatePath = path.join(options.templatesDirectory, options.template);
+  if (!(yield* fs.exists(templatePath).pipe(Effect.orElseSucceed(() => false)))) {
+    return yield* cliError(
+      `Template "${options.template}" does not exist`,
+      new Error("Missing template"),
+      "Run `arona create <name> --template <template>` with one of the bundled templates.",
+    );
+  }
+
+  yield* Effect.log("Creating your Arona app...");
+  yield* fs
+    .makeDirectory(targetPath)
+    .pipe(
+      Effect.mapError((cause) =>
+        cliError(
+          "Could not create the project directory",
+          cause,
+          "Check the parent directory permissions.",
+        ),
+      ),
+    );
+  yield* fs
+    .copy(templatePath, targetPath)
+    .pipe(Effect.mapError((cause) => cliError("Could not copy the template", cause)));
+
+  const packageJsonPath = path.join(targetPath, "package.json");
+  if (yield* fs.exists(packageJsonPath).pipe(Effect.orElseSucceed(() => false))) {
+    const manifest = yield* Schema.decodeEffect(Schema.fromJsonString(PackageJsonSchema))(
+      yield* fs
+        .readFileString(packageJsonPath)
+        .pipe(Effect.mapError((cause) => cliError("Could not read package.json", cause))),
+    ).pipe(Effect.mapError((cause) => cliError("Could not decode package.json", cause)));
+    const renamed: PackageJson = { ...manifest, name: path.basename(targetPath) };
+    yield* fs
+      .writeFileString(packageJsonPath, `${JSON.stringify(renamed, null, 2)}\n`)
+      .pipe(Effect.mapError((cause) => cliError("Could not write package.json", cause)));
+  }
+
+  const readmePath = path.join(targetPath, "README.md");
+  if (yield* fs.exists(readmePath).pipe(Effect.orElseSucceed(() => false))) {
+    const content = yield* fs
+      .readFileString(readmePath)
+      .pipe(Effect.mapError((cause) => cliError("Could not read README.md", cause)));
+    const manager = managerFor(options.packageManager);
+    yield* fs
+      .writeFileString(
+        readmePath,
+        substituteReadme(
+          content,
+          path.basename(targetPath),
+          manager.install,
+          devInstruction(manager.name),
+        ),
+      )
+      .pipe(Effect.mapError((cause) => cliError("Could not write README.md", cause)));
+  }
+
+  if (options.install) {
+    const manager = managerFor(options.packageManager);
+    yield* Effect.log(`Installing dependencies with ${manager.name}...`);
+    yield* runChecked(manager.installArgv, { cwd: targetPath }, "Dependency install");
+  }
+
+  yield* Effect.log(`Project created at ${targetPath}`);
+  yield* Effect.log("Next steps:");
+  const relative = path.relative(process.cwd(), targetPath);
+  yield* Effect.log(`  cd ${relative === "" || relative.startsWith("..") ? targetPath : relative}`);
+  yield* Effect.log(`  ${devInstruction(options.packageManager)}`);
+  yield* Effect.log("Happy coding! 🚀");
+});
 
 const name = Argument.String("name").pipe(Argument.optional);
 
@@ -178,14 +216,34 @@ const choose = (
     onSome: (value) => Effect.succeed(value),
   });
 
+const decodeManager = (value: string): Effect.Effect<PackageManagerName, CliError> =>
+  Schema.is(PackageManagerNameSchema)(value)
+    ? Effect.succeed(value)
+    : Effect.fail(
+        cliError(
+          `"${value}" is not a package manager`,
+          new Error("Unknown package manager"),
+          "Choose one of: npm, pnpm, yarn, bun.",
+        ),
+      );
+
 export const createCommand = Command.make(
   "create",
   { name, template, packageManager, install, cwd },
   ({ name, template, packageManager, install, cwd }) =>
     Effect.gen(function* () {
-      const root = projectRoot(cwd);
-      const directory = templatesDirectory();
-      const templates = listTemplates(directory);
+      const path = yield* Path.Path;
+      const root = yield* projectRoot(cwd);
+      const directory = yield* templatesDirectory(import.meta.url).pipe(
+        Effect.mapError((cause) =>
+          cliError(
+            "Could not locate the bundled templates",
+            cause,
+            "Reinstall @arona/cli, or run `pnpm build` in the repository.",
+          ),
+        ),
+      );
+      const templates = yield* listTemplates(directory);
       const templateNames = templates.map((entry) => entry.name);
 
       const projectName = yield* Option.match(name, {
@@ -230,7 +288,7 @@ export const createCommand = Command.make(
         );
       }
 
-      const detected = detectPackageManager(root);
+      const detected = yield* detectPackageManager(root);
       const pickedManager = yield* choose(
         packageManager,
         "Which package manager would you like to use?",
@@ -244,12 +302,13 @@ export const createCommand = Command.make(
             .map((entry) => ({ title: entry, value: entry })),
         ],
       );
+      const manager = yield* decodeManager(pickedManager);
 
       yield* scaffold({
         target,
         template: pickedTemplate,
         templatesDirectory: directory,
-        packageManager: pickedManager as PackageManagerName,
+        packageManager: manager,
         install,
       });
     }),

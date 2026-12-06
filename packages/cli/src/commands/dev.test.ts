@@ -1,6 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { NodeServices } from "@effect/platform-node";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { devArgv } from "./dev";
@@ -24,14 +25,18 @@ const withBinary = (name: string): string => {
 describe("devArgv", () => {
   it("runs alchemy dev for a Worker project", async () => {
     const root = withBinary("alchemy");
-    const argv = await Effect.runPromise(devArgv(root, true));
+    const argv = await Effect.runPromise(
+      devArgv(root, true).pipe(Effect.provide(NodeServices.layer)),
+    );
     expect(argv[0]?.endsWith(path.join(".bin", "alchemy"))).toBe(true);
     expect(argv[1]).toBe("dev");
   });
 
   it("runs the watch build for a Vite project", async () => {
     const root = withBinary("vp");
-    const argv = await Effect.runPromise(devArgv(root, false));
+    const argv = await Effect.runPromise(
+      devArgv(root, false).pipe(Effect.provide(NodeServices.layer)),
+    );
     expect(argv.slice(1)).toEqual(["build", "--watch", "--mode", "development"]);
   });
 
@@ -41,7 +46,9 @@ describe("devArgv", () => {
     const originalPath = process.env["PATH"];
     process.env["PATH"] = "";
     try {
-      const exit = await Effect.runPromiseExit(devArgv(root, false));
+      const exit = await Effect.runPromiseExit(
+        devArgv(root, false).pipe(Effect.provide(NodeServices.layer)),
+      );
       expect(exit._tag).toBe("Failure");
     } finally {
       process.env["PATH"] = originalPath;

@@ -1,20 +1,24 @@
-import fs from "fs";
-import path from "path";
+import dotenv from "dotenv";
+import { Effect, FileSystem, Path, Schema } from "effect";
 
 export type Platform = "discord" | "slack" | "both" | "none";
 
 export type PackageManagerName = "npm" | "pnpm" | "yarn" | "bun";
 
-export interface PackageJson {
-  readonly name?: string | undefined;
-  readonly version?: string | undefined;
-  readonly private?: boolean | undefined;
-  readonly packageManager?: string | undefined;
-  readonly scripts?: Readonly<Record<string, string>> | undefined;
-  readonly dependencies?: Readonly<Record<string, string>> | undefined;
-  readonly devDependencies?: Readonly<Record<string, string>> | undefined;
-  readonly [key: string]: unknown;
-}
+export const PackageManagerNameSchema = Schema.Literals(["npm", "pnpm", "yarn", "bun"]);
+
+export const PackageJsonSchema = Schema.Struct({
+  name: Schema.optional(Schema.String),
+  version: Schema.optional(Schema.String),
+  private: Schema.optional(Schema.Boolean),
+  packageManager: Schema.optional(Schema.String),
+  module: Schema.optional(Schema.String),
+  scripts: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  devDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+});
+
+export type PackageJson = Schema.Schema.Type<typeof PackageJsonSchema>;
 
 export interface PackageManager {
   readonly name: PackageManagerName;
@@ -59,29 +63,33 @@ const managers: Readonly<Record<PackageManagerName, PackageManager>> = {
   },
 };
 
+export const managerFor = (name: PackageManagerName): PackageManager => managers[name];
+
 /** Detects the package manager from the manifest, lockfiles, or npm's user agent. */
-export const detectPackageManager = (
+export const detectPackageManager = Effect.fnUntraced(function* (
   root: string,
   manifest: PackageJson | null = null,
   userAgent: string = process.env["npm_config_user_agent"] ?? "",
-): PackageManager => {
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+
   const declared = manifest?.packageManager?.split("@")[0];
   if (declared === "npm" || declared === "pnpm" || declared === "yarn" || declared === "bun") {
     return managers[declared];
   }
 
-  if (fs.existsSync(path.join(root, "pnpm-lock.yaml"))) return managers.pnpm;
-  if (fs.existsSync(path.join(root, "yarn.lock"))) return managers.yarn;
-  if (fs.existsSync(path.join(root, "bun.lockb")) || fs.existsSync(path.join(root, "bun.lock"))) {
-    return managers.bun;
-  }
-  if (fs.existsSync(path.join(root, "package-lock.json"))) return managers.npm;
+  const has = (file: string) => fs.exists(path.join(root, file));
+  if (yield* has("pnpm-lock.yaml")) return managers.pnpm;
+  if (yield* has("yarn.lock")) return managers.yarn;
+  if ((yield* has("bun.lockb")) || (yield* has("bun.lock"))) return managers.bun;
+  if (yield* has("package-lock.json")) return managers.npm;
 
   if (userAgent.includes("bun")) return managers.bun;
   if (userAgent.includes("pnpm")) return managers.pnpm;
   if (userAgent.includes("yarn")) return managers.yarn;
   return managers.npm;
-};
+});
 
 const dependencyNames = (manifest: PackageJson | null): ReadonlyArray<string> => [
   ...Object.keys(manifest?.dependencies ?? {}),
@@ -116,38 +124,13 @@ export const aronaDependencyVersions = (
  * Parses a `.env` file the way dotenv loads it, without overriding the real
  * process environment.
  */
-export const parseEnvFile = (content: string): Record<string, string> => {
-  const values: Record<string, string> = {};
-  for (const raw of content.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line === "" || line.startsWith("#")) continue;
-    const withoutExport = line.startsWith("export ") ? line.slice(7).trim() : line;
-    const equals = withoutExport.indexOf("=");
-    if (equals <= 0) continue;
-    const key = withoutExport.slice(0, equals).trim();
-    let value = withoutExport.slice(equals + 1).trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    } else {
-      const comment = value.indexOf(" #");
-      if (comment >= 0) value = value.slice(0, comment).trim();
-    }
-    values[key] = value;
-  }
-  return values;
-};
+export const parseEnvFile = (content: string): Record<string, string> => dotenv.parse(content);
 
 /** Reads a file, returning `undefined` when it does not exist. */
-export const readIfPresent = (file: string): string | undefined => {
-  try {
-    return fs.readFileSync(file, "utf8");
-  } catch {
-    return undefined;
-  }
-};
+export const readIfPresent = Effect.fnUntraced(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return (yield* fs.exists(file)) ? yield* fs.readFileString(file) : undefined;
+});
 
 export interface ProjectInfo {
   readonly root: string;
@@ -162,38 +145,39 @@ export interface ProjectInfo {
 }
 
 /** Collects the files and values every command needs, without failing on absence. */
-export const inspectProject = (root: string): ProjectInfo => {
+export const inspectProject = Effect.fnUntraced(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const manifestPath = path.join(root, "package.json");
-  const raw = readIfPresent(manifestPath);
-  let manifest: PackageJson | null = null;
-  if (raw !== undefined) {
-    try {
-      manifest = JSON.parse(raw) as PackageJson;
-    } catch {
-      manifest = null;
-    }
-  }
+  const raw = yield* readIfPresent(manifestPath);
+  const manifest =
+    raw === undefined
+      ? null
+      : yield* Schema.decodeEffect(Schema.fromJsonString(PackageJsonSchema))(raw).pipe(
+          Effect.orElseSucceed(() => null),
+        );
 
-  const envExample = readIfPresent(path.join(root, ".env.example"));
+  const envExample = yield* readIfPresent(path.join(root, ".env.example"));
+  const exists = (file: string) => fs.exists(path.join(root, file));
 
   return {
     root,
     manifest,
     manifestPath,
-    manager: detectPackageManager(root, manifest),
+    manager: yield* detectPackageManager(root, manifest),
     platform: detectPlatform(manifest),
-    hasViteConfig: ["vite.config.ts", "vite.config.mts", "vite.config.js"].some((file) =>
-      fs.existsSync(path.join(root, file)),
-    ),
-    hasAlchemyConfig: ["alchemy.run.ts", "alchemy.run.js"].some((file) =>
-      fs.existsSync(path.join(root, file)),
-    ),
-    hasWranglerConfig: ["wrangler.toml", "wrangler.jsonc", "wrangler.json"].some((file) =>
-      fs.existsSync(path.join(root, file)),
-    ),
+    hasViteConfig:
+      (yield* exists("vite.config.ts")) ||
+      (yield* exists("vite.config.mts")) ||
+      (yield* exists("vite.config.js")),
+    hasAlchemyConfig: (yield* exists("alchemy.run.ts")) || (yield* exists("alchemy.run.js")),
+    hasWranglerConfig:
+      (yield* exists("wrangler.toml")) ||
+      (yield* exists("wrangler.jsonc")) ||
+      (yield* exists("wrangler.json")),
     envExampleKeys: envExample === undefined ? [] : Object.keys(parseEnvFile(envExample)),
-  };
-};
+  } satisfies ProjectInfo;
+});
 
 export interface NodeVersion {
   readonly major: number;
@@ -246,4 +230,7 @@ export const satisfiesEngines = (version: string, range: string): boolean => {
 };
 
 /** Resolves the project root from a `--cwd` value. */
-export const projectRoot = (cwd: string | undefined): string => path.resolve(cwd ?? process.cwd());
+export const projectRoot = Effect.fnUntraced(function* (cwd: string | undefined) {
+  const path = yield* Path.Path;
+  return path.resolve(cwd ?? process.cwd());
+});

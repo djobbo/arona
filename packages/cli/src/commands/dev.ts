@@ -1,7 +1,7 @@
 import { DevToolsServer } from "@effect/ui-devtools/node";
 import { Effect, Layer } from "effect";
 import { Command, Flag } from "effect/cli";
-import { CliError, cliError } from "../errors";
+import { cliError } from "../errors";
 import { inspectProject, projectRoot } from "../project";
 import { resolveBinary, runForeground } from "../process";
 import { startTunnel } from "../tunnel";
@@ -35,24 +35,19 @@ const devtoolsLayer = (serverPort: number) =>
   );
 
 /** Picks the project's own development command. */
-export const devArgv = (
-  root: string,
-  hasAlchemyConfig: boolean,
-): Effect.Effect<ReadonlyArray<string>, CliError> => {
+export const devArgv = Effect.fnUntraced(function* (root: string, hasAlchemyConfig: boolean) {
   if (hasAlchemyConfig) {
-    const alchemy = resolveBinary(root, "alchemy");
-    if (alchemy !== undefined) return Effect.succeed([alchemy, "dev"]);
+    const alchemy = yield* resolveBinary(root, "alchemy");
+    if (alchemy !== undefined) return [alchemy, "dev"];
   }
-  const vp = resolveBinary(root, "vp");
-  if (vp !== undefined) return Effect.succeed([vp, "build", "--watch", "--mode", "development"]);
-  return Effect.fail(
-    cliError(
-      "Could not find the project's development runner",
-      new Error("vite-plus is not installed"),
-      "Run `pnpm install` (or your package manager's install) in the project, then run `arona dev` again.",
-    ),
+  const vp = yield* resolveBinary(root, "vp");
+  if (vp !== undefined) return [vp, "build", "--watch", "--mode", "development"];
+  return yield* cliError(
+    "Could not find the project's development runner",
+    new Error("vite-plus is not installed"),
+    "Run `pnpm install` (or your package manager's install) in the project, then run `arona dev` again.",
   );
-};
+});
 
 export const devCommand = Command.make(
   "dev",
@@ -60,8 +55,8 @@ export const devCommand = Command.make(
   ({ port, tunnel, tunnelPort, cwd }) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const root = projectRoot(cwd);
-        const project = inspectProject(root);
+        const root = yield* projectRoot(cwd);
+        const project = yield* inspectProject(root);
         if (project.manifest === null) {
           return yield* cliError(
             `No package.json found in ${root}`,
@@ -87,8 +82,9 @@ export const devCommand = Command.make(
         };
 
         if (tunnel) {
-          const started = yield* Effect.acquireRelease(startTunnel(root, tunnelPort), (current) =>
-            Effect.sync(() => current.stop()),
+          const started = yield* Effect.acquireRelease(
+            startTunnel(root, tunnelPort),
+            (current) => current.stop,
           );
           environment["ARONA_PUBLIC_URL"] = started.url;
           environment["PUBLIC_URL"] = started.url;

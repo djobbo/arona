@@ -1,11 +1,13 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { NodeServices } from "@effect/platform-node";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { listTemplates, scaffold, validProjectName } from "./create";
 
 const roots: string[] = [];
+const run = <A, E>(effect: Effect.Effect<A, E, never>): Promise<A> => Effect.runPromise(effect);
 
 const makeRoot = (): string => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "arona-create-"));
@@ -37,11 +39,12 @@ describe("validProjectName", () => {
 });
 
 describe("listTemplates", () => {
-  it("reads template names and descriptions", () => {
+  it("reads template names and descriptions", async () => {
     const root = makeRoot();
-    expect(listTemplates(path.join(root, "templates"))).toEqual([
-      { name: "default", description: "Default bot" },
-    ]);
+    const templates = await run(
+      listTemplates(path.join(root, "templates")).pipe(Effect.provide(NodeServices.layer)),
+    );
+    expect(templates).toEqual([{ name: "default", description: "Default bot" }]);
   });
 });
 
@@ -50,14 +53,14 @@ describe("scaffold", () => {
     const root = makeRoot();
     const target = path.join(root, "my-bot");
 
-    await Effect.runPromise(
+    await run(
       scaffold({
         target,
         template: "default",
         templatesDirectory: path.join(root, "templates"),
         packageManager: "pnpm",
         install: false,
-      }),
+      }).pipe(Effect.provide(NodeServices.layer)),
     );
 
     expect(JSON.parse(fs.readFileSync(path.join(target, "package.json"), "utf8")).name).toBe(
@@ -65,7 +68,8 @@ describe("scaffold", () => {
     );
     const readme = fs.readFileSync(path.join(target, "README.md"), "utf8");
     expect(readme).toContain("# my-bot");
-    expect(readme).toMatch(/(npm run|pnpm|yarn|bun) dev/);
+    expect(readme).toContain("pnpm install");
+    expect(readme).toContain("pnpm dev");
     expect(readme).not.toContain("{{");
   });
 
@@ -81,7 +85,7 @@ describe("scaffold", () => {
         templatesDirectory: path.join(root, "templates"),
         packageManager: "pnpm",
         install: false,
-      }),
+      }).pipe(Effect.provide(NodeServices.layer)),
     );
 
     expect(exit._tag).toBe("Failure");

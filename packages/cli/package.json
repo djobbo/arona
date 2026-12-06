@@ -42,15 +42,19 @@
     "prepublishOnly": "vpx scripts/copy-templates.ts"
   },
   "dependencies": {
+    "@arona/devtools": "workspace:*",
+    "@arona/platform-discord": "workspace:*",
+    "@arona/platform-slack": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@effect/ui-devtools": "catalog:",
+    "dotenv": "^16.5.0",
     "effect": "catalog:",
-    "fs-extra": "^11.2.0",
     "vite": "catalog:"
   },
   "devDependencies": {
     "@types/fs-extra": "^11.0.4",
     "@types/node": "catalog:",
+    "fs-extra": "^11.2.0",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },
