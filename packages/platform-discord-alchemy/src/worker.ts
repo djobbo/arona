@@ -178,7 +178,10 @@ const workerModule = (
   }).pipe(Effect.provide(workerLayer), Effect.scoped),
 });
 
-export const Worker = (id: string, options: DiscordCloudflareWorkerOptions) =>
+export const Worker = (
+  id: string,
+  options: DiscordCloudflareWorkerOptions,
+): Effect.Effect<Cloudflare.Worker, never, Cloudflare.Providers> =>
   Cloudflare.Worker(
     id,
     {

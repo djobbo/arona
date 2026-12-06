@@ -4,7 +4,7 @@ import { Deferred, Effect, Queue } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import type { DiscordUser } from "../model";
 import { gatewayError } from "./connection";
-import { loginMachine, makeLoginMachine, type LoginOutcome } from "./login";
+import { LoginOutcome, loginMachine, makeLoginMachine } from "./login";
 
 const user: DiscordUser = { id: "1", username: "arona" };
 
@@ -58,7 +58,7 @@ describe("@xstate/effect login actor", () => {
       yield* send(actor, { type: "login" });
       yield* waitFor(actor, (snapshot) => snapshot.matches("connecting"));
 
-      yield* Deferred.succeed(outcome, { _tag: "Succeeded", user });
+      yield* Deferred.succeed(outcome, LoginOutcome.Succeeded({ user }));
       const ready = yield* waitFor(actor, (snapshot) => snapshot.matches("ready"), {
         timeout: "1 second",
       });
@@ -78,16 +78,16 @@ describe("@xstate/effect login actor", () => {
       yield* Queue.offer(attempts, first);
       yield* send(actor, { type: "login" });
       yield* waitFor(actor, (snapshot) => snapshot.matches("connecting"));
-      yield* Deferred.succeed(first, {
-        _tag: "Failed",
-        error: gatewayError("first attempt failed"),
-      });
+      yield* Deferred.succeed(
+        first,
+        LoginOutcome.Failed({ error: gatewayError("first attempt failed") }),
+      );
       yield* waitFor(actor, (snapshot) => snapshot.matches("failed"), { timeout: "1 second" });
 
       yield* Queue.offer(attempts, second);
       yield* send(actor, { type: "login" });
       yield* waitFor(actor, (snapshot) => snapshot.matches("connecting"));
-      yield* Deferred.succeed(second, { _tag: "Succeeded", user });
+      yield* Deferred.succeed(second, LoginOutcome.Succeeded({ user }));
 
       const ready = yield* waitFor(actor, (snapshot) => snapshot.matches("ready"), {
         timeout: "1 second",

@@ -1,3 +1,4 @@
+// traits-ignore-file effect-native-apis-only: these interfaces mirror the Promise-based D1 and KV bindings supplied by Cloudflare.
 /** The subset of a D1 prepared statement the store uses. */
 export interface D1StatementLike {
   bind(...values: ReadonlyArray<unknown>): D1StatementLike;

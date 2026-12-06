@@ -23,8 +23,8 @@ describe("templatePackageJson", () => {
       effect: "4.2.0",
     });
     expect(result.devDependencies).toEqual({
-      typescript: "^5.8.3",
-      "@types/node": "^26.6.10",
+      typescript: "^5.9.3",
+      "@types/node": "^26.6.11",
     });
     expect(result.scripts).toEqual({ dev: "vp build --watch --mode development" });
   });

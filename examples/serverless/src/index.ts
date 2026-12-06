@@ -1,3 +1,4 @@
+// traits-ignore-file effect-native-apis-only: node:http is an async callback API; this example adapter is the boundary that lifts it into Effect.
 import { createServer } from "node:http";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, ManagedRuntime } from "effect";

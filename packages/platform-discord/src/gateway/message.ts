@@ -64,8 +64,8 @@ const channelOf = (
   id: channelId,
   ...(raw.guild_id === undefined ? {} : { guildId: raw.guild_id }),
   client,
-  send: (payload: unknown) =>
-    rest.createMessage(channelId, payload as never).pipe(
+  send: (payload: DiscordPayload) =>
+    rest.createMessage(channelId, payload).pipe(
       Effect.map(adopt),
       Effect.mapError((cause) => error("createMessage", cause)),
     ),
@@ -74,7 +74,7 @@ const channelOf = (
 const editOf =
   (channelId: string, id: string, rest: DiscordRestShape, adopt: Adopt) =>
   (payload: DiscordPayload) =>
-    rest.updateMessage(channelId, id, payload as never).pipe(
+    rest.updateMessage(channelId, id, payload).pipe(
       Effect.map(adopt),
       Effect.mapError((cause) => error("updateMessage", cause)),
     );
@@ -84,9 +84,9 @@ const replyOf =
   (payload: DiscordPayload) =>
     rest
       .createMessage(channelId, {
-        ...(payload as Record<string, unknown>),
+        ...payload,
         message_reference: { message_id: id },
-      } as never)
+      })
       .pipe(
         Effect.map(adopt),
         Effect.mapError((cause) => error("createMessage", cause)),

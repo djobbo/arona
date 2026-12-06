@@ -32,20 +32,15 @@
   },
   "dependencies": {
     "@arona/core": "workspace:*",
-    "@slack/bolt": "^5.1.0",
-    "@slack/types": "^3.3.1",
-    "@slack/web-api": "^8.5.0"
+    "@slack/bolt": "catalog:",
+    "@slack/types": "catalog:",
+    "@slack/web-api": "catalog:",
+    "effect": "catalog:"
   },
   "devDependencies": {
-    "@types/express": "^5.0.0",
+    "@types/express": "catalog:",
     "@types/node": "catalog:",
-    "effect": "catalog:",
     "fast-check": "catalog:",
-    "typescript": "catalog:",
     "vite-plus": "catalog:"
-  },
-  "peerDependencies": {
-    "effect": "^4.2.0",
-    "typescript": "^5.8.3"
   }
 }

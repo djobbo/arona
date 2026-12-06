@@ -18,25 +18,24 @@
   },
   "files": [
     "bin",
+    "dist",
     "templates"
   ],
   "type": "module",
+  "module": "./dist/create-arona-app.mjs",
   "scripts": {
-    "build": "vpx scripts/copy-templates.ts",
+    "build": "vp pack src/create-arona-app.ts && vpx scripts/copy-templates.ts",
     "test": "vp test",
     "check:types": "effect-tsgo tsrs --noEmit",
     "check:lint": "effect-tsgo vp lint",
-    "prepublishOnly": "vpx scripts/copy-templates.ts"
+    "prepublishOnly": "vpr build"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "effect": "catalog:",
-    "fs-extra": "^11.2.0"
+    "effect": "catalog:"
   },
   "devDependencies": {
-    "@types/fs-extra": "^11.0.4",
     "@types/node": "catalog:",
-    "typescript": "catalog:",
     "vite-plus": "catalog:"
   }
 }

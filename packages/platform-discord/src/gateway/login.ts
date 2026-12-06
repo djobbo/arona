@@ -1,5 +1,6 @@
 import { deriveMachineTable, type StateMachineTable } from "@arona/core";
 import { setupEffect, type EffectActorLogic } from "@xstate/effect";
+import { Data, Match } from "effect";
 import { createMachine, types } from "xstate";
 import type { DiscordUser } from "../model";
 import type { GatewayError } from "./connection";
@@ -11,9 +12,12 @@ export type LoginStatus = "idle" | "connecting" | "ready" | "failed" | "destroye
 export type LoginEvent = "login" | "gatewayReady" | "gatewayFailed" | "destroy";
 
 /** The terminal result one gateway connection attempt hands back. */
-export type LoginOutcome =
-  | { readonly _tag: "Succeeded"; readonly user: DiscordUser }
-  | { readonly _tag: "Failed"; readonly error: GatewayError };
+export type LoginOutcome = Data.TaggedEnum<{
+  Succeeded: { readonly user: DiscordUser };
+  Failed: { readonly error: GatewayError };
+}>;
+
+export const LoginOutcome = Data.taggedEnum<LoginOutcome>();
 
 /** Values the machine carries beside its phase. */
 export interface LoginContext {
@@ -103,15 +107,17 @@ export const makeLoginMachine = (connect: LoginConnectLogic) =>
         invoke: {
           src: "connect",
           onDone: ({ context, event }) =>
-            event.output._tag === "Succeeded"
-              ? {
-                  target: "ready",
-                  context: { ...context, user: event.output.user, error: undefined },
-                }
-              : {
-                  target: "failed",
-                  context: { ...context, user: undefined, error: event.output.error },
-                },
+            Match.value(event.output).pipe(
+              Match.tag("Succeeded", (output) => ({
+                target: "ready",
+                context: { ...context, user: output.user, error: undefined },
+              })),
+              Match.tag("Failed", (output) => ({
+                target: "failed",
+                context: { ...context, user: undefined, error: output.error },
+              })),
+              Match.exhaustive,
+            ),
         },
         on: {
           destroy: { target: "destroyed" },

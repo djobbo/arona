@@ -16,6 +16,7 @@ import {
   Effect,
   Exit,
   Layer,
+  Match,
   Option,
   Redacted,
   Ref,
@@ -36,7 +37,7 @@ import {
   makeDiscordClient,
 } from "../client/core";
 import { GatewayError, GatewayService, gatewayError, type GatewayDispatch } from "./connection";
-import { makeLoginMachine, type LoginOutcome } from "./login";
+import { LoginOutcome, makeLoginMachine } from "./login";
 import { GatewayMessage } from "./message";
 import type { DiscordInteraction, DiscordMessage, DiscordUser } from "../model";
 import { RestInteraction, isRawInteraction } from "../http";
@@ -242,11 +243,15 @@ export class DiscordGatewayClient extends Context.Service<
           effect: () =>
             startGateway.pipe(
               Effect.match({
-                onFailure: (error): LoginOutcome => ({ _tag: "Failed", error }),
-                onSuccess: (user): LoginOutcome => ({ _tag: "Succeeded", user }),
+                onFailure: (error) => LoginOutcome.Failed({ error }),
+                onSuccess: (user) => LoginOutcome.Succeeded({ user }),
               }),
               Effect.tap((outcome) =>
-                outcome._tag === "Succeeded" ? reloadCommands : closeGateway,
+                Match.value(outcome).pipe(
+                  Match.tag("Succeeded", () => reloadCommands),
+                  Match.tag("Failed", () => closeGateway),
+                  Match.exhaustive,
+                ),
               ),
             ),
         });

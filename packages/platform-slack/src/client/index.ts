@@ -1,3 +1,4 @@
+// traits-ignore-file effect-native-apis-only: @slack/bolt is a Promise API; this adapter is the single boundary that lifts it into Effect.
 import { TelemetryMetrics, TelemetrySpans, count, makeEventBus, withSpan } from "@arona/core";
 import { App, type AppOptions } from "@slack/bolt";
 import { CodedErrorFields, MessageRootClient, type MessageRootClientShape } from "@arona/core";

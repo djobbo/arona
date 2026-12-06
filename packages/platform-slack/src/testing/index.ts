@@ -1,3 +1,4 @@
+// traits-ignore-file effect-native-apis-only: the fake implements Bolt's Promise-based ack/respond/say surface for tests.
 import { Effect, Predicate } from "effect";
 import type { KnownBlock } from "@slack/types";
 import type { ChatPostMessageResponse, ChatUpdateResponse } from "@slack/web-api";

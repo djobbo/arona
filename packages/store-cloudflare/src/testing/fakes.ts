@@ -1,3 +1,4 @@
+// traits-ignore-file effect-native-apis-only: the fakes implement Cloudflare's Promise-based D1 and KV bindings for tests.
 import { createRequire } from "node:module";
 import type { D1DatabaseLike, D1StatementLike, KVNamespaceLike } from "../types";
 

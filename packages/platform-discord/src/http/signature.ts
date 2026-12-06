@@ -1,3 +1,4 @@
+// traits-ignore-file effect-native-apis-only: WebCrypto exposes Promises; this adapter lifts the two calls into Effect.tryPromise.
 import { Effect, Result } from "effect";
 import { Hex } from "effect/encoding";
 

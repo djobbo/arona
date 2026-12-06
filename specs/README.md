@@ -11,13 +11,13 @@
 ## Run it
 
 ```bash
-./specs/check.sh
+vpx specs/check.ts
 # or, with a JDK already on PATH:
 java -cp specs/.tla2tools.jar tlc2.TLC \
   -config specs/SessionStore.cfg specs/SessionStore.tla
 ```
 
-`check.sh` downloads `tla2tools.jar` into `specs/` (gitignored) on first use.
+`check.ts` downloads `tla2tools.jar` into `specs/` (gitignored) on first use.
 A JRE 21 was used for the recorded run.
 
 ## Recorded result
@@ -74,4 +74,5 @@ implementation is tied to the model by:
 3. the differential conformance test across memory, D1 and KV in
    `packages/store-cloudflare/src/store.property.test.ts`.
 
-Those tests found several real divergences; see `docs/notes/BUG-REGRESSIONS.md`.
+Those tests found several real divergences; their names and assertions are the
+record.

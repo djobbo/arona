@@ -176,12 +176,12 @@ patches/    effect/ui patches for the pinned Effect release
   Behavior tests drive real `send` and `waitFor` calls through `@xstate/effect`.
 - Property tests cover stores, interaction ids, leases, target coalescing, the
   node tree, and Discord Node/Worker serializer parity.
-- `./specs/check.sh` model-checks the session protocol with TLC. It needs a JRE
-  and downloads `tla2tools.jar` on the first run.
+- `vpx specs/check.ts` model-checks the session protocol with TLC. It needs a
+  JRE and downloads `tla2tools.jar` on the first run.
 
-Read [`docs/notes/INVARIANTS.md`](docs/notes/INVARIANTS.md) for the invariant
-catalogue and [`docs/notes/BUG-REGRESSIONS.md`](docs/notes/BUG-REGRESSIONS.md)
-for bug-to-test traceability.
+The invariant catalogue is executable: `packages/core/src/invariants.property.test.ts`
+holds the reference model, and each store runs the same lifecycle against its
+own adapter.
 
 ## Observability
 
@@ -247,8 +247,9 @@ tests import their published entry points.
 
 The gate uses the strict `@effect/tsgo` Oxlint preset and the `tsrs` compiler.
 `effecttsgo/unstable-api-usage` stays a warning while `effect/ui` and the OTLP
-exporter are unstable. An `any` or `unknown` in an error channel fails the gate.
-See [`docs/notes/LINTING.md`](docs/notes/LINTING.md) for the rules.
+exporter are unstable, and an `any` or `unknown` in an error channel fails the
+gate. `scripts/repo-contract.test.ts` checks the pins, package boundaries,
+source policy, and agent-text budget.
 
 ## Releases
 

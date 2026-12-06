@@ -27,21 +27,14 @@
     "check:lint": "effect-tsgo vp lint"
   },
   "dependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
     "@arona/platform-discord": "workspace:*",
-    "@arona/store-cloudflare": "workspace:*"
+    "@arona/store-cloudflare": "workspace:*",
+    "alchemy": "catalog:",
+    "effect": "catalog:"
   },
   "devDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.87",
     "@types/node": "catalog:",
-    "alchemy": "2.0.0-beta.87",
-    "effect": "catalog:",
-    "typescript": "catalog:",
     "vite-plus": "catalog:"
-  },
-  "peerDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.87",
-    "alchemy": "2.0.0-beta.87",
-    "effect": "^4.2.0",
-    "typescript": "^5.8.3"
   }
 }

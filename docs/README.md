@@ -4,13 +4,13 @@ Starlight documentation for Arona, deployed to GitHub Pages at
 <https://djobbo.github.io/arona/>.
 
 ```bash
-pnpm install
-pnpm dev
-pnpm build
+vp install
+vpr --filter docs dev
+vpr --filter docs build
 ```
 
-Run from the repository root with `pnpm docs:dev` / `pnpm docs:build`, or from
-this folder with `pnpm dev` / `pnpm build`.
+Run from the repository root, or use `vp run dev` / `vp run build` inside this
+folder.
 
 ## Layout
 
@@ -26,9 +26,9 @@ this folder with `pnpm dev` / `pnpm build`.
 - `src/content/docs/reference/<package>/` — **generated** by `starlight-typedoc`
   from each package's `src/index.ts` on every dev start and build. The directory
   is gitignored; edit the package source, not these files.
-- `notes/` — internal engineering notes (state machines, invariants,
-  benchmarking, local Effect builds, linting, layer conventions). These are
-  repo-only and are not published; `docs/` is for the public API surface.
+- `notes/` — repo-only engineering notes (benchmark evidence and the local
+  Effect patch runbook). They are not published; `docs/` is for the public API
+  surface.
 
 ## Design
 

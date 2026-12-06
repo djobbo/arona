@@ -1,3 +1,4 @@
+// traits-ignore-file effect-native-apis-only: Cloudflare KV is a Promise API; this adapter lifts it into Effect.tryPromise.
 import {
   advanceError,
   advanceSession,

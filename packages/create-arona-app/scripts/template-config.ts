@@ -1,13 +1,13 @@
 const CATALOG_VERSIONS: Readonly<Record<string, string>> = {
   effect: "4.2.0",
-  typescript: "^5.8.3",
-  "@types/node": "^26.6.10",
-  "vite-plus": "1.8.0",
+  typescript: "^5.9.3",
+  "@types/node": "^26.6.11",
+  "vite-plus": "1.9.0",
 };
 
-// The nightly workflow sets this to the version it publishes, so scaffolded
-// apps install the same packages. Local template builds keep the `dev` tag.
-export const LOCAL_PACKAGE_VERSION = process.env["ARONA_TEMPLATE_PACKAGE_VERSION"] ?? "dev";
+// The nightly workflow passes the version it publishes, so scaffolded apps
+// install the same packages. Local template builds keep the `dev` tag.
+export const LOCAL_PACKAGE_VERSION = "dev";
 
 export const TEMPLATE_TSCONFIG = {
   compilerOptions: {
@@ -48,13 +48,14 @@ export interface TemplatePackageJson {
 export const templatePackageJson = (
   packageJson: TemplatePackageJson,
   projectName?: string,
+  localVersion: string = LOCAL_PACKAGE_VERSION,
 ): TemplatePackageJson => {
   const rewrite = (dependencies: DependencyMap | undefined) => {
     if (!dependencies) return undefined;
     const out: DependencyMap = {};
     for (const [name, spec] of Object.entries(dependencies)) {
       if (spec === "workspace:*" || spec.startsWith("workspace:")) {
-        out[name] = LOCAL_PACKAGE_VERSION;
+        out[name] = localVersion;
       } else if (spec === "catalog:") {
         out[name] = CATALOG_VERSIONS[name] ?? spec;
       } else {

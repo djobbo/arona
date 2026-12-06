@@ -1,3 +1,4 @@
+// traits-ignore-file effect-native-apis-only: Vite's plugin hooks are declared as `void | Promise<void>`; this adapter is the one boundary where Effect is projected back into that interface.
 import { DevToolsServer } from "@effect/ui-devtools/node";
 import { Cause, Effect, Fiber, Layer } from "effect";
 
