@@ -512,9 +512,6 @@ importers:
 
   packages/cli:
     dependencies:
-      '@arona/core':
-        specifier: workspace:*
-        version: link:../core
       '@arona/devtools':
         specifier: workspace:*
         version: link:../devtools

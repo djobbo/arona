@@ -9,7 +9,6 @@ import {
   PackageJsonSchema,
   PackageManagerNameSchema,
   projectRoot,
-  type PackageJson,
   type PackageManagerName,
 } from "../project";
 import { runChecked } from "../process";
@@ -22,6 +21,9 @@ interface Template {
 const TemplateManifestSchema = Schema.Struct({
   description: Schema.optional(Schema.String),
 });
+
+const isJsonRecord = (value: Schema.Json): value is Record<string, Schema.Json> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const listTemplates = Effect.fnUntraced(function* (directory: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -126,14 +128,29 @@ export const scaffold = Effect.fnUntraced(function* (
 
   const packageJsonPath = path.join(targetPath, "package.json");
   if (yield* fs.exists(packageJsonPath).pipe(Effect.orElseSucceed(() => false))) {
-    const manifest = yield* Schema.decodeEffect(Schema.fromJsonString(PackageJsonSchema))(
-      yield* fs
-        .readFileString(packageJsonPath)
-        .pipe(Effect.mapError((cause) => cliError("Could not read package.json", cause))),
-    ).pipe(Effect.mapError((cause) => cliError("Could not decode package.json", cause)));
-    const renamed: PackageJson = { ...manifest, name: path.basename(targetPath) };
+    const raw = yield* fs
+      .readFileString(packageJsonPath)
+      .pipe(Effect.mapError((cause) => cliError("Could not read package.json", cause)));
+    // Validate the fields the CLI relies on, then edit the original JSON
+    // document so `type`, `description` and unknown keys survive the copy.
+    yield* Schema.decodeEffect(Schema.fromJsonString(PackageJsonSchema))(raw).pipe(
+      Effect.mapError((cause) => cliError("Could not decode package.json", cause)),
+    );
+    const document = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(raw).pipe(
+      Effect.mapError((cause) => cliError("Could not decode package.json", cause)),
+    );
+    if (!isJsonRecord(document)) {
+      return yield* cliError(
+        "package.json is not a JSON object",
+        new Error("Invalid package.json"),
+        "Restore the template's package.json, then run `arona create` again.",
+      );
+    }
     yield* fs
-      .writeFileString(packageJsonPath, `${JSON.stringify(renamed, null, 2)}\n`)
+      .writeFileString(
+        packageJsonPath,
+        `${JSON.stringify({ ...document, name: path.basename(targetPath) }, null, 2)}\n`,
+      )
       .pipe(Effect.mapError((cause) => cliError("Could not write package.json", cause)));
   }
 

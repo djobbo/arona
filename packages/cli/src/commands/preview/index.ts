@@ -156,6 +156,14 @@ export const previewCommand = Command.make(
             ),
           ),
         );
+        const propsInput = asProps(parsedProps);
+        if (propsInput === undefined) {
+          return yield* cliError(
+            "--props must be a JSON object",
+            new Error("Invalid preview props"),
+            `Pass an object, for example: arona preview src/counter.ts --props '{"start":5}'.`,
+          );
+        }
 
         const devtoolsUrl = DevToolsServer.url({ port: devtoolsPort });
         yield* Layer.build(DevToolsServer.layer({ port: devtoolsPort })).pipe(
@@ -177,8 +185,8 @@ export const previewCommand = Command.make(
         const snapshot = yield* Deferred.make<Schema.Json, CliError>();
         yield* Effect.forkScoped(
           platform === "discord"
-            ? discordPreview(component, asProps(parsedProps), devtoolsUrl, snapshot)
-            : slackPreview(component, asProps(parsedProps), devtoolsUrl, snapshot),
+            ? discordPreview(component, propsInput, devtoolsUrl, snapshot)
+            : slackPreview(component, propsInput, devtoolsUrl, snapshot),
         );
         const captured = yield* Deferred.await(snapshot);
         const componentName = pathService.basename(

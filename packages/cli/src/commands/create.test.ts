@@ -16,7 +16,13 @@ const makeRoot = (): string => {
   fs.mkdirSync(template, { recursive: true });
   fs.writeFileSync(
     path.join(template, "package.json"),
-    JSON.stringify({ name: "@arona-ex/default", description: "Default bot" }),
+    JSON.stringify({
+      name: "@arona-ex/default",
+      description: "Default bot",
+      type: "module",
+      scripts: { dev: "vp build --watch --mode development" },
+      custom: { keep: true },
+    }),
   );
   fs.writeFileSync(
     path.join(template, "README.md"),
@@ -66,6 +72,14 @@ describe("scaffold", () => {
     expect(JSON.parse(fs.readFileSync(path.join(target, "package.json"), "utf8")).name).toBe(
       "my-bot",
     );
+    const manifest = JSON.parse(fs.readFileSync(path.join(target, "package.json"), "utf8")) as {
+      type?: string;
+      description?: string;
+      custom?: { keep?: boolean };
+    };
+    expect(manifest.type).toBe("module");
+    expect(manifest.description).toBe("Default bot");
+    expect(manifest.custom).toEqual({ keep: true });
     const readme = fs.readFileSync(path.join(target, "README.md"), "utf8");
     expect(readme).toContain("# my-bot");
     expect(readme).toContain("pnpm install");

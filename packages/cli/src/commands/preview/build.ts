@@ -33,10 +33,8 @@ const asComponent = (value: unknown): PreviewComponent | undefined =>
   isComponent(value) ? value : undefined;
 
 /** Runtime-validated adapter for effect/ui's erased props input. */
-export const asProps = (value: Schema.Json): Component.PropsInput<unknown> => {
-  if (!isRecord(value)) {
-    throw new Error("Preview props must be a JSON object");
-  }
+export const asProps = (value: Schema.Json): Component.PropsInput<unknown> | undefined => {
+  if (!isRecord(value)) return undefined;
   return value as Component.PropsInput<unknown>;
 };
 
