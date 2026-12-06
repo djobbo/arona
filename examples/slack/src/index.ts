@@ -1,5 +1,10 @@
 import { Telemetry } from "@arona/core";
-import { AronaSlackClient, renderMessage, SlackCommand } from "@arona/platform-slack";
+import {
+  AronaSlackClient,
+  renderMessage,
+  SlackClientError,
+  SlackCommand,
+} from "@arona/platform-slack";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Stream } from "effect";
 import { App } from "./app";
@@ -7,7 +12,18 @@ import { App } from "./app";
 const ping = SlackCommand.make(
   "ping",
   { description: "Check that the bot is awake" },
-  ({ payload }) => Effect.promise(() => payload.respond({ text: ":wave: pong" })),
+  ({ payload }) =>
+    Effect.tryPromise({
+      try: () => payload.respond({ text: ":wave: pong" }),
+      catch: (cause) =>
+        new SlackClientError({
+          operation: "respond",
+          message: "Slack command response failed",
+          cause,
+          code: "slack/respond",
+          repair: "Check the command response URL and retry.",
+        }),
+    }),
 );
 
 const program = Effect.gen(function* () {

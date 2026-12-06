@@ -17,7 +17,16 @@ import {
   component,
 } from "@arona/platform-slack";
 import { UiSchema } from "effect/ui";
-import { Schema } from "effect";
+import { Option as EffectOption, Schema } from "effect";
+
+const SlackActionWithOption = Schema.Struct({
+  selected_option: Schema.optional(Schema.Struct({ value: Schema.String })),
+});
+
+const selectedOptionValue = (action: unknown): string | undefined => {
+  const decoded = Schema.decodeUnknownOption(SlackActionWithOption)(action);
+  return EffectOption.isSome(decoded) ? decoded.value.selected_option?.value : undefined;
+};
 
 const AppMessage = UiSchema.TaggedEnum({
   ClickedIncrement: {},
@@ -90,10 +99,7 @@ export const App = component({
               initialValue: String(model.step),
               onChange: (payload) =>
                 AppMessage.PickedStep({
-                  step: Number(
-                    (payload.action as { selected_option?: { value: string } }).selected_option
-                      ?.value ?? 1,
-                  ),
+                  step: Number(selectedOptionValue(payload.action) ?? 1),
                 }),
               children: [
                 Option(h, { value: "1", label: "1" }),

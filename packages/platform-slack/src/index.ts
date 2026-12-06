@@ -13,7 +13,7 @@ export { AronaSlackClient, SlackClientError, SlackClientTimeout, SlackWebClient 
 export { AronaSlackClient as SlackClient } from "./client";
 export type { AronaSlackClientOptions, AronaSlackClientShape } from "./client";
 
-export { SlackCommand } from "./commands/slack-command";
+export { SlackCommand, SlackCommandError } from "./commands/slack-command";
 export type {
   ImplementedSlackCommand,
   SlackCommandContext,

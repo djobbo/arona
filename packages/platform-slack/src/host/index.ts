@@ -161,10 +161,10 @@ export class SlackHost extends BaseBotHost {
     }
 
     try {
-      const openingModal = this.#collectPendingModals(nodes);
-      // Opening a modal is the interaction response. Do not also edit the
-      // message, or Slack receives two responses for one interaction.
-      if (!openingModal) this.#onCommit?.(serializeBlocks(this.container));
+      // The message edit is chat.update and the modal is views.open: two
+      // separate Web API calls, so both are published from one commit.
+      this.#collectPendingModals(nodes);
+      this.#onCommit?.(serializeBlocks(this.container));
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
       this.#onCommitError?.(message);

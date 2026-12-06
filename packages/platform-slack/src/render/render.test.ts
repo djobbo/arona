@@ -62,7 +62,7 @@ const Profile = Slack.component({
 }).make({
   init: () => ({ open: false, name: "" }),
   update: {
-    Opened: ($) => $.evolve({ open: true }),
+    Opened: ($) => $.evolve({ open: true, name: "Ada" }),
     Saved: ($, message) => $.evolve({ open: false, name: message.name }),
   },
   view: (h, model) =>
@@ -179,7 +179,12 @@ describe("mountMessage", () => {
         };
         const openId = actions.elements[0]?.action_id as string;
         yield* root.interactionListener(fakeAction(openId).payload);
-        yield* waitFor(() => client.opened.length === 1);
+        yield* waitFor(() => client.opened.length === 1 && client.updated.length === 1);
+
+        expect(client.updated[0]?.blocks[0]).toMatchObject({
+          type: "section",
+          text: { type: "plain_text", text: "Hello Ada" },
+        });
 
         const view = client.opened[0]?.view;
         expect(view).toMatchObject({
@@ -193,14 +198,14 @@ describe("mountMessage", () => {
         const callbackId = view?.callback_id as string;
         yield* root.interactionListener(
           fakeViewSubmission(callbackId, {
-            input: { name: { type: "plain_text_input", value: "Ada" } },
+            input: { name: { type: "plain_text_input", value: "Grace" } },
           }).payload,
         );
-        yield* waitFor(() => client.updated.length === 1);
+        yield* waitFor(() => client.updated.length === 2);
 
-        expect(client.updated[0]?.blocks[0]).toMatchObject({
+        expect(client.updated[1]?.blocks[0]).toMatchObject({
           type: "section",
-          text: { type: "plain_text", text: "Hello Ada" },
+          text: { type: "plain_text", text: "Hello Grace" },
         });
 
         yield* root.close;

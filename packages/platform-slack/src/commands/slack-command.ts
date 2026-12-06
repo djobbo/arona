@@ -1,6 +1,16 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { SlackCommandPayload } from "../types";
 import { SlackWebClient } from "../client";
+
+/** A slash command acknowledgement or handler could not complete. */
+export class SlackCommandError extends Schema.TaggedError<
+  SlackCommandError,
+  { readonly brand: unique symbol }
+>()("SlackCommandError", {
+  operation: Schema.String,
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
 /** The handler context for one Slack slash command invocation. */
 export interface SlackCommandContext {
@@ -42,7 +52,10 @@ export interface ImplementedSlackCommand {
   readonly usageHint?: string;
   /** The `features.slash_commands` entry for an app manifest. */
   readonly manifest: SlackCommandManifestEntry;
-  /** Runs the handler, logging a failure instead of failing the Bolt listener. */
+  /**
+   * Acknowledges the Bolt command envelope, then runs the handler. Both
+   * failures are logged instead of failing the listener.
+   */
   handle(context: SlackCommandContext): Effect.Effect<void, never, SlackWebClient>;
 }
 
@@ -89,9 +102,24 @@ export const make = <E>(
     ...(options.usageHint === undefined ? {} : { usageHint: options.usageHint }),
     manifest,
     handle: (context) =>
-      handler(context).pipe(
-        Effect.catchCause((cause) => Effect.logError(`Slack command /${name} failed`, cause)),
-      ),
+      Effect.gen(function* () {
+        yield* Effect.tryPromise({
+          try: () => context.payload.ack(),
+          catch: (cause) =>
+            new SlackCommandError({
+              operation: "ack",
+              message: `Slack command /${name} acknowledgement failed`,
+              cause,
+            }),
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logError(`Slack command /${name} acknowledgement failed`, cause),
+          ),
+        );
+        yield* handler(context).pipe(
+          Effect.catchCause((cause) => Effect.logError(`Slack command /${name} failed`, cause)),
+        );
+      }),
   };
 };
 

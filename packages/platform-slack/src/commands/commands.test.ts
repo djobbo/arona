@@ -2,8 +2,21 @@ import { Effect } from "effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { SlackWebClient } from "../client";
 import { FakeSlackClient } from "../testing";
+import type { SlackCommandPayload } from "../types";
 import { commandManifest, manifest } from "./manifest";
 import { SlackCommand } from "./slack-command";
+
+const fakeCommandPayload = (name = "deploy", text = "api") => {
+  const acks: unknown[] = [];
+  const payload = {
+    ack: async () => {
+      acks.push(true);
+    },
+    command: { command: `/${name}`, text },
+    body: { command: `/${name}`, text },
+  } as unknown as SlackCommandPayload;
+  return { payload, acks };
+};
 
 describe("SlackCommand", () => {
   it("declares a manifest entry and runs its handler", () =>
@@ -22,11 +35,12 @@ describe("SlackCommand", () => {
           usage_hint: "[service]",
         });
 
-        const payload = {} as Parameters<typeof command.handle>[0]["payload"];
+        const { payload, acks } = fakeCommandPayload();
         yield* command
           .handle({ name: "deploy", text: "api", payload })
           .pipe(Effect.provideService(SlackWebClient, new FakeSlackClient()));
 
+        expect(acks).toHaveLength(1);
         expect(ran).toHaveBeenCalledOnce();
       }),
     ));
@@ -37,11 +51,27 @@ describe("SlackCommand", () => {
         const command = SlackCommand.make("explode", { description: "Always fails" }, () =>
           Effect.die(new Error("boom")),
         );
-        const payload = {} as Parameters<typeof command.handle>[0]["payload"];
+        const { payload, acks } = fakeCommandPayload("explode", "");
 
         yield* command
           .handle({ name: "explode", text: "", payload })
           .pipe(Effect.provideService(SlackWebClient, new FakeSlackClient()));
+
+        expect(acks).toHaveLength(1);
+      }),
+    ));
+
+  it("acknowledges a command whose handler returns void", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const command = SlackCommand.make("ping", { description: "Ping" }, () => Effect.void);
+        const { payload, acks } = fakeCommandPayload("ping", "");
+
+        yield* command
+          .handle({ name: "ping", text: "", payload })
+          .pipe(Effect.provideService(SlackWebClient, new FakeSlackClient()));
+
+        expect(acks).toHaveLength(1);
       }),
     ));
 

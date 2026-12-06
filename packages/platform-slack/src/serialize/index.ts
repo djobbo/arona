@@ -2,6 +2,7 @@ import type {
   ActionsBlock,
   ActionsBlockElement,
   Button,
+  ConfirmationDialog,
   ContextBlock,
   ContextBlockElement,
   Datepicker,
@@ -25,6 +26,7 @@ import type {
   ChannelsSelect,
   UsersSelect,
 } from "@slack/types";
+import { Predicate } from "effect";
 import { type BotNode, booleanValue, nodeValue, stringValue } from "@arona/core";
 import type { ConfirmOptions } from "../types";
 
@@ -63,9 +65,12 @@ const textElement = (node: BotNode): PlainTextElement => ({
 const markdownElement = (node: BotNode): MrkdwnElement => mrkdwn(textOf(node));
 
 const isConfirmOptions = (value: unknown): value is ConfirmOptions =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof (value as { text?: unknown }).text === "string";
+  Predicate.isObject(value) &&
+  Predicate.isString(value["text"]) &&
+  (value["title"] === undefined || Predicate.isString(value["title"])) &&
+  (value["confirm"] === undefined || Predicate.isString(value["confirm"])) &&
+  (value["deny"] === undefined || Predicate.isString(value["deny"])) &&
+  (value["style"] === undefined || value["style"] === "primary" || value["style"] === "danger");
 
 const confirmation = (node: BotNode): ConfirmOptions | undefined => {
   const value = nodeValue(node, "confirm");
@@ -79,7 +84,7 @@ const confirmation = (node: BotNode): ConfirmOptions | undefined => {
   return value;
 };
 
-const confirmObject = (node: BotNode) => {
+const confirmObject = (node: BotNode): ConfirmationDialog | undefined => {
   const options = confirmation(node);
   if (options === undefined) return undefined;
   return {
@@ -182,32 +187,35 @@ const serializeStaticSelect = (node: BotNode): StaticSelect => {
     ...selectBase(node),
     options,
     ...(initial === undefined ? {} : { initial_option: initial }),
-  } as StaticSelect;
+  };
 };
 
-const serializeUsersSelect = (node: BotNode): UsersSelect => ({
-  type: "users_select",
-  ...selectBase(node),
-  ...(stringValue(node, "initialUser") === undefined
-    ? {}
-    : { initial_user: stringValue(node, "initialUser") as string }),
-});
+const serializeUsersSelect = (node: BotNode): UsersSelect => {
+  const initialUser = stringValue(node, "initialUser");
+  return {
+    type: "users_select",
+    ...selectBase(node),
+    ...(initialUser === undefined ? {} : { initial_user: initialUser }),
+  };
+};
 
-const serializeChannelsSelect = (node: BotNode): ChannelsSelect => ({
-  type: "channels_select",
-  ...selectBase(node),
-  ...(stringValue(node, "initialChannel") === undefined
-    ? {}
-    : { initial_channel: stringValue(node, "initialChannel") as string }),
-});
+const serializeChannelsSelect = (node: BotNode): ChannelsSelect => {
+  const initialChannel = stringValue(node, "initialChannel");
+  return {
+    type: "channels_select",
+    ...selectBase(node),
+    ...(initialChannel === undefined ? {} : { initial_channel: initialChannel }),
+  };
+};
 
-const serializeConversationsSelect = (node: BotNode): ConversationsSelect => ({
-  type: "conversations_select",
-  ...selectBase(node),
-  ...(stringValue(node, "initialConversation") === undefined
-    ? {}
-    : { initial_conversation: stringValue(node, "initialConversation") as string }),
-});
+const serializeConversationsSelect = (node: BotNode): ConversationsSelect => {
+  const initialConversation = stringValue(node, "initialConversation");
+  return {
+    type: "conversations_select",
+    ...selectBase(node),
+    ...(initialConversation === undefined ? {} : { initial_conversation: initialConversation }),
+  };
+};
 
 const serializeOverflow = (node: BotNode): Overflow => {
   const options = optionChildren(node).map(serializeOption);
@@ -285,27 +293,28 @@ const serializeImageElement = (node: BotNode): UrlImageElement => {
   return { type: "image", image_url: url, alt_text: altText };
 };
 
-const sectionAccessoryTags = new Set([
-  "button",
-  "overflow",
-  "select",
-  "usersSelect",
-  "channelsSelect",
-  "conversationsSelect",
-  "datepicker",
-  "timepicker",
-  "image",
-]);
+const sectionAccessorySerializers: Readonly<
+  Record<string, (node: BotNode) => SectionBlockAccessory>
+> = {
+  button: serializeButton,
+  overflow: serializeOverflow,
+  select: serializeStaticSelect,
+  usersSelect: serializeUsersSelect,
+  channelsSelect: serializeChannelsSelect,
+  conversationsSelect: serializeConversationsSelect,
+  datepicker: serializeDatepicker,
+  timepicker: serializeTimepicker,
+  image: serializeImageElement,
+};
 
 const serializeSectionAccessory = (node: BotNode): SectionBlockAccessory => {
-  if (!sectionAccessoryTags.has(node.tag)) {
+  const serializer = sectionAccessorySerializers[node.tag];
+  if (serializer === undefined) {
     throw new Error(
       `Section ${node.parent?.id ?? ""} accessory must be a Button, Overflow, Select, DatePicker, TimePicker or Image`,
     );
   }
-  return node.tag === "image"
-    ? serializeImageElement(node)
-    : (serializeElement(node) as SectionBlockAccessory);
+  return serializer(node);
 };
 
 const serializeSection = (node: BotNode): SectionBlock => {
@@ -404,29 +413,29 @@ const serializeImage = (node: BotNode): ImageBlock => {
   };
 };
 
-const inputElementTags = new Set([
-  "textInput",
-  "select",
-  "usersSelect",
-  "channelsSelect",
-  "conversationsSelect",
-  "datepicker",
-  "timepicker",
-]);
+const inputElementSerializers: Readonly<Record<string, (node: BotNode) => InputBlockElement>> = {
+  textInput: (node) => serializeTextInput(node),
+  select: serializeStaticSelect,
+  usersSelect: serializeUsersSelect,
+  channelsSelect: serializeChannelsSelect,
+  conversationsSelect: serializeConversationsSelect,
+  datepicker: serializeDatepicker,
+  timepicker: serializeTimepicker,
+};
 
-const serializeTextInput = (node: BotNode): PlainTextInput => ({
-  type: "plain_text_input",
-  action_id: actionIdOf(node),
-  ...(stringValue(node, "placeholder") === undefined
-    ? {}
-    : { placeholder: plainText(stringValue(node, "placeholder") as string) }),
-  ...(stringValue(node, "initialValue") === undefined
-    ? {}
-    : { initial_value: stringValue(node, "initialValue") as string }),
-  ...(booleanValue(node, "multiline") === true ? { multiline: true } : {}),
-  ...(node.props.minLength === undefined ? {} : { min_length: Number(node.props.minLength) }),
-  ...(node.props.maxLength === undefined ? {} : { max_length: Number(node.props.maxLength) }),
-});
+const serializeTextInput = (node: BotNode): PlainTextInput => {
+  const placeholder = stringValue(node, "placeholder");
+  const initialValue = stringValue(node, "initialValue");
+  return {
+    type: "plain_text_input",
+    action_id: actionIdOf(node),
+    ...(placeholder === undefined ? {} : { placeholder: plainText(placeholder) }),
+    ...(initialValue === undefined ? {} : { initial_value: initialValue }),
+    ...(booleanValue(node, "multiline") === true ? { multiline: true } : {}),
+    ...(node.props.minLength === undefined ? {} : { min_length: Number(node.props.minLength) }),
+    ...(node.props.maxLength === undefined ? {} : { max_length: Number(node.props.maxLength) }),
+  };
+};
 
 const serializeInput = (node: BotNode): InputBlock => {
   const label = stringValue(node, "label");
@@ -438,13 +447,11 @@ const serializeInput = (node: BotNode): InputBlock => {
     throw new Error(`Input ${node.id} must contain exactly one input element`);
   }
   const elementNode = elements[0]!;
-  if (!inputElementTags.has(elementNode.tag)) {
+  const serializeInputElement = inputElementSerializers[elementNode.tag];
+  if (serializeInputElement === undefined) {
     throw new Error(`Input ${node.id} cannot contain ${elementNode.tag}`);
   }
-  const element: InputBlockElement =
-    elementNode.tag === "textInput"
-      ? serializeTextInput(elementNode)
-      : (serializeElement(elementNode) as InputBlockElement);
+  const element = serializeInputElement(elementNode);
   const hint = stringValue(node, "hint");
   const optional = booleanValue(node, "optional");
 

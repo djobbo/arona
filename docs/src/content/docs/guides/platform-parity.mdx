@@ -34,6 +34,7 @@ different element, and **unsupported** when the platform cannot show it.
 | File upload           | Native — `FileUpload` (modal)                    | Unsupported in v1                           | Slack's file input is not exposed yet.                                                                                                                       |
 | Modals                | Native — `Modal`                                 | Native — `Modal`                            | Discord reopens a modal on any interaction; Slack opens it with a trigger id. Slack acknowledgement closes the modal, so v1 cannot return validation errors. |
 | Slash commands        | Native — `SlashCommand.make`                     | Native — `SlackCommand.make`                | Slack commands are registered from a manifest; Discord commands use the API.                                                                                 |
+| App Home / home tab   | Unsupported                                      | Unsupported in v1                           | Arona has no Home tab renderer yet; render a message instead.                                                                                                |
 
 ## Interaction handlers
 
@@ -60,6 +61,14 @@ Block Kit action payload. Read the chosen value from `payload.action`:
   groups.
 - **Both:** text, sections, dividers, buttons, link buttons, static/user/channel
   selects, images and modals.
+
+## Modal lifetime
+
+Arona opens a modal from the interaction that renders it. Slack owns the view
+after `views.open`, so removing the `Modal` from the tree does not close it.
+A `Modal` that stays in the tree after submit opens again on the next block
+action; remove it from the view when `onSubmit` runs. Chained views and
+`response_action` validation are out of scope for v1.
 
 ## Slash commands
 
