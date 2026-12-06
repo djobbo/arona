@@ -52,6 +52,8 @@ origin ── interval ── interval ── interval ──▶ now ── next
 ```
 
 Use `Timer.at` when the deadline is absolute, such as a trial's end date.
+It accepts an Effect `DateTime`, a JavaScript `Date`, epoch milliseconds, or a
+parseable date string.
 
 ## Persistence and restarts
 
@@ -64,6 +66,10 @@ its writer lease. That makes a timer fire behave like a button press:
 - a one-shot that already fired is not fired again;
 - an overdue timer fires once as soon as the root mounts;
 - two workers cannot both advance the same occurrence.
+
+A fire that cannot commit yet, because the writer lease is busy, the lease was
+lost, or no render commit landed, keeps the same due time and retries after a
+short delay. It is never treated as a completed occurrence.
 
 Delivery is at-least-once. If the process dies after dispatching a timer
 message but before its session write commits, the timer fires again on the next

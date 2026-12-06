@@ -281,7 +281,15 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
         target,
         client,
         interaction: onInteraction,
-        send: (message) => rendered.send(message as never),
+        send: (message) => {
+          // Timer declarations are typed by the platform component, but
+          // `AnyComponent` erases `Msg` here. The component's own message
+          // Schema is the authority, so validate before dispatching.
+          if (!Schema.is(options.component.message)(message)) {
+            throw new Error("A timer message does not match the component's message schema");
+          }
+          rendered.send(message);
+        },
         snapshot: rendered.snapshot,
         ...(isCommittable(host) ? { refresh: () => host.commit() } : {}),
         ...(options.session === undefined ? {} : { session: options.session }),

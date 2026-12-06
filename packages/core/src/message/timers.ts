@@ -1,15 +1,18 @@
-import { Context, Deferred, Duration, Effect, Layer, Option } from "effect";
+import { Context, DateTime, Deferred, Duration, Effect, Layer, Option } from "effect";
 import type { TimerKind, TimerRecord } from "../session/schema";
 import { nowMillis } from "../session/schema";
 
 /** A duration for `after` and `every`. */
 export type TimerDuration = Duration.Input;
 
+/** An absolute instant for `at`. */
+export type TimerInstant = DateTime.Utc | Date | number | string;
+
 /** When a durable timer should fire. */
 export type TimerSchedule =
   | { readonly kind: "after"; readonly delay: TimerDuration }
   | { readonly kind: "every"; readonly interval: TimerDuration }
-  | { readonly kind: "at"; readonly at: Date | number };
+  | { readonly kind: "at"; readonly at: TimerInstant };
 
 /**
  * One timer declaration attached to a mounted component.
@@ -35,8 +38,11 @@ export interface PendingTimer {
 }
 
 /**
- * Delivers a due timer. `true` means the message was dispatched; `false`
- * means another writer already fired this occurrence or the root closed.
+ * Delivers a due timer.
+ *
+ * `true` means the occurrence is settled: this writer dispatched it, or
+ * another writer already did. `false` means it did not happen, and the
+ * runtime keeps retrying that occurrence instead of advancing past it.
  */
 export type TimerFire = (timer: TimerRecord) => Effect.Effect<boolean>;
 
@@ -64,6 +70,8 @@ export interface TimersOptions {
   readonly records?: ReadonlyArray<TimerRecord> | undefined;
   /** Clock override for tests. */
   readonly now?: (() => number) | undefined;
+  /** How long a failed occurrence waits before it is attempted again. */
+  readonly retryDelayMs?: number | undefined;
 }
 
 const durationMillis = (input: TimerDuration): number => {
@@ -78,10 +86,10 @@ const durationMillis = (input: TimerDuration): number => {
   return millis;
 };
 
-const atMillis = (at: Date | number): number => {
-  const millis = at instanceof Date ? at.getTime() : at;
+const atMillis = (at: TimerInstant): number => {
+  const millis = DateTime.toEpochMillis(DateTime.makeUnsafe(at));
   if (!Number.isFinite(millis)) {
-    throw new Error(`Invalid timer date: ${String(at)}`);
+    throw new Error(`Invalid timer instant: ${String(at)}`);
   }
   return millis;
 };
@@ -93,12 +101,24 @@ const nextInterval = (origin: number, interval: number, now: number): number => 
   return origin + steps * interval;
 };
 
+/**
+ * The latest grid point at or before `now`, or the first one when none has
+ * passed. On resume that point is overdue, so the runtime fires one catch-up
+ * tick immediately; a fresh mount still waits for its first interval.
+ */
+const dueInterval = (origin: number, interval: number, now: number): number => {
+  const elapsed = now - origin;
+  return elapsed < interval
+    ? origin + interval
+    : origin + Math.floor(elapsed / interval) * interval;
+};
+
 const resolveDue = (schedule: TimerSchedule, origin: number, now: number): number =>
   schedule.kind === "after"
     ? origin + durationMillis(schedule.delay)
     : schedule.kind === "at"
       ? atMillis(schedule.at)
-      : nextInterval(origin, durationMillis(schedule.interval), now);
+      : dueInterval(origin, durationMillis(schedule.interval), now);
 
 const intervalOf = (schedule: TimerSchedule): number | undefined => {
   if (schedule.kind !== "every") return undefined;
@@ -138,6 +158,7 @@ const pendingOf = (record: TimerRecord, state: PendingTimer["state"]): PendingTi
  */
 export const makeTimers = (options: TimersOptions): TimersShape => {
   const now = options.now ?? nowMillis;
+  const retryDelayMs = Math.max(1, options.retryDelayMs ?? 250);
   const records = new Map<string, TimerRecord>();
   for (const record of options.records ?? []) records.set(record.id, record);
   const active = new Map<string, PendingTimer>();
@@ -186,21 +207,11 @@ export const makeTimers = (options: TimersOptions): TimersShape => {
           const fired = yield* fire(advanced);
 
           if (!fired) {
-            if (current.kind !== "every") {
-              active.delete(record.id);
-              return;
-            }
-            // Another writer advanced this timer, or it stayed busy. Skip
-            // this occurrence and wait for the next interval instead of
-            // spinning on a due time the session refuses.
-            const interval = current.intervalMs ?? 1;
-            const skipped: TimerRecord = {
-              ...current,
-              dueAt: nextInterval(current.dueAt, interval, now()),
-            };
-            records.set(record.id, skipped);
-            active.set(record.id, pendingOf(skipped, "waiting"));
-            yield* Effect.sleep(Duration.millis(50));
+            // The occurrence did not happen: the lease stayed busy, the
+            // commit did not land, or the fire failed. Keep the same due time
+            // and try again instead of dropping a one-shot or skipping a tick.
+            active.set(record.id, pendingOf(current, "waiting"));
+            yield* Effect.sleep(Duration.millis(retryDelayMs));
             continue;
           }
 
@@ -227,25 +238,28 @@ export const makeTimers = (options: TimersOptions): TimersShape => {
 };
 
 /** A timer that fires once after `delay`. */
-export const after = <Msg>(id: string, delay: TimerDuration, message: Msg): TimerOptions<Msg> => ({
-  id,
-  schedule: { kind: "after", delay },
-  message,
-});
+export const after = <Msg>(id: string, delay: TimerDuration, message: Msg): TimerOptions<Msg> => {
+  durationMillis(delay);
+  return { id, schedule: { kind: "after", delay }, message };
+};
 
 /** A timer that fires every `interval`. */
 export const every = <Msg>(
   id: string,
   interval: TimerDuration,
   message: Msg,
-): TimerOptions<Msg> => ({ id, schedule: { kind: "every", interval }, message });
+): TimerOptions<Msg> => {
+  if (durationMillis(interval) <= 0) {
+    throw new Error(`Timer interval must be positive: ${String(interval)}`);
+  }
+  return { id, schedule: { kind: "every", interval }, message };
+};
 
 /** A timer that fires once at `at`. */
-export const at = <Msg>(id: string, when: Date | number, message: Msg): TimerOptions<Msg> => ({
-  id,
-  schedule: { kind: "at", at: when },
-  message,
-});
+export const at = <Msg>(id: string, when: TimerInstant, message: Msg): TimerOptions<Msg> => {
+  atMillis(when);
+  return { id, schedule: { kind: "at", at: when }, message };
+};
 
 /** First-class durable timers: `after`, `every` and `at`. */
 export const Timer = { after, every, at } as const;
@@ -270,7 +284,11 @@ export const bindMessageTimers = (
       root.send(timer.message);
       yield* host.waitForCommit(before, 1_000);
       return host.commits > before;
-    }),
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logError("Timer dispatch failed", cause).pipe(Effect.as(false)),
+      ),
+    ),
   );
 
 /**

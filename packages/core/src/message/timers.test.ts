@@ -33,6 +33,56 @@ describe("durable timers", () => {
       ),
     ));
 
+  it("catches up an every timer that was never stored before a restart", () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          // Session created at t=0, resumed at t=45s with an unpersisted
+          // 30s interval. The tick due at t=30s must fire immediately.
+          const timers = makeTimers({ origin: 0, now: () => 45_000 });
+          const fired: Array<TimerRecord> = [];
+          yield* timers.bind((record) =>
+            Effect.sync(() => {
+              fired.push(record);
+              return true;
+            }),
+          );
+
+          yield* Effect.forkScoped(timers.run(Timer.every("tick", "30 seconds", { tag: "Tick" })));
+          yield* Effect.sleep("10 millis");
+
+          expect(fired).toHaveLength(1);
+          expect(fired[0]?.firedAt).toBe(45_000);
+          expect(timers.pending()[0]?.dueAt).toBe(60_000);
+        }),
+      ),
+    ));
+
+  it("retries an occurrence that did not happen instead of dropping it", () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const timers = makeTimers({ origin: 0, retryDelayMs: 5 });
+          const fired: Array<TimerRecord> = [];
+          let attempts = 0;
+          yield* timers.bind((record) =>
+            Effect.sync(() => {
+              attempts += 1;
+              if (attempts === 1) return false;
+              fired.push(record);
+              return true;
+            }),
+          );
+
+          yield* Effect.forkScoped(timers.run(Timer.after("once", 0, { tag: "Once" })));
+          yield* Effect.sleep("40 millis");
+
+          expect(attempts).toBeGreaterThanOrEqual(2);
+          expect(fired.map((record) => record.id)).toEqual(["once"]);
+        }),
+      ),
+    ));
+
   it("fires a one-shot once and advances every to its next due time", () =>
     Effect.runPromise(
       Effect.scoped(

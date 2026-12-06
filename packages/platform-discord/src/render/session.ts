@@ -466,7 +466,9 @@ export const mountSessionMessageWith = <
                   if (Option.isSome(latest)) yield* Ref.set(cursor, latest.value);
                   const current = yield* Ref.get(cursor);
                   const storedTimer = current.timers?.find((each) => each.id === timer.id);
-                  if (alreadyFired(storedTimer, timer)) return false;
+                  // Another writer already settled this occurrence; report it
+                  // as fired so this runtime advances instead of retrying it.
+                  if (alreadyFired(storedTimer, timer)) return true;
 
                   const before = host.commits;
                   host.setSessionVersion(current.version + 1);

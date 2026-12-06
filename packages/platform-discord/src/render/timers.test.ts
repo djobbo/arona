@@ -5,6 +5,7 @@ import {
   MessageSessionStore,
   type MessageSession,
   type MessageSessionStoreShape,
+  nowMillis,
   Timer,
 } from "@arona/core";
 import { UiSchema } from "effect/ui";
@@ -179,7 +180,7 @@ describe("durable timers", () => {
           {
             componentKey: "TimerTick",
             sessionProps: {},
-            timers: [Timer.at("deadline", Date.now() - 1_000, TickMessage.Ticked())],
+            timers: [Timer.at("deadline", nowMillis() - 1_000, TickMessage.Ticked())],
           },
         ),
         store,
@@ -223,11 +224,85 @@ describe("durable timers", () => {
     const pending = control?.timers?.() ?? [];
     expect(pending).toHaveLength(1);
     expect(pending[0]).toMatchObject({ id: "reminder", kind: "after", state: "waiting" });
-    expect(pending[0]?.dueAt).toBeGreaterThan(Date.now());
+    expect(pending[0]?.dueAt).toBeGreaterThan(nowMillis());
 
     await Effect.runPromise(mounted.root.close);
     await Effect.runPromise(Effect.sleep("10 millis"));
     expect(control?.timers?.() ?? []).toEqual([]);
+  });
+
+  it("catches up an every timer on a resume that has no stored record", async () => {
+    const store = await memoryStore();
+    const channel = new FakeChannel();
+    const createdAt = nowMillis() - 5_000;
+    const old: MessageSession = {
+      id: "resumed-interval",
+      version: 0,
+      status: "active",
+      component: "TimerTick",
+      build: "",
+      props: {},
+      ephemeral: false,
+      createdAt,
+      updatedAt: createdAt,
+    };
+    await Effect.runPromise(store.create(old));
+
+    const edits: unknown[] = [];
+    const resumed = await Effect.runPromise(
+      withStore(
+        mountSessionMessage(
+          channel.asRef(),
+          Tick,
+          {},
+          {
+            componentKey: "TimerTick",
+            session: old,
+            resume: asDiscordMessage(fakeMessage(edits)),
+            skipInitial: true,
+            timers: [Timer.every("tick", "1 second", TickMessage.Ticked())],
+          },
+        ),
+        store,
+      ),
+    );
+
+    await Effect.runPromise(Effect.sleep("50 millis"));
+    expect(textOf(edits[0])).toBe("# Tick: 1");
+    expect((await recordOf(store, old.id)).timers?.[0]?.dueAt).toBeGreaterThan(nowMillis());
+    await Effect.runPromise(resumed.root.close);
+  });
+
+  it("retries a timer fire when the writer lease is busy", async () => {
+    const store = await memoryStore();
+    const channel = new FakeChannel();
+    let skipAcquire = 1;
+    const flaky: MessageSessionStoreShape = {
+      ...store,
+      acquire: (id, owner, ttl) =>
+        skipAcquire-- > 0 ? Effect.succeed(false) : store.acquire(id, owner, ttl),
+    };
+    const mounted = await Effect.runPromise(
+      withStore(
+        mountSessionMessage(
+          channel.asRef(),
+          Tick,
+          {},
+          {
+            componentKey: "TimerTick",
+            sessionProps: {},
+            interactionWindowMs: 1,
+            interactionRetryMs: 1,
+            timers: [Timer.after("tick", 0, TickMessage.Ticked())],
+          },
+        ),
+        flaky,
+      ),
+    );
+
+    await Effect.runPromise(Effect.sleep("400 millis"));
+    expect(textOf(channel.edits.at(-1))).toBe("# Tick: 1");
+    await Effect.runPromise(mounted.root.close);
   });
 
   it("shares the session version with interactions", async () => {
