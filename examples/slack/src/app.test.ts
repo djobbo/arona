@@ -1,5 +1,10 @@
 import { SlackWebClient, mountMessage } from "@arona/platform-slack";
-import { FakeSlackClient, fakeAction, messageRef } from "@arona/platform-slack/testing";
+import {
+  FakeSlackClient,
+  fakeAction,
+  fakeViewSubmission,
+  messageRef,
+} from "@arona/platform-slack/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { App } from "./app";
@@ -32,11 +37,14 @@ describe("slack example", () => {
     );
 
     expect(client.sent).toHaveLength(1);
-    expect(sectionText(client.sent[0]?.blocks[0])).toContain("Count: *0*");
-    expect(actionElements(client.sent[0]?.blocks[2])[1]?.disabled).toBe(true);
+    expect(client.sent[0]?.blocks[0]).toMatchObject({ type: "header" });
+    expect(sectionText(client.sent[0]?.blocks[1])).toContain("Count: *0*");
+    expect(client.sent[0]?.blocks[2]).toMatchObject({ type: "context" });
+    expect(actionElements(client.sent[0]?.blocks[4])[2]?.disabled).toBe(true);
 
-    const [increment, reset] = actionIds(client.sent[0]?.blocks[2]);
+    const [increment, custom, reset] = actionIds(client.sent[0]?.blocks[4]);
     expect(increment).toBeDefined();
+    expect(custom).toBeDefined();
     expect(reset).toBeDefined();
 
     const clicked = fakeAction(increment as string);
@@ -44,8 +52,40 @@ describe("slack example", () => {
     await waitFor(() => client.updated.length === 1);
 
     expect(clicked.acks).toHaveLength(1);
-    expect(sectionText(client.updated[0]?.blocks[0])).toContain("Count: *1*");
-    expect(actionElements(client.updated[0]?.blocks[2])[1]?.disabled).toBeUndefined();
+    expect(sectionText(client.updated[0]?.blocks[1])).toContain("Count: *1*");
+    expect(actionElements(client.updated[0]?.blocks[4])[2]?.disabled).toBeUndefined();
+
+    await Effect.runPromise(root.close);
+  });
+
+  it("opens the custom count modal and applies the submitted value", async () => {
+    const client = new FakeSlackClient();
+    const { root } = await Effect.runPromise(
+      mountMessage(messageRef(), App, {}).pipe(Effect.provideService(SlackWebClient, client)),
+    );
+
+    const custom = actionIds(client.sent[0]?.blocks[4])[1] as string;
+    await Effect.runPromise(root.interactionListener(fakeAction(custom).payload));
+    await waitFor(() => client.opened.length === 1);
+
+    const view = client.opened[0]?.view;
+    expect(view).toMatchObject({
+      type: "modal",
+      title: { text: "Set the count" },
+      blocks: [{ type: "input", label: { text: "Count" } }],
+    });
+
+    const callbackId = view?.callback_id as string;
+    await Effect.runPromise(
+      root.interactionListener(
+        fakeViewSubmission(callbackId, {
+          input: { count: { type: "plain_text_input", value: "42" } },
+        }).payload,
+      ),
+    );
+    await waitFor(() => client.updated.length === 1);
+
+    expect(sectionText(client.updated[0]?.blocks[1])).toContain("Count: *42*");
 
     await Effect.runPromise(root.close);
   });

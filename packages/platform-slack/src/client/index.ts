@@ -16,11 +16,14 @@ import {
 } from "effect";
 import type {
   SlackActionPayload,
+  SlackInteractionPayload,
   SlackMessageEvent,
   SlackPostMessageRequest,
   SlackUpdateRequest,
+  SlackViewSubmissionPayload,
   SlackWebClientShape,
 } from "../types";
+import type { ImplementedSlackCommand } from "../commands/slack-command";
 
 /** A Slack client operation failed. */
 export class SlackClientError extends Schema.TaggedError<
@@ -66,7 +69,7 @@ export interface SlackMessageRootLike {
     interactionIds(): ReadonlyArray<string>;
     setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void;
   };
-  interactionListener(payload: SlackActionPayload): Effect.Effect<void>;
+  interactionListener(payload: SlackInteractionPayload): Effect.Effect<void>;
   readonly close: Effect.Effect<void>;
 }
 
@@ -80,10 +83,12 @@ export type AronaSlackClientOptions = Omit<AppOptions, keyof SlackTokens> &
   SlackTokens & {
     /** How long one Slack Web API call may wait. */
     readonly timeout?: Duration.Input | undefined;
+    /** Slash commands this client registers on the Bolt app. */
+    readonly commands?: ReadonlyArray<ImplementedSlackCommand> | undefined;
   };
 
 const resolveAppOptions = (options: AronaSlackClientOptions): AppOptions => {
-  const { token, appToken, timeout: _timeout, ...rest } = options;
+  const { token, appToken, timeout: _timeout, commands: _commands, ...rest } = options;
   return {
     ...rest,
     token: Redacted.value(token),
@@ -95,6 +100,13 @@ const isSlackActionPayload = (value: unknown): value is SlackActionPayload =>
   Predicate.isObject(value) &&
   Predicate.isObject(value["action"]) &&
   Predicate.isString(value["action"]["action_id"]) &&
+  typeof value["ack"] === "function";
+
+const isSlackViewSubmission = (value: unknown): value is SlackViewSubmissionPayload =>
+  Predicate.isObject(value) &&
+  Predicate.isObject(value["body"]) &&
+  value["body"]["type"] === "view_submission" &&
+  Predicate.isObject(value["payload"]) &&
   typeof value["ack"] === "function";
 
 export class SlackWebClient extends Context.Service<SlackWebClient, SlackWebClientShape>()(
@@ -109,6 +121,8 @@ export interface AronaSlackClientShape {
   readonly messages: Stream.Stream<SlackMessageEvent>;
   /** Routes a block action to the owning rendered message. */
   handleAction(payload: SlackActionPayload): Effect.Effect<void>;
+  /** Routes a view submission to the owning rendered modal. */
+  handleViewSubmission(payload: SlackViewSubmissionPayload): Effect.Effect<void>;
   /** Starts the Bolt app. */
   readonly start: Effect.Effect<void, SlackClientError>;
   /** Closes rendered roots and stops the Bolt app. */
@@ -150,6 +164,12 @@ const makeWebClient = (app: App, timeout: Duration.Duration): SlackWebClientShap
         call("chat.postMessage", "Slack chat.postMessage", () => client.chat.postMessage(request)),
       update: (request: SlackUpdateRequest) =>
         call("chat.update", "Slack chat.update", () => client.chat.update(request)),
+    },
+    views: {
+      open: (request) =>
+        call("views.open", "Slack views.open", () =>
+          client.views.open({ trigger_id: request.trigger_id, view: request.view }),
+        ),
     },
   };
 };
@@ -221,6 +241,16 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
         const runBolt = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
           runtime.runPromise(effect);
 
+        const acknowledge = (payload: { readonly ack: () => Promise<unknown> }) =>
+          Effect.tryPromise({
+            try: () => payload.ack(),
+            catch: (cause) => clientError("ack", "Slack interaction acknowledgement failed", cause),
+          }).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logError("Slack interaction acknowledgement failed", Cause.squash(cause)),
+            ),
+          );
+
         const handleAction: AronaSlackClientShape["handleAction"] = (payload) =>
           withSpan(
             Effect.gen(function* () {
@@ -228,26 +258,16 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
                 "action_id" in payload.action && typeof payload.action.action_id === "string"
                   ? payload.action.action_id
                   : undefined;
-              let handled = false;
+              const root =
+                actionId === undefined || actionId.length === 0
+                  ? undefined
+                  : byActionId.get(actionId);
+              const handled = root !== undefined;
 
-              if (actionId !== undefined && actionId.length > 0) {
-                const root = byActionId.get(actionId);
-                if (root !== undefined) {
-                  yield* root.interactionListener(payload);
-                  handled = true;
-                }
-              }
-
-              if (!handled) {
-                yield* Effect.tryPromise({
-                  try: () => payload.ack(),
-                  catch: (cause) =>
-                    clientError("ack", "Slack action acknowledgement failed", cause),
-                }).pipe(
-                  Effect.catchCause((cause) =>
-                    Effect.logError("Slack action acknowledgement failed", Cause.squash(cause)),
-                  ),
-                );
+              if (root !== undefined) {
+                yield* root.interactionListener(payload);
+              } else {
+                yield* acknowledge(payload);
               }
 
               yield* count(TelemetryMetrics.interactions, 1, {
@@ -266,6 +286,39 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
               attributes: {
                 "messaging.system": "slack",
                 "arona.interaction.type": "block_action",
+              },
+            },
+          );
+
+        const handleViewSubmission: AronaSlackClientShape["handleViewSubmission"] = (payload) =>
+          withSpan(
+            Effect.gen(function* () {
+              const callbackId = payload.body.view?.callback_id;
+              const root = typeof callbackId === "string" ? byActionId.get(callbackId) : undefined;
+              const handled = root !== undefined;
+
+              if (root !== undefined) {
+                yield* root.interactionListener(payload);
+              } else {
+                yield* acknowledge(payload);
+              }
+
+              yield* count(TelemetryMetrics.interactions, 1, {
+                "messaging.system": "slack",
+                "arona.interaction.type": "view_submission",
+                "arona.handled": handled,
+              });
+            }).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logError("Slack view submission failed", Cause.squash(cause)),
+              ),
+            ),
+            TelemetrySpans.interaction,
+            {
+              kind: "consumer",
+              attributes: {
+                "messaging.system": "slack",
+                "arona.interaction.type": "view_submission",
               },
             },
           );
@@ -307,6 +360,25 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
           return runBolt(handleAction(args));
         });
 
+        app.view(/.*/, (args) => {
+          if (!isSlackViewSubmission(args)) return Promise.resolve();
+          return runBolt(handleViewSubmission(args));
+        });
+
+        for (const command of options.commands ?? []) {
+          app.command(`/${command.name}`, (args) =>
+            runBolt(
+              command
+                .handle({
+                  name: command.name,
+                  text: args.command.text,
+                  payload: args,
+                })
+                .pipe(Effect.provideService(SlackWebClient, webClient)),
+            ),
+          );
+        }
+
         app.error((error) => {
           const failure = Effect.gen(function* () {
             yield* count(TelemetryMetrics.operationErrors, 1, {
@@ -323,6 +395,7 @@ export class AronaSlackClient extends Context.Service<AronaSlackClient, AronaSla
           webClient,
           messages: messages.events,
           handleAction,
+          handleViewSubmission,
           start: withSpan(
             Effect.gen(function* () {
               yield* Effect.tryPromise({

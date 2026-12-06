@@ -4,15 +4,18 @@ import type { ChatPostMessageResponse, ChatUpdateResponse } from "@slack/web-api
 import type {
   SlackActionPayload,
   SlackMessageRef,
+  SlackOpenViewArguments,
   SlackPostMessageRequest,
   SlackUpdateRequest,
+  SlackViewSubmissionPayload,
   SlackWebClientShape,
 } from "../types";
 
-/** A Web API client that records every post and update. */
+/** A Web API client that records every post, update and opened view. */
 export class FakeSlackClient implements SlackWebClientShape {
   readonly sent: SlackPostMessageRequest[] = [];
   readonly updated: SlackUpdateRequest[] = [];
+  readonly opened: SlackOpenViewArguments[] = [];
   #counter = 0;
 
   readonly chat = {
@@ -30,6 +33,14 @@ export class FakeSlackClient implements SlackWebClientShape {
       Effect.sync(() => {
         this.updated.push(request);
         return { ok: true, channel: request.channel, ts: request.ts };
+      }),
+  };
+
+  readonly views = {
+    open: (request: SlackOpenViewArguments): Effect.Effect<unknown> =>
+      Effect.sync(() => {
+        this.opened.push(request);
+        return { ok: true };
       }),
   };
 }
@@ -70,10 +81,10 @@ const isSlackActionPayload = (value: unknown): value is SlackActionPayload =>
   hasActionHandlers(value);
 
 /** A fake block action with a recorded ack. */
-export const fakeAction = (actionId: string) => {
+export const fakeAction = (actionId: string, type = "button") => {
   const acks: unknown[] = [];
   const action = {
-    type: "button",
+    type,
     action_id: actionId,
     block_id: "block",
   };
@@ -85,6 +96,7 @@ export const fakeAction = (actionId: string) => {
       actions: [],
       user: { id: "U123", username: "tester" },
       team: null,
+      trigger_id: "trigger-1",
     },
     ack: async () => {
       acks.push(true);
@@ -94,5 +106,43 @@ export const fakeAction = (actionId: string) => {
   };
   if (!isSlackActionPayload(candidate)) throw new Error("Invalid fake Slack action payload");
 
+  return { payload: candidate, acks };
+};
+
+const isSlackViewSubmission = (value: unknown): value is SlackViewSubmissionPayload =>
+  Predicate.isObject(value) &&
+  Predicate.isObject(value["body"]) &&
+  value["body"]["type"] === "view_submission" &&
+  Predicate.isObject(value["payload"]) &&
+  hasString(value["payload"], "callback_id") &&
+  typeof value["ack"] === "function";
+
+/** A fake view submission with a recorded ack. */
+export const fakeViewSubmission = (
+  callbackId: string,
+  values: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {},
+) => {
+  const acks: unknown[] = [];
+  const candidate: unknown = {
+    payload: {
+      id: "V1",
+      callback_id: callbackId,
+      state: { values },
+    },
+    body: {
+      type: "view_submission",
+      team: null,
+      user: { id: "U123", name: "tester" },
+      view: { id: "V1", callback_id: callbackId, state: { values } },
+      trigger_id: "trigger-1",
+    },
+    ack: async () => {
+      acks.push(true);
+    },
+    respond: async () => undefined,
+  };
+  if (!isSlackViewSubmission(candidate)) {
+    throw new Error("Invalid fake Slack view submission payload");
+  }
   return { payload: candidate, acks };
 };

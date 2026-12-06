@@ -1,5 +1,5 @@
 import type { View } from "effect/ui";
-import type { SlackActionPayload } from "../types";
+import type { ConfirmOptions, SlackActionPayload } from "../types";
 import type * as Slack from "../vocabulary";
 
 export type ButtonStyle = "primary" | "danger";
@@ -11,6 +11,8 @@ export interface ButtonOptions<Msg, C extends View.Children<Msg>> {
   readonly url?: string;
   readonly value?: string;
   readonly disabled?: boolean;
+  /** Shows a confirmation dialog before Slack reports the click. */
+  readonly confirm?: ConfirmOptions;
   /** Sends a message when Slack reports a click. */
   readonly onClick?: View.Handler<Msg, SlackActionPayload>;
   readonly children: C;
@@ -22,10 +24,11 @@ export const Button = <Msg, C extends View.Children<Msg>>(
   options: ButtonOptions<Msg, C>,
 ) => {
   const base = h.button
-    .attr("actionId", options.actionId)
+    .attr("customId", options.actionId)
     .attr("style", options.style)
     .prop("url", options.url)
     .prop("value", options.value)
+    .prop("confirm", options.confirm)
     .attr("disabled", options.disabled ? "" : undefined);
   const withHandler = options.onClick === undefined ? base : base.on("click", options.onClick);
   return withHandler.children(options.children);
