@@ -14,22 +14,17 @@ const packages = [
   { name: "@arona/store-sqlite", dir: "store-sqlite" },
   { name: "@arona/platform-discord-alchemy", dir: "platform-discord-alchemy" },
   { name: "@arona/devtools", dir: "devtools" },
-  { name: "create-arona-app", dir: "create-arona-app" },
+  { name: "@arona/cli", dir: "cli" },
 ];
 
 const api = packages.map(({ name, dir }) => {
   const [plugin, sidebarGroup] = createStarlightTypeDocPlugin();
-  const isCli = dir === "create-arona-app";
+  const isCli = dir === "cli";
 
   return {
     plugin: plugin({
-      entryPoints: isCli
-        ? [
-            "../packages/create-arona-app/bin/create-arona-app.js",
-            "../packages/create-arona-app/scripts/template-config.ts",
-          ]
-        : [`../packages/${dir}/src/index.ts`],
-      tsconfig: isCli ? "../packages/create-arona-app/tsconfig.json" : "./tsconfig.typedoc.json",
+      entryPoints: isCli ? ["../packages/cli/src/index.ts"] : [`../packages/${dir}/src/index.ts`],
+      tsconfig: isCli ? "../packages/cli/tsconfig.json" : "./tsconfig.typedoc.json",
       output: `reference/${dir}`,
       // Each package exports a lot; keep the sidebar to one collapsed row per
       // package instead of hundreds of expanded class links.

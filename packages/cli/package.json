@@ -1,12 +1,15 @@
 {
-  "name": "create-arona-app",
+  "name": "@arona/cli",
   "version": "0.0.3",
-  "description": "Create a new Arona app with a single command",
+  "description": "One command to create, run, preview, diagnose and deploy an Arona bot",
   "keywords": [
     "arona",
-    "create-arona-app",
+    "cli",
+    "devtools",
+    "discord",
+    "effect",
     "scaffold",
-    "template"
+    "slack"
   ],
   "license": "MIT",
   "repository": {
@@ -14,15 +17,25 @@
     "url": "git+https://github.com/djobbo/arona.git"
   },
   "bin": {
-    "create-arona-app": "bin/create-arona-app.js"
+    "arona": "bin/arona.js"
   },
   "files": [
     "bin",
+    "dist",
     "templates"
   ],
   "type": "module",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
   "scripts": {
-    "build": "vpx scripts/copy-templates.ts",
+    "build": "vp pack && vpx scripts/copy-templates.ts",
+    "dev": "vp pack --watch",
     "test": "vp test",
     "check:types": "effect-tsgo tsrs --noEmit",
     "check:lint": "effect-tsgo vp lint",
@@ -30,13 +43,18 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/ui-devtools": "catalog:",
     "effect": "catalog:",
-    "fs-extra": "^11.2.0"
+    "fs-extra": "^11.2.0",
+    "vite": "catalog:"
   },
   "devDependencies": {
     "@types/fs-extra": "^11.0.4",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
   }
 }

@@ -5,7 +5,6 @@ export default defineConfig({
     entry: {
       index: "src/index.ts",
       server: "src/server.ts",
-      cli: "src/cli/index.ts",
       node: "src/node/index.ts",
     },
     outExtensions: () => ({ js: ".js", dts: ".d.ts" }),

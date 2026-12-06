@@ -7,12 +7,8 @@
     "type": "git",
     "url": "git+https://github.com/djobbo/arona.git"
   },
-  "bin": {
-    "arona-devtools": "bin/devtools.js"
-  },
   "files": [
-    "dist",
-    "bin"
+    "dist"
   ],
   "type": "module",
   "module": "./dist/index.js",
@@ -25,10 +21,6 @@
     "./server": {
       "types": "./dist/server.d.ts",
       "import": "./dist/server.js"
-    },
-    "./cli": {
-      "types": "./dist/cli.d.ts",
-      "import": "./dist/cli.js"
     },
     "./node": {
       "types": "./dist/node.d.ts",

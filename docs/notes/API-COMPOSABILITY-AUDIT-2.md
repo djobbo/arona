@@ -111,7 +111,7 @@ errors, and `fetchGuildName` receives the REST shape explicitly.
 - Duplicate ids are rejected without a session too.
 - Slack's stale `message.arona` fallback and docs are removed.
 - Failed session mounts close their pending record.
-- `create-arona-app` ignores session data and exposes every template.
+- `arona create` ignores session data and exposes every template.
 - Docs use the session store layer instead of the removed `store` option.
 
 ## Fixed in the DevTools pass

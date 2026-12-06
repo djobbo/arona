@@ -37,6 +37,7 @@ export const plugin = (options: Options = {}): Plugin => {
   let watching = false;
   let fiber: ReturnType<typeof Effect.runFork> | undefined;
   let ready: Promise<void> | undefined;
+  let ownsServer = false;
 
   const start = (): Promise<void> => {
     const url = DevToolsServer.url(options);
@@ -79,13 +80,19 @@ export const plugin = (options: Options = {}): Plugin => {
     },
     buildStart() {
       if (!watching || fiber !== undefined) return;
+      // `arona dev` owns the server and exports its URL before Vite starts.
+      // Starting a second server on the same port would only warn, so the
+      // plugin defers to the supervisor.
+      if (process.env.ARONA_DEVTOOLS_URL !== undefined) return;
+      ownsServer = true;
       return start();
     },
     closeWatcher() {
       const current = fiber;
       fiber = undefined;
       ready = undefined;
-      delete process.env.ARONA_DEVTOOLS_URL;
+      if (ownsServer) delete process.env.ARONA_DEVTOOLS_URL;
+      ownsServer = false;
       if (current === undefined) return;
       return Effect.runPromise(Fiber.interrupt(current));
     },
