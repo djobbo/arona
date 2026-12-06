@@ -129,6 +129,19 @@ Arona does not add structural components implicitly.
 - console trace output with `ARONA_TELEMETRY_CONSOLE=true`, `OTEL_TRACES_EXPORTER=console`, or `Telemetry.layer({ console: true })`
 - telemetry is a Layer; exporters flush and close when the application Scope closes
 
+## Reliability
+
+- `Reliability.retryTransient` — finite exponential backoff with jitter that honors `Retry-After`, Discord reset headers, and Slack `retryAfter`
+- `Reliability.isRateLimitedError` — retries a non-idempotent call only when the provider proved it did not accept it
+- `Reliability.idempotencyKey` / `makeIdempotency` — deterministic keys and an in-process single-flight ledger for repeated effects
+- `Reliability.makeSingleFlight` — bounded, TTL dedupe/coalescing for delivery retries
+- `Reliability.makeGate` — bounded admission that answers `429` instead of growing an unbounded queue
+- `Reliability.makeDrain` — graceful shutdown that refuses new work and waits for in-flight work up to a deadline
+- Slack Web API calls retry rate limits (post) and transient failures (update) with one budget
+- Discord HTTP interactions dedupe redelivered interaction ids, replay the first response, bound admitted work, and drain detached work on shutdown
+- serialized Slack Block Kit and Discord Components V2 payloads are validated against provider limits (50 blocks, 25 elements, 40 components, 5 action rows, 4000 characters) at the render boundary
+- `@arona/core/vite` `budgetPreviews` validates a previews module during a production build and fails it on an over-budget message
+
 ## Testing
 
 - unit tests with `vite-plus/test`

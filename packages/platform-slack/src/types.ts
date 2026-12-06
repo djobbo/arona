@@ -2,6 +2,7 @@ import type { SlackActionMiddlewareArgs, SlackEventMiddlewareArgs } from "@slack
 import type { Duration, Effect } from "effect";
 import type { KnownBlock } from "@slack/types";
 import type { ChatPostMessageResponse, ChatUpdateResponse } from "@slack/web-api";
+import type { SlackClientError } from "./client/error";
 
 /** A Slack message event as received from Bolt. */
 export type SlackMessageEvent = SlackEventMiddlewareArgs<"message">["message"];
@@ -29,8 +30,10 @@ export interface SlackMessage {
 /** The minimal Web API surface the Slack target uses. */
 export interface SlackWebClientShape {
   readonly chat: {
-    postMessage(request: SlackPostMessageRequest): Effect.Effect<ChatPostMessageResponse, unknown>;
-    update(request: SlackUpdateRequest): Effect.Effect<ChatUpdateResponse, unknown>;
+    postMessage(
+      request: SlackPostMessageRequest,
+    ): Effect.Effect<ChatPostMessageResponse, SlackClientError>;
+    update(request: SlackUpdateRequest): Effect.Effect<ChatUpdateResponse, SlackClientError>;
   };
 }
 

@@ -17,5 +17,10 @@ export {
   createInteractionsHandler,
   Interactions,
   type DiscordInteractionsHandlerOptions,
+  type InteractionDedupe,
+  type InteractionDrain,
+  type InteractionGate,
+  type InteractionsLayerOptions,
   type InteractionsShape,
+  type StoredResponse,
 } from "./handler";

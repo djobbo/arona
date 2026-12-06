@@ -14,6 +14,7 @@ export * from "./message";
 export * from "./message/control";
 export * from "./message/mount";
 export * from "./state-machine";
+export * as Reliability from "./reliability";
 export * from "./session";
 export * as Session from "./session";
 export * from "./session/lease";
