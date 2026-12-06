@@ -1,5 +1,6 @@
 import { Context, Data, type Effect, type Schema } from "effect";
 import { Renderer } from "effect/ui";
+import type { PendingTimer } from "./timers";
 import type { MessageTargetError } from "./target";
 
 /** What dispatching one message to an instance did. */
@@ -35,6 +36,8 @@ export interface Controllable {
         state: (path: string) => Renderer.Recorded | undefined,
       ) => Effect.Effect<Renderer.Painted, MessageTargetError>)
     | undefined;
+  /** Durable timers waiting on this root, in due order. */
+  readonly timers?: (() => ReadonlyArray<PendingTimer>) | undefined;
 }
 
 export interface ControllableControls {
@@ -45,6 +48,7 @@ export interface ControllableControls {
         state: (path: string) => Renderer.Recorded | undefined,
       ) => Effect.Effect<Renderer.Painted, MessageTargetError>)
     | undefined;
+  readonly timers?: (() => ReadonlyArray<PendingTimer>) | undefined;
 }
 
 /**

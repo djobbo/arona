@@ -212,7 +212,8 @@ so a slow render does not outlive its TTL. `MessageSessionStore.acquire` uses a
 TTL (`leaseTtlMs`, 10 seconds by default), so a crashed writer does not block
 the message forever. Memory and file stores use their own locks; D1 stores the
 lease in `lease_owner` / `lease_until` columns. Apply
-`0002_session_leases.sql` to an existing database.
+`0002_session_leases.sql` and `0003_session_timers.sql` to an existing
+database.
 
 When a press arrives while another isolate holds the lease, it waits for up to
 `interactionWindowMs` (1 second by default) instead of failing immediately, so

@@ -48,6 +48,8 @@ export interface BotMessageRootOptions<Host, Message, Snapshot, Interaction> {
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
   ) => Effect.Effect<void>;
+  /** Sends a message to the root instance, used by durable timers. */
+  readonly send?: ((message: unknown) => void) | undefined;
   /** Encodes the mounted tree's current models for a later resume. */
   readonly snapshot: Effect.Effect<Renderer.State>;
   /** Queues the live tree's current snapshot so resume can repaint it. */
@@ -80,6 +82,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
   ) => Effect.Effect<void>;
   readonly #client: MessageRootClientShape | undefined;
+  readonly #send: (message: unknown) => void;
   readonly #snapshot: Effect.Effect<Renderer.State>;
   readonly #refresh: (() => void) | undefined;
   readonly #interactionLock = Semaphore.makeUnsafe(1);
@@ -95,6 +98,7 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     this.#target = options.target;
     this.#interaction = options.interaction;
     this.#client = options.client;
+    this.#send = options.send ?? (() => {});
     this.#snapshot = options.snapshot;
     this.#refresh = options.refresh;
     this.sessionId = options.session?.id;
@@ -130,6 +134,23 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   /** Updates the version the host stamps on the next commit. */
   setSessionVersion(version: number): void {
     this.#sessionVersion = version;
+  }
+
+  /**
+   * Sends a message to the root instance, as a timer or another host-side
+   * event would. Closing roots drop the message instead of throwing.
+   */
+  send(message: unknown): void {
+    if (this.#state !== "open") return;
+    this.#send(message);
+  }
+
+  /**
+   * Runs an effect in the root's Scope. The fiber is interrupted when the
+   * root closes, which is how durable timer loops are owned.
+   */
+  attach(effect: Effect.Effect<unknown, never>): Effect.Effect<void> {
+    return Effect.forkIn(this.#scope)(effect).pipe(Effect.asVoid);
   }
 
   /** Encodes every mounted instance's model, for a later `mount({ state })`. */

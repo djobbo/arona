@@ -20,6 +20,8 @@ export {
   MessageSessionState,
   MessageSessionStore,
   SessionAlreadyExists,
+  TimerKind,
+  TimerRecord,
   SessionClosed,
   SessionConflict,
   SessionErrorCode,
