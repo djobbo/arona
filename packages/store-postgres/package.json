@@ -1,0 +1,52 @@
+{
+  "name": "@arona/store-postgres",
+  "version": "0.0.3",
+  "description": "PostgreSQL session store for Arona",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/djobbo/arona.git"
+  },
+  "files": [
+    "dist",
+    "migrations"
+  ],
+  "type": "module",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./migrations": {
+      "types": "./dist/migrations.d.ts",
+      "import": "./dist/migrations.js"
+    }
+  },
+  "scripts": {
+    "build": "vp pack",
+    "dev": "vp pack --watch",
+    "test": "vp test",
+    "check:types": "effect-tsgo tsrs --noEmit",
+    "check:lint": "effect-tsgo vp lint"
+  },
+  "dependencies": {
+    "@arona/core": "workspace:*",
+    "@effect/sql-pg": "catalog:"
+  },
+  "devDependencies": {
+    "@arona/store-conformance": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.0",
+    "typescript": "^5.8.3"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+  }
+}

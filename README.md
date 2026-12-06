@@ -148,6 +148,8 @@ overwriting a newer version.
   vocabulary, slash commands, and modals.
 - `@arona/platform-slack`: Socket Mode client and Block Kit vocabulary.
 - `@arona/store-sqlite`: durable Node session store.
+- `@arona/store-postgres`: PostgreSQL session store with migrations, a scoped pool and health checks.
+- `@arona/store-conformance`: the contract test kit every durable adapter runs.
 - `@arona/store-cloudflare`: D1 and KV session stores.
 - `@arona/platform-discord-alchemy`: Cloudflare Worker recipe for Alchemy.
 - `@arona/devtools`: local control host for pause, time travel, dispatch, and

@@ -92,6 +92,9 @@ Arona does not add structural components implicitly.
 - `decodeProps` hook reattaches live props on resume
 - `@arona/store-cloudflare` D1 store with SQL CAS and KV store with documented consistency limits
 - `@arona/store-sqlite` Node `node:sqlite` store with the same SQL CAS schema as D1
+- `@arona/store-postgres` PostgreSQL session store with pooled connections, idempotent migrations, `ping` health checks and graceful shutdown
+- `@arona/store-conformance` lifecycle, pagination and differential property suite every durable adapter must pass
+- production starter with Docker Compose, PostgreSQL health checks, OTel and Jaeger
 - D1 migration SQL and Alchemy v2 D1/KV/Worker wiring guide
 - `@arona/platform-discord/worker` profile with plain Components V2 JSON and no gateway/Resvg
 - `DiscordWorkerClient`, `SlashCommand`, and `jsonWire`

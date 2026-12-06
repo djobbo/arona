@@ -1,5 +1,5 @@
 import fs from "fs-extra";
-import { join } from "path";
+import { join, sep } from "path";
 import { fileURLToPath } from "url";
 import {
   TEMPLATE_TSCONFIG,
@@ -89,6 +89,9 @@ async function copyTemplates() {
       filter: (src) => {
         // Keep the documented example file; never copy real env files.
         if (src.endsWith(".env.example")) return true;
+        // The production starter ships Docker Compose assets for this
+        // repository's workspace layout, so it is not a standalone template.
+        if (src.split(sep).includes("production")) return false;
         return !IGNORED_FILES.some((pattern) => {
           if (pattern.includes("*")) {
             return new RegExp(pattern.replace(".", "\\.").replace("*", ".*")).test(src);
