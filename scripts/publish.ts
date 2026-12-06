@@ -174,8 +174,8 @@ const publish = Effect.fnUntraced(function* (tag: string, skipExisting: boolean)
     });
   }
 
-  const scaffold = packages.filter((pkg) => path.basename(pkg.directory) === "create-arona-app");
-  const libraries = packages.filter((pkg) => path.basename(pkg.directory) !== "create-arona-app");
+  const scaffold = packages.filter((pkg) => path.basename(pkg.directory) === "cli");
+  const libraries = packages.filter((pkg) => path.basename(pkg.directory) !== "cli");
   const ordered = [...libraries, ...scaffold];
   const failed: Array<string> = [];
   let skipped = 0;

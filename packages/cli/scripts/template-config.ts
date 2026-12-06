@@ -67,11 +67,23 @@ export const templatePackageJson = (
   const scripts = { ...packageJson.scripts };
   delete scripts.test;
 
+  // The bundled CLI owns the development command, so a scaffolded app does
+  // not need to remember `vp build --watch` or `alchemy dev`. The CLI package
+  // is injected beside the bot dependencies.
+  const runsBot = scripts.dev !== undefined;
+  if (runsBot) scripts.dev = "arona dev";
+
+  let devDependencies = rewrite(packageJson.devDependencies);
+  if (runsBot) {
+    devDependencies ??= {};
+    devDependencies["@arona/cli"] = LOCAL_PACKAGE_VERSION;
+  }
+
   const result: TemplatePackageJson = {
     ...packageJson,
     scripts,
     dependencies: rewrite(packageJson.dependencies),
-    devDependencies: rewrite(packageJson.devDependencies),
+    devDependencies,
   };
   if (projectName) result.name = projectName;
   if (packageJson.peerDependencies) {

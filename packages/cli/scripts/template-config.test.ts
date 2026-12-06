@@ -25,8 +25,9 @@ describe("templatePackageJson", () => {
     expect(result.devDependencies).toEqual({
       typescript: "^5.8.3",
       "@types/node": "^26.6.10",
+      "@arona/cli": LOCAL_PACKAGE_VERSION,
     });
-    expect(result.scripts).toEqual({ dev: "vp build --watch --mode development" });
+    expect(result.scripts).toEqual({ dev: "arona dev" });
   });
 
   it("keeps concrete specs and can rename the project", () => {

@@ -49,7 +49,7 @@ const repo = "https://github.com/djobbo/arona";
   <div class="landing not-content">
     <div class="landing-install">
       <span class="landing-install-label">Start</span>
-      <code><span class="prompt">$</span> pnpm create arona-app my-bot</code>
+      <code><span class="prompt">$</span> npx @arona/cli create my-bot</code>
     </div>
 
     <div class="landing-badges" aria-label="Built with">
@@ -309,18 +309,19 @@ and reuse the existing component helpers.`}</pre>
     >
       <div class="landing-code">
         <Code
-          code={`pnpm create arona-app my-bot
+          code={`npx @arona/cli create my-bot
 cd my-bot
-pnpm install
-pnpm dev`}
+arona dev`}
           lang="bash"
           title="terminal"
         />
       </div>
       <p class="landing-note">
-        Before <code>pnpm dev</code>, copy <code>.env.example</code> to
+        <code>arona dev</code> starts the bot, the DevTools viewer and the MCP endpoint
+        together. Before the first run, copy <code>.env.example</code> to
         <code>.env</code> and add <code>DISCORD_APP_TOKEN</code> and
-        <code>DISCORD_APP_ID</code>. The Discord guide walks through the portal.
+        <code>DISCORD_APP_ID</code>. <code>arona doctor</code> names anything
+        missing. The Discord guide walks through the portal.
       </p>
 
       <Grid columns={4}>
