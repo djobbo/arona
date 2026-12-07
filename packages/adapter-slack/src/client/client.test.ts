@@ -9,7 +9,7 @@ import {
 } from "@arona/platform-slack";
 import { makeFakeWebSocketConstructor } from "@arona/platform-slack/testing";
 import { createHmac } from "node:crypto";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "@effect/vitest";
 import {
   AronaClient,
   AronaSlackClient,
@@ -67,55 +67,52 @@ const httpLayer = AronaSlackHttpClient.layerHttp({
 }).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(NodeCrypto.layerMac));
 
 describe("AronaSlackClient", () => {
-  it("routes an action to the owning root", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const slack = yield* AronaSlackClient;
-        const facade = yield* AronaClient;
-        expect(facade).toBe(slack);
-        expect(slack.mode).toBe("socket");
-        expect(slack.api).toBeDefined();
-        expect(slack.capabilities.pushEvents).toBe(true);
-        const { root, listener } = fakeRoot("increment");
-        slack.addRoot(root);
+  it.effect("routes an action to the owning root", () =>
+    Effect.gen(function* () {
+      const slack = yield* AronaSlackClient;
+      const facade = yield* AronaClient;
+      expect(facade).toBe(slack);
+      expect(slack.mode).toBe("socket");
+      expect(slack.api).toBeDefined();
+      expect(slack.capabilities.pushEvents).toBe(true);
+      const { root, listener } = fakeRoot("increment");
+      slack.addRoot(root);
 
-        const { payload, acks } = fakeAction("increment");
-        yield* slack.handleInteraction(payload);
+      const { payload, acks } = fakeAction("increment");
+      yield* slack.handleInteraction(payload);
 
-        expect(listener).toHaveBeenCalledOnce();
-        expect(acks).toHaveLength(0);
-      }).pipe(Effect.provide(socketLayer)),
-    ));
+      expect(listener).toHaveBeenCalledOnce();
+      expect(acks).toHaveLength(0);
+    }).pipe(Effect.provide(socketLayer)),
+  );
 
-  it("acknowledges an action that no root owns", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const slack = yield* AronaSlackClient;
-        slack.addRoot(fakeRoot("increment").root);
+  it.effect("acknowledges an action that no root owns", () =>
+    Effect.gen(function* () {
+      const slack = yield* AronaSlackClient;
+      slack.addRoot(fakeRoot("increment").root);
 
-        const { payload, acks } = fakeAction("missing");
-        yield* slack.handleInteraction(payload);
+      const { payload, acks } = fakeAction("missing");
+      yield* slack.handleInteraction(payload);
 
-        expect(acks).toHaveLength(1);
-      }).pipe(Effect.provide(socketLayer)),
-    ));
+      expect(acks).toHaveLength(1);
+    }).pipe(Effect.provide(socketLayer)),
+  );
 
-  it("removes a root by id", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const slack = yield* AronaSlackClient;
-        const { root, listener } = fakeRoot("increment");
-        slack.addRoot(root);
-        slack.removeInteractionListener(root.uuid);
+  it.effect("removes a root by id", () =>
+    Effect.gen(function* () {
+      const slack = yield* AronaSlackClient;
+      const { root, listener } = fakeRoot("increment");
+      slack.addRoot(root);
+      slack.removeInteractionListener(root.uuid);
 
-        const { payload } = fakeAction("increment");
-        yield* slack.handleInteraction(payload);
+      const { payload } = fakeAction("increment");
+      yield* slack.handleInteraction(payload);
 
-        expect(listener).not.toHaveBeenCalled();
-      }).pipe(Effect.provide(socketLayer)),
-    ));
+      expect(listener).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(socketLayer)),
+  );
 
-  it("builds from an injected transport without a runtime socket", () => {
+  it.effect("builds from an injected transport without a runtime socket", () => {
     const api: SlackWebApiShape = {
       call: () => Effect.succeed({ ok: true }),
       chat: {
@@ -134,16 +131,14 @@ describe("AronaSlackClient", () => {
       stop: Effect.void,
     };
 
-    return Effect.runPromise(
-      Effect.gen(function* () {
-        const slack = yield* AronaSlackClient;
-        expect(slack.mode).toBe("socket");
-        expect(slack.api).toBe(api);
-      }).pipe(
-        Effect.provide(
-          AronaSlackClient.layerFromTransport().pipe(
-            Layer.provide(Layer.succeed(PushTransport<SlackSocketTransport>(), transport)),
-          ),
+    return Effect.gen(function* () {
+      const slack = yield* AronaSlackClient;
+      expect(slack.mode).toBe("socket");
+      expect(slack.api).toBe(api);
+    }).pipe(
+      Effect.provide(
+        AronaSlackClient.layerFromTransport().pipe(
+          Layer.provide(Layer.succeed(PushTransport<SlackSocketTransport>(), transport)),
         ),
       ),
     );
@@ -151,54 +146,52 @@ describe("AronaSlackClient", () => {
 });
 
 describe("AronaSlackHttpClient", () => {
-  it("routes a signed block action from an HTTP request", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const slack = yield* AronaSlackHttpClient;
-        const facade = yield* AronaClient;
-        expect(facade).toBe(slack);
-        expect(slack.mode).toBe("http");
-        expect(slack.capabilities.requestInteractions).toBe(true);
+  it.effect("routes a signed block action from an HTTP request", () =>
+    Effect.gen(function* () {
+      const slack = yield* AronaSlackHttpClient;
+      const facade = yield* AronaClient;
+      expect(facade).toBe(slack);
+      expect(slack.mode).toBe("http");
+      expect(slack.capabilities.requestInteractions).toBe(true);
 
-        const { root, listener } = fakeRoot("increment");
-        slack.addRoot(root);
+      const { root, listener } = fakeRoot("increment");
+      slack.addRoot(root);
 
-        const body = new URLSearchParams({
-          payload: JSON.stringify({
-            type: "block_actions",
-            actions: [{ type: "button", action_id: "increment" }],
-            user: { id: "U1", username: "tester" },
-          }),
-        }).toString();
+      const body = new URLSearchParams({
+        payload: JSON.stringify({
+          type: "block_actions",
+          actions: [{ type: "button", action_id: "increment" }],
+          user: { id: "U1", username: "tester" },
+        }),
+      }).toString();
 
-        const response = yield* slack.handler({
-          headers: {
-            "content-type": "application/x-www-form-urlencoded",
-            "x-slack-request-timestamp": timestamp,
-            "x-slack-signature": signatureFor(body),
-          },
-          body,
-        });
+      const response = yield* slack.handler({
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-slack-request-timestamp": timestamp,
+          "x-slack-signature": signatureFor(body),
+        },
+        body,
+      });
 
-        expect(response.status).toBe(200);
-        expect(listener).toHaveBeenCalledOnce();
-      }).pipe(Effect.provide(httpLayer)),
-    ));
+      expect(response.status).toBe(200);
+      expect(listener).toHaveBeenCalledOnce();
+    }).pipe(Effect.provide(httpLayer)),
+  );
 
-  it("rejects an unsigned request before routing it", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const slack = yield* AronaSlackHttpClient;
-        const { root, listener } = fakeRoot("increment");
-        slack.addRoot(root);
+  it.effect("rejects an unsigned request before routing it", () =>
+    Effect.gen(function* () {
+      const slack = yield* AronaSlackHttpClient;
+      const { root, listener } = fakeRoot("increment");
+      slack.addRoot(root);
 
-        const response = yield* slack.handler({
-          headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: "payload=%7B%7D",
-        });
+      const response = yield* slack.handler({
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: "payload=%7B%7D",
+      });
 
-        expect(response.status).toBe(401);
-        expect(listener).not.toHaveBeenCalled();
-      }).pipe(Effect.provide(httpLayer)),
-    ));
+      expect(response.status).toBe(401);
+      expect(listener).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(httpLayer)),
+  );
 });

@@ -1,23 +1,26 @@
-import { SessionConflict, type MessageSession, type MessageSessionStoreShape } from "@arona/core";
-import { Cause, Effect, Exit, Option, Scope } from "effect";
+import {
+  SessionConflict,
+  SessionStoreError,
+  type MessageSession,
+  type MessageSessionStoreShape,
+} from "@arona/core";
+import { Cause, Effect, Exit, Option } from "effect";
 import type { SqlClient } from "effect/sql";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { make as makeD1, migrate, open } from "../d1";
 import { make as makeKV } from "../kv";
 import { MemoryKV, SqliteD1 } from "./fakes";
 
-const withD1 = async <A>(
+const withD1 = <A, E>(
   db: SqliteD1,
-  run: (client: SqlClient.SqlClient) => Promise<A>,
-): Promise<A> => {
-  const scope = Scope.makeUnsafe();
-  const client = await Effect.runPromise(Effect.provideService(open(db), Scope.Scope, scope));
-  try {
-    return await run(client);
-  } finally {
-    await Effect.runPromise(Scope.close(scope, Exit.void));
-  }
-};
+  run: (client: SqlClient.SqlClient) => Effect.Effect<A, E>,
+): Effect.Effect<A, E | SessionStoreError> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const client = yield* open(db);
+      return yield* run(client);
+    }),
+  );
 
 const session = (id: string): MessageSession => ({
   id,
@@ -119,31 +122,33 @@ const paging = (store: MessageSessionStoreShape) =>
   });
 
 describe("@arona/store-cloudflare", () => {
-  it("pages active sessions and sweeps in bounded batches on D1", async () => {
-    const db = new SqliteD1();
-    await withD1(db, async (client) => {
-      await Effect.runPromise(migrate(client));
-      await Effect.runPromise(paging(makeD1(client)));
-    });
-  });
+  it.effect("pages active sessions and sweeps in bounded batches on D1", () =>
+    withD1(new SqliteD1(), (client) =>
+      Effect.gen(function* () {
+        yield* migrate(client);
+        yield* paging(makeD1(client));
+      }),
+    ),
+  );
 
-  it("pages active sessions and sweeps in bounded batches on KV", async () => {
-    await Effect.runPromise(paging(makeKV(new MemoryKV())));
-  });
+  it.effect("pages active sessions and sweeps in bounded batches on KV", () =>
+    paging(makeKV(new MemoryKV())),
+  );
 
   it("tags KV as eventually consistent", () => {
     expect(makeKV(new MemoryKV()).consistency).toBe("eventual");
   });
 
-  it("runs the session lifecycle on D1 SQLite", async () => {
-    const db = new SqliteD1();
-    await withD1(db, async (client) => {
-      await Effect.runPromise(migrate(client));
-      await Effect.runPromise(lifecycle(makeD1(client)));
-    });
-  });
+  it.effect("runs the session lifecycle on D1 SQLite", () =>
+    withD1(new SqliteD1(), (client) =>
+      Effect.gen(function* () {
+        yield* migrate(client);
+        yield* lifecycle(makeD1(client));
+      }),
+    ),
+  );
 
-  it("runs the session lifecycle on a KV namespace", async () => {
-    await Effect.runPromise(lifecycle(makeKV(new MemoryKV())));
-  });
+  it.effect("runs the session lifecycle on a KV namespace", () =>
+    lifecycle(makeKV(new MemoryKV())),
+  );
 });

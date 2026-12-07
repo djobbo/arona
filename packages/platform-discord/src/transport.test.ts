@@ -1,6 +1,6 @@
 import { Effect, Layer, Redacted, Stream } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { GatewayService, type GatewayReady } from "./gateway";
 import { DiscordRest, type DiscordRestShape } from "./rest";
 import { DiscordTransport } from "./transport";
@@ -11,25 +11,24 @@ type _HttpHasNoEvents = Assert<"events" extends keyof DiscordHttpTransport ? fal
 type _HttpHasNoStart = Assert<"start" extends keyof DiscordHttpTransport ? false : true>;
 
 describe("DiscordTransport", () => {
-  it("builds an HTTP transport without gateway-only fields", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const transport = yield* DiscordTransport;
-        expect(transport.mode).toBe("http");
-        expect(transport.capabilities.pushEvents).toBe(false);
-        expect(transport.capabilities.requestInteractions).toBe(true);
-        expect("events" in transport).toBe(false);
-        expect("start" in transport).toBe(false);
-      }).pipe(
-        Effect.provide(
-          DiscordTransport.layerHttp({ token: Redacted.make("test-token") }).pipe(
-            Layer.provide(FetchHttpClient.layer),
-          ),
+  it.effect("builds an HTTP transport without gateway-only fields", () =>
+    Effect.gen(function* () {
+      const transport = yield* DiscordTransport;
+      expect(transport.mode).toBe("http");
+      expect(transport.capabilities.pushEvents).toBe(false);
+      expect(transport.capabilities.requestInteractions).toBe(true);
+      expect("events" in transport).toBe(false);
+      expect("start" in transport).toBe(false);
+    }).pipe(
+      Effect.provide(
+        DiscordTransport.layerHttp({ token: Redacted.make("test-token") }).pipe(
+          Layer.provide(FetchHttpClient.layer),
         ),
       ),
-    ));
+    ),
+  );
 
-  it("releases the Gateway when stop is called", () => {
+  it.effect("releases the Gateway when stop is called", () => {
     let stops = 0;
     const restLayer = Layer.succeed(DiscordRest, {} as DiscordRestShape);
     const gatewayLayer = Layer.effect(
@@ -47,13 +46,11 @@ describe("DiscordTransport", () => {
         });
       }),
     );
-    return Effect.runPromise(
-      Effect.gen(function* () {
-        const transport = yield* DiscordTransport;
-        expect(transport.mode).toBe("gateway");
-        yield* transport.stop;
-        expect(stops).toBe(1);
-      }).pipe(Effect.provide(DiscordTransport.layerGatewayFrom(restLayer, gatewayLayer))),
-    );
+    return Effect.gen(function* () {
+      const transport = yield* DiscordTransport;
+      expect(transport.mode).toBe("gateway");
+      yield* transport.stop;
+      expect(stops).toBe(1);
+    }).pipe(Effect.provide(DiscordTransport.layerGatewayFrom(restLayer, gatewayLayer)));
   });
 });

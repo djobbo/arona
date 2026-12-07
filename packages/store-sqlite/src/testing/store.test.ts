@@ -1,17 +1,20 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import {
   MessageSessionStore,
   SessionConflict,
+  SessionStoreError,
   type MessageSession,
   type MessageSessionStoreShape,
 } from "@arona/core";
-import { Cause, Effect, Exit, Option, Scope } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Path } from "effect";
+import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import type { SqlClient } from "effect/sql";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { migrationsDir } from "../migrations";
 import { layerFrom, layer, migrate, open, make } from "../sqlite";
+
+const nodeLayers = Layer.merge(NodeFileSystem.layer, NodePath.layer);
+const fs = Effect.runSync(Effect.service(FileSystem.FileSystem).pipe(Effect.provide(nodeLayers)));
+const path = Effect.runSync(Effect.service(Path.Path).pipe(Effect.provide(nodeLayers)));
 
 const session = (id: string): MessageSession => ({
   id,
@@ -26,18 +29,16 @@ const session = (id: string): MessageSession => ({
   updatedAt: 1,
 });
 
-const withClient = async <A>(
+const withClient = <A, E>(
   filename: string,
-  run: (client: SqlClient.SqlClient) => Promise<A>,
-): Promise<A> => {
-  const scope = Scope.makeUnsafe();
-  const client = await Effect.runPromise(Effect.provideService(open(filename), Scope.Scope, scope));
-  try {
-    return await run(client);
-  } finally {
-    await Effect.runPromise(Scope.close(scope, Exit.void));
-  }
-};
+  run: (client: SqlClient.SqlClient) => Effect.Effect<A, E>,
+): Effect.Effect<A, E | SessionStoreError> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const client = yield* open(filename);
+      return yield* run(client);
+    }),
+  );
 
 const lifecycle = (store: MessageSessionStoreShape) =>
   Effect.gen(function* () {
@@ -126,76 +127,89 @@ const paging = (store: MessageSessionStoreShape) =>
   });
 
 describe("@arona/store-sqlite", () => {
-  it("pages active sessions and sweeps in bounded batches", async () => {
-    await withClient(":memory:", async (client) => {
-      await Effect.runPromise(migrate(client));
-      await Effect.runPromise(paging(make(client)));
-    });
-  });
+  it.effect("pages active sessions and sweeps in bounded batches", () =>
+    withClient(":memory:", (client) =>
+      Effect.gen(function* () {
+        yield* migrate(client);
+        yield* paging(make(client));
+      }),
+    ),
+  );
 
-  it("runs the session lifecycle on SQLite", async () => {
-    await withClient(":memory:", async (client) => {
-      await Effect.runPromise(migrate(client));
-      await Effect.runPromise(lifecycle(make(client)));
-    });
-  });
+  it.effect("runs the session lifecycle on SQLite", () =>
+    withClient(":memory:", (client) =>
+      Effect.gen(function* () {
+        yield* migrate(client);
+        yield* lifecycle(make(client));
+      }),
+    ),
+  );
 
-  it("keeps a session across a reopened file and a second migration", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "arona-sqlite-"));
-    const filename = path.join(directory, "nested", "sessions.sqlite");
-    try {
-      await withClient(filename, async (client) => {
-        const store = await Effect.runPromise(
-          MessageSessionStore.pipe(Effect.provide(layerFrom(client, { migrate: true }))),
-        );
-        await Effect.runPromise(store.create(session("kept")));
-      });
-
-      const found = await withClient(filename, async (client) => {
-        const again = await Effect.runPromise(
-          MessageSessionStore.pipe(Effect.provide(layerFrom(client, { migrate: true }))),
-        );
-        return await Effect.runPromise(again.get("kept"));
-      });
-      expect(Option.getOrUndefined(found)?.props).toEqual({ message: "hello" });
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it("opens, migrates and closes a database with layer", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "arona-sqlite-"));
-    const filename = path.join(directory, "nested", "scoped.sqlite");
-    try {
-      let opened: MessageSessionStoreShape | undefined;
-      await Effect.runPromise(
+  it.live("keeps a session across a reopened file and a second migration", () =>
+    Effect.gen(function* () {
+      const directory = yield* fs.makeTempDirectory({ prefix: "arona-sqlite-" });
+      const filename = path.join(directory, "nested", "sessions.sqlite");
+      yield* Effect.ensuring(
         Effect.gen(function* () {
-          const store = yield* MessageSessionStore;
-          opened = store;
-          yield* store.create(session("scoped"));
-          const found = yield* store.get("scoped");
-          expect(Option.getOrUndefined(found)?.id).toBe("scoped");
-        }).pipe(Effect.provide(layer({ filename }))),
+          yield* withClient(filename, (client) =>
+            Effect.gen(function* () {
+              const store = yield* MessageSessionStore.pipe(
+                Effect.provide(layerFrom(client, { migrate: true })),
+              );
+              yield* store.create(session("kept"));
+            }),
+          );
+
+          const found = yield* withClient(filename, (client) =>
+            Effect.gen(function* () {
+              const again = yield* MessageSessionStore.pipe(
+                Effect.provide(layerFrom(client, { migrate: true })),
+              );
+              return yield* again.get("kept");
+            }),
+          );
+          expect(Option.getOrUndefined(found)?.props).toEqual({ message: "hello" });
+        }),
+        fs.remove(directory, { recursive: true, force: true }).pipe(Effect.orDie),
       );
+    }),
+  );
 
-      if (opened === undefined) throw new Error("The layer did not provide a store");
-      const closed = await Effect.runPromiseExit(opened.get("scoped"));
-      expect(Exit.isFailure(closed)).toBe(true);
-
-      const reopened = await Effect.runPromise(
+  it.live("opens, migrates and closes a database with layer", () =>
+    Effect.gen(function* () {
+      const directory = yield* fs.makeTempDirectory({ prefix: "arona-sqlite-" });
+      const filename = path.join(directory, "nested", "scoped.sqlite");
+      yield* Effect.ensuring(
         Effect.gen(function* () {
-          const again = yield* MessageSessionStore;
-          return yield* again.get("scoped");
-        }).pipe(Effect.provide(layer({ filename, migrate: false }))),
-      );
-      expect(Option.getOrUndefined(reopened)?.props).toEqual({ message: "hello" });
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
+          let opened: MessageSessionStoreShape | undefined;
+          yield* Effect.gen(function* () {
+            const store = yield* MessageSessionStore;
+            opened = store;
+            yield* store.create(session("scoped"));
+            const found = yield* store.get("scoped");
+            expect(Option.getOrUndefined(found)?.id).toBe("scoped");
+          }).pipe(Effect.provide(layer({ filename })));
 
-  it("ships the session schema migrations", () => {
-    expect(existsSync(path.join(migrationsDir, "0001_message_sessions.sql"))).toBe(true);
-    expect(existsSync(path.join(migrationsDir, "0002_session_leases.sql"))).toBe(true);
-  });
+          if (opened === undefined) return yield* Effect.die("The layer did not provide a store");
+          const closed = yield* Effect.exit(opened.get("scoped"));
+          expect(Exit.isFailure(closed)).toBe(true);
+
+          const reopened = yield* Effect.gen(function* () {
+            const again = yield* MessageSessionStore;
+            return yield* again.get("scoped");
+          }).pipe(Effect.provide(layer({ filename, migrate: false })));
+          expect(Option.getOrUndefined(reopened)?.props).toEqual({ message: "hello" });
+        }),
+        fs.remove(directory, { recursive: true, force: true }).pipe(Effect.orDie),
+      );
+    }),
+  );
+
+  it.effect("ships the session schema migrations", () =>
+    Effect.gen(function* () {
+      const exists = (name: string) => fs.exists(path.join(migrationsDir, name));
+      expect(yield* exists("0001_message_sessions.sql")).toBe(true);
+      expect(yield* exists("0002_session_leases.sql")).toBe(true);
+    }),
+  );
 });

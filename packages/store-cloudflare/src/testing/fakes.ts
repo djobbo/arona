@@ -59,19 +59,19 @@ class SqliteStatement implements D1StatementLike {
     return new SqliteStatement(this.#db, this.#sql, values);
   }
 
-  async first<T = unknown>(): Promise<T | null> {
+  first<T = unknown>(): Promise<T | null> {
     const row = this.#db.prepare(this.#sql).get(...sqlValues(this.#values));
-    return row === undefined ? null : asRow<T>(row);
+    return Promise.resolve(row === undefined ? null : asRow<T>(row));
   }
 
-  async run() {
+  run() {
     const result = this.#db.prepare(this.#sql).run(...sqlValues(this.#values));
-    return { success: true, meta: { changes: Number(result.changes) } };
+    return Promise.resolve({ success: true, meta: { changes: Number(result.changes) } });
   }
 
-  async all<T = unknown>() {
+  all<T = unknown>() {
     const rows = this.#db.prepare(this.#sql).all(...sqlValues(this.#values));
-    return { results: asRows<T>(rows) };
+    return Promise.resolve({ results: asRows<T>(rows) });
   }
 }
 
@@ -88,21 +88,23 @@ export class SqliteD1 implements D1DatabaseLike {
 export class MemoryKV implements KVNamespaceLike {
   readonly values = new Map<string, string>();
 
-  async get<T = unknown>(key: string, type?: "text" | "json"): Promise<T | null> {
+  get<T = unknown>(key: string, type?: "text" | "json"): Promise<T | null> {
     const value = this.values.get(key);
-    if (value === undefined) return null;
-    return (type === "json" ? JSON.parse(value) : value) as T;
+    if (value === undefined) return Promise.resolve(null);
+    return Promise.resolve((type === "json" ? JSON.parse(value) : value) as T);
   }
 
-  async put(key: string, value: string): Promise<void> {
+  put(key: string, value: string): Promise<void> {
     this.values.set(key, value);
+    return Promise.resolve();
   }
 
-  async delete(key: string): Promise<void> {
+  delete(key: string): Promise<void> {
     this.values.delete(key);
+    return Promise.resolve();
   }
 
-  async list(options?: {
+  list(options?: {
     readonly prefix?: string | undefined;
     readonly cursor?: string | undefined;
     readonly limit?: number | undefined;
@@ -115,10 +117,10 @@ export class MemoryKV implements KVNamespaceLike {
     const page = remaining.slice(0, options?.limit ?? remaining.length);
     const complete = page.length === remaining.length;
     const last = page[page.length - 1];
-    return {
+    return Promise.resolve({
       keys: page.map((name) => ({ name })),
       list_complete: complete,
       ...(complete || last === undefined ? {} : { cursor: last }),
-    };
+    });
   }
 }

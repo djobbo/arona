@@ -1,5 +1,3 @@
-import { mkdirSync } from "node:fs";
-import path from "node:path";
 import {
   MessageSessionStore,
   migrateSqlSessionStore,
@@ -10,22 +8,26 @@ import {
   type StrongMessageSessionStore,
 } from "@arona/core";
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { Context, Duration, Effect, Layer, type Scope } from "effect";
+import { NodeFileSystem, NodePath } from "@effect/platform-node";
+import { Context, Duration, Effect, FileSystem, Layer, Path, type Scope } from "effect";
 import { SqlClient } from "effect/sql";
 
 const isMemory = (filename: string): boolean => filename === ":memory:" || filename.trim() === "";
 
 const targetOf = (filename: string): string => (filename.trim() === "" ? ":memory:" : filename);
 
+const nodeFileServices = Layer.merge(NodeFileSystem.layer, NodePath.layer);
+
 const ensureDirectory = (filename: string): Effect.Effect<void, SessionStoreError> =>
-  Effect.try({
-    try: () => {
-      if (!isMemory(filename)) {
-        mkdirSync(path.dirname(path.resolve(filename)), { recursive: true });
-      }
-    },
-    catch: (cause) => storeError(`SQLite directory failed: ${filename}`, cause),
-  });
+  Effect.gen(function* () {
+    if (isMemory(filename)) return;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fs.makeDirectory(path.dirname(path.resolve(filename)), { recursive: true });
+  }).pipe(
+    Effect.mapError((cause) => storeError(`SQLite directory failed: ${filename}`, cause)),
+    Effect.provide(nodeFileServices),
+  );
 
 const clientLayer = (filename: string, busyTimeoutMs: number | undefined) => {
   const target = targetOf(filename);

@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { type DiscordMessageTarget, MessageTarget, makeDiscordMessageTarget } from "./target";
 import type { MessageSnapshot, WorkerInteractionRef } from "../types";
 
@@ -37,7 +37,7 @@ const interaction = () => {
   return { ref, calls, message };
 };
 
-const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect);
+const run = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> => effect;
 
 const withTarget = <A, E>(target: DiscordMessageTarget, effect: Effect.Effect<A, E>) =>
   Effect.scoped(
@@ -48,14 +48,15 @@ const withTarget = <A, E>(target: DiscordMessageTarget, effect: Effect.Effect<A,
   );
 
 describe("DiscordMessageTarget", () => {
-  it("closes the target when the layer scope ends", async () => {
-    const { ref } = interaction();
-    const target = await run(MessageTarget.pipe(Effect.provide(MessageTarget.layer(ref))));
+  it.effect("closes the target when the layer scope ends", () =>
+    Effect.gen(function* () {
+      const { ref } = interaction();
+      const target = yield* MessageTarget.pipe(Effect.provide(MessageTarget.layer(ref)));
+      expect(target.state).toBe("closed");
+    }),
+  );
 
-    expect(target.state).toBe("closed");
-  });
-
-  it("edits an ephemeral interaction reply with editReply", () =>
+  it.effect("edits an ephemeral interaction reply with editReply", () =>
     run(
       Effect.gen(function* () {
         const { ref, calls } = interaction();
@@ -75,9 +76,10 @@ describe("DiscordMessageTarget", () => {
           }),
         );
       }),
-    ));
+    ),
+  );
 
-  it("edits a normal interaction reply through the message", () =>
+  it.effect("edits a normal interaction reply through the message", () =>
     run(
       Effect.gen(function* () {
         const { ref, calls, message } = interaction();
@@ -97,9 +99,10 @@ describe("DiscordMessageTarget", () => {
           }),
         );
       }),
-    ));
+    ),
+  );
 
-  it("does not send the same snapshot twice", () =>
+  it.effect("does not send the same snapshot twice", () =>
     run(
       Effect.gen(function* () {
         const { ref, calls } = interaction();
@@ -117,5 +120,6 @@ describe("DiscordMessageTarget", () => {
           }),
         );
       }),
-    ));
+    ),
+  );
 });

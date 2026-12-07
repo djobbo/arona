@@ -1,8 +1,9 @@
-import { createServer } from "node:http";
 import * as Discord from "dfx/types";
-import { Effect, Fiber, Option, Redacted, Stream } from "effect";
+import { Effect, Fiber, Layer, Option, Redacted, Stream } from "effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Socket from "effect/socket/Socket";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { GatewayService } from "./gateway";
 
 class FakeWebSocket implements Socket.WebSocketLike {
@@ -78,11 +79,11 @@ class FakeWebSocket implements Socket.WebSocketLike {
   }
 }
 
-const withGatewayApi = async (run: (apiBase: string) => Promise<void>): Promise<void> => {
-  const server = createServer((request, response) => {
-    if (request.url?.startsWith("/gateway/bot")) {
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(
+const gatewayApi: HttpClient.HttpClient = HttpClient.make((request) =>
+  Effect.succeed(
+    HttpClientResponse.fromWeb(
+      request,
+      new Response(
         JSON.stringify({
           url: "wss://gateway.test",
           shards: 1,
@@ -93,93 +94,57 @@ const withGatewayApi = async (run: (apiBase: string) => Promise<void>): Promise<
             max_concurrency: 1,
           },
         }),
-      );
-      return;
-    }
-    response.writeHead(404);
-    response.end();
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("No test port");
-  try {
-    await run(`http://127.0.0.1:${address.port}`);
-  } finally {
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error === undefined ? resolve() : reject(error)));
-    });
-  }
-};
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    ),
+  ),
+);
+
+const gatewayLayer = (socket: FakeWebSocket) =>
+  GatewayService.layer({
+    token: Redacted.make("token"),
+    intents: 0,
+    apiBase: "http://discord.test",
+  }).pipe(
+    Layer.provide(Layer.succeed(HttpClient.HttpClient, gatewayApi)),
+    Layer.provide(Layer.succeed(Socket.WebSocketConstructor, () => socket)),
+  );
 
 describe("GatewayService", () => {
-  it("resolves READY and forwards dispatches from dfx", async () => {
-    await withGatewayApi(async (apiBase) => {
-      const socket = new FakeWebSocket();
+  it.live("resolves READY and forwards dispatches from dfx", () => {
+    const socket = new FakeWebSocket();
 
-      const ready = await Effect.runPromise(
-        Effect.gen(function* () {
-          const gateway = yield* GatewayService;
-          return yield* gateway.ready;
-        }).pipe(
-          Effect.provide(
-            GatewayService.layerFetch({
-              token: Redacted.make("token"),
-              intents: 0,
-              apiBase,
-            }),
-          ),
-          Effect.provideService(Socket.WebSocketConstructor, () => socket),
-          Effect.timeout("3 seconds"),
-        ),
-      );
-
+    return Effect.gen(function* () {
+      const gateway = yield* GatewayService;
+      const ready = yield* gateway.ready;
       expect(ready.session_id).toBe("session");
       expect(socket.sent.some((frame) => (JSON.parse(frame) as { op: number }).op === 2)).toBe(
         true,
       );
-    });
+    }).pipe(Effect.provide(gatewayLayer(socket)), Effect.timeout("3 seconds"));
   });
 
-  it("forwards dfx's typed dispatch union", async () => {
-    await withGatewayApi(async (apiBase) => {
-      const socket = new FakeWebSocket();
+  it.live("forwards dfx's typed dispatch union", () => {
+    const socket = new FakeWebSocket();
 
-      const event = await Effect.runPromise(
-        Effect.gen(function* () {
-          const gateway = yield* GatewayService;
-          yield* gateway.ready;
-          const first = yield* gateway.events.pipe(
-            Stream.take(1),
-            Stream.runHead,
-            Effect.forkChild,
-          );
-          yield* Effect.yieldNow;
-          socket.emitDispatch({
-            op: Discord.GatewayOpcodes.Dispatch,
-            s: 2,
-            t: Discord.GatewayDispatchEvents.MessageCreate,
-            d: {
-              id: "message-1",
-              channel_id: "channel-1",
-              content: "hello",
-              author: { id: "user-1", username: "arona" },
-            },
-          });
-          return yield* Fiber.join(first);
-        }).pipe(
-          Effect.provide(
-            GatewayService.layerFetch({
-              token: Redacted.make("token"),
-              intents: 0,
-              apiBase,
-            }),
-          ),
-          Effect.provideService(Socket.WebSocketConstructor, () => socket),
-          Effect.timeout("3 seconds"),
-        ),
-      );
-
+    return Effect.gen(function* () {
+      const gateway = yield* GatewayService;
+      yield* gateway.ready;
+      const first = yield* gateway.events.pipe(Stream.take(1), Stream.runHead, Effect.forkChild);
+      yield* Effect.yieldNow;
+      socket.emitDispatch({
+        op: Discord.GatewayOpcodes.Dispatch,
+        s: 2,
+        t: Discord.GatewayDispatchEvents.MessageCreate,
+        d: {
+          id: "message-1",
+          channel_id: "channel-1",
+          content: "hello",
+          author: { id: "user-1", username: "arona" },
+        },
+      });
+      const event = yield* Fiber.join(first);
       expect(Option.getOrUndefined(event)?.t).toBe(Discord.GatewayDispatchEvents.MessageCreate);
-    });
+    }).pipe(Effect.provide(gatewayLayer(socket)), Effect.timeout("3 seconds"));
   });
 });

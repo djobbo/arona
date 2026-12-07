@@ -1,6 +1,6 @@
 import { Component, Renderer } from "effect/ui";
 import { Data, Effect, Layer, Schema } from "effect";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { createCapture, DiscordHost } from "./index";
 import { makeDiscordMessageTarget, MessageTarget } from "./target";
 import { FakeChannel, asDiscordInteraction } from "../testing";
@@ -105,18 +105,18 @@ describe("DiscordHost", () => {
     expect(snapshot.components[0]).toMatchObject({ components: [{ disabled: true }] });
   });
 
-  it("renders a historical state into a snapshot", async () => {
-    const Painted = Component.define({
-      name: "Painted",
-      model: Schema.Struct({ text: Schema.String }),
-      message: Schema.Never,
-    }).make({
-      init: () => ({ text: "live" }),
-      update: ($) => $.model,
-      view: (h, model) => h.el("text").children(model.text),
-    });
-    const result = await Effect.runPromise(
-      Effect.scoped(
+  it.effect("renders a historical state into a snapshot", () =>
+    Effect.gen(function* () {
+      const Painted = Component.define({
+        name: "Painted",
+        model: Schema.Struct({ text: Schema.String }),
+        message: Schema.Never,
+      }).make({
+        init: () => ({ text: "live" }),
+        update: ($) => $.model,
+        view: (h, model) => h.el("text").children(model.text),
+      });
+      const result = yield* Effect.scoped(
         Effect.gen(function* () {
           const host = createCapture(nodeWire);
           yield* Renderer.mount(Painted, {}, host.container, {
@@ -124,11 +124,11 @@ describe("DiscordHost", () => {
           }).pipe(Effect.provide(DiscordHost.layerFrom(host)));
           return host.snapshot().components[0];
         }),
-      ),
-    );
+      );
 
-    expect(result).toMatchObject({ type: 10, content: "history" });
-  });
+      expect(result).toMatchObject({ type: 10, content: "history" });
+    }),
+  );
 
   it("remembers the interaction that opened a new modal", () => {
     const host = new DiscordHost({ prefix: "test" });
@@ -147,35 +147,35 @@ describe("DiscordHost", () => {
     expect(host.modalShownFor).toBe(interaction);
   });
 
-  it("routes an interaction to the rendered handler and acknowledges it", async () => {
-    const host = new DiscordHost({ prefix: "test" });
-    const button = host.createElement("button");
-    const message = InteractionMessage.Clicked();
-    const dispatch = vi.fn(() => true);
-    host.setEvents(button, { click: message }, dispatch, {});
-    host.insertBefore(host.container, button, undefined);
-    host.commit();
+  it.live("routes an interaction to the rendered handler and acknowledges it", () =>
+    Effect.gen(function* () {
+      const host = new DiscordHost({ prefix: "test" });
+      const button = host.createElement("button");
+      const message = InteractionMessage.Clicked();
+      const dispatch = vi.fn(() => true);
+      host.setEvents(button, { click: message }, dispatch, {});
+      host.insertBefore(host.container, button, undefined);
+      host.commit();
 
-    if (typeof button.customId !== "string") throw new Error("Missing custom id");
-    const interaction = fakeInteraction(button.customId);
-    const handled = await Effect.runPromise(
-      host.dispatchInteraction(asDiscordInteraction(interaction)),
-    );
+      if (typeof button.customId !== "string") throw new Error("Missing custom id");
+      const interaction = fakeInteraction(button.customId);
+      const handled = yield* host.dispatchInteraction(asDiscordInteraction(interaction));
 
-    expect(handled).toBe(true);
-    expect(dispatch).toHaveBeenCalledOnce();
-    expect(interaction.deferredUpdates).toBe(1);
-  });
+      expect(handled).toBe(true);
+      expect(dispatch).toHaveBeenCalledOnce();
+      expect(interaction.deferredUpdates).toBe(1);
+    }),
+  );
 
-  it("ignores interactions with no rendered handler", async () => {
-    const host = new DiscordHost({ prefix: "test" });
-    host.commit();
-    const interaction = fakeInteraction("missing");
-    expect(
-      await Effect.runPromise(host.dispatchInteraction(asDiscordInteraction(interaction))),
-    ).toBe(false);
-    expect(interaction.deferredUpdates).toBe(0);
-  });
+  it.effect("ignores interactions with no rendered handler", () =>
+    Effect.gen(function* () {
+      const host = new DiscordHost({ prefix: "test" });
+      host.commit();
+      const interaction = fakeInteraction("missing");
+      expect(yield* host.dispatchInteraction(asDiscordInteraction(interaction))).toBe(false);
+      expect(interaction.deferredUpdates).toBe(0);
+    }),
+  );
 
   it("assigns deterministic session interaction ids in document order", () => {
     const render = (version: number) => {
@@ -245,19 +245,21 @@ describe("DiscordHost", () => {
 });
 
 describe("Discord layers", () => {
-  it("provides Host and Renderer from MessageTarget", async () => {
-    const target = makeDiscordMessageTarget(new FakeChannel().asRef());
-    const layers = DiscordHost.layer({}).pipe(Layer.provideMerge(MessageTarget.layerFrom(target)));
+  it.effect("provides Host and Renderer from MessageTarget", () =>
+    Effect.gen(function* () {
+      const target = makeDiscordMessageTarget(new FakeChannel().asRef());
+      const layers = DiscordHost.layer({}).pipe(
+        Layer.provideMerge(MessageTarget.layerFrom(target)),
+      );
 
-    const services = await Effect.runPromise(
-      Effect.gen(function* () {
+      const services = yield* Effect.gen(function* () {
         const host = yield* Host;
         const renderer = yield* Renderer.Renderer;
         return { host, renderer };
-      }).pipe(Effect.provide(layers)),
-    );
+      }).pipe(Effect.provide(layers));
 
-    expect(services.host).toBeInstanceOf(DiscordHost);
-    expect(services.renderer.host).toBe(services.host);
-  });
+      expect(services.host).toBeInstanceOf(DiscordHost);
+      expect(services.renderer.host).toBe(services.host);
+    }),
+  );
 });

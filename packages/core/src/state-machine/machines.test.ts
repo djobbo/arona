@@ -1,5 +1,5 @@
 import type { AnyStateMachine } from "xstate";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import {
   IllegalTransitionError,
   LeaseEvent,

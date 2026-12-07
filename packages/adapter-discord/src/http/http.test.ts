@@ -1,9 +1,11 @@
 import { MemoryStore, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
 import { UiSchema } from "effect/ui";
-import { Effect, Option, Redacted, Schema } from "effect";
+import { Effect, Layer, Option, Redacted, Schema } from "effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import type * as HttpBody from "effect/http/HttpBody";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { createServer } from "node:http";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "@effect/vitest";
 import { type InteractionsClientShape, makeDiscordClient } from "../client/core";
 import { ActionRow, Button, Container, Label, Modal, Text, TextInput } from "../components";
 import { SlashCommand } from "../commands/slash-command";
@@ -18,6 +20,9 @@ import { mountSessionMessage } from "../render";
 import { DiscordRest } from "../rest";
 import { FakeChannel, findButtonCustomId, findComponent } from "../testing";
 import * as Discord from "../vocabulary";
+
+const bodyText = (body: HttpBody.HttpBody): string =>
+  body._tag === "Uint8Array" ? (body.text ?? new TextDecoder().decode(body.body)) : "";
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const publicDer = publicKey.export({ format: "der", type: "spki" });
@@ -39,21 +44,21 @@ const signedRequest = (body: string): Request => {
   });
 };
 
-const memoryStore = (): Promise<MessageSessionStoreShape> =>
-  Effect.runPromise(MessageSessionStore.pipe(Effect.provide(MemoryStore.layer())));
+const memoryStore = (): Effect.Effect<MessageSessionStoreShape> =>
+  MessageSessionStore.pipe(Effect.provide(MemoryStore.layer()));
+
+const jsonOf = (response: Response): Effect.Effect<unknown> =>
+  Effect.promise(() => response.json());
 
 const runHandler = (
   handler: (request: Request) => Effect.Effect<Response, never, DiscordRest>,
   request: Request,
-  apiBase?: string,
-): Promise<Response> =>
-  Effect.runPromise(
-    handler(request).pipe(
-      Effect.provide(
-        DiscordRest.layerFetch({
-          token: Redacted.make("bot-token"),
-          ...(apiBase === undefined ? {} : { apiBase }),
-        }),
+  api: TestDiscordApi,
+): Effect.Effect<Response> =>
+  handler(request).pipe(
+    Effect.provide(
+      DiscordRest.layer({ token: Redacted.make("bot-token"), apiBase: api.apiBase }).pipe(
+        Layer.provide(Layer.succeed(HttpClient.HttpClient, api.client)),
       ),
     ),
   );
@@ -98,34 +103,30 @@ interface ApiCall {
 interface TestDiscordApi {
   readonly calls: ApiCall[];
   readonly apiBase: string;
-  close(): Promise<void>;
+  readonly client: HttpClient.HttpClient;
 }
 
-const startDiscordApi = async (): Promise<TestDiscordApi> => {
+const startDiscordApi = (): TestDiscordApi => {
   const calls: ApiCall[] = [];
-  const server = createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk) => (body += chunk));
-    request.on("end", () => {
-      calls.push({
-        url: request.url ?? "",
-        method: request.method ?? "GET",
-        body,
-      });
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify({ id: "message", channel_id: "channel", flags: 0 }));
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("No test port");
   return {
     calls,
-    apiBase: `http://127.0.0.1:${address.port}`,
-    close: () =>
-      new Promise<void>((resolve, reject) => {
-        server.close((error) => (error === undefined ? resolve() : reject(error)));
-      }),
+    apiBase: "http://discord.test",
+    client: HttpClient.make((request) => {
+      calls.push({
+        url: request.url,
+        method: request.method,
+        body: bodyText(request.body),
+      });
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response(JSON.stringify({ id: "message", channel_id: "channel", flags: 0 }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        ),
+      );
+    }),
   };
 };
 
@@ -140,66 +141,66 @@ const makeClient = (store: MessageSessionStoreShape) =>
 describe("HTTP interactions", () => {
   let api: TestDiscordApi;
 
-  beforeEach(async () => {
-    api = await startDiscordApi();
+  beforeEach(() => {
+    api = startDiscordApi();
   });
 
-  afterEach(async () => {
-    await api.close();
-  });
+  it.effect("verifies signatures and answers PING", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore();
+      const client = makeClient(store);
+      const handler = createInteractionsHandler({
+        client,
+        publicKey: publicHex,
+      });
 
-  it("verifies signatures and answers PING", async () => {
-    const store = await memoryStore();
-    const client = makeClient(store);
-    const handler = createInteractionsHandler({
-      client,
-      publicKey: publicHex,
-    });
+      const body = JSON.stringify({ id: "1", application_id: "app", type: 1, token: "t" });
+      const response = yield* runHandler(handler, signedRequest(body), api);
+      expect(response.status).toBe(200);
+      expect(yield* jsonOf(response)).toEqual({ type: 1 });
 
-    const body = JSON.stringify({ id: "1", application_id: "app", type: 1, token: "t" });
-    const response = await runHandler(handler, signedRequest(body), api.apiBase);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ type: 1 });
+      const rejected = yield* runHandler(
+        handler,
+        new Request("https://example.test/interactions", {
+          method: "POST",
+          body,
+        }),
+        api,
+      );
+      expect(rejected.status).toBe(401);
+      yield* client.closeRoots;
+    }),
+  );
 
-    const rejected = await runHandler(
-      handler,
-      new Request("https://example.test/interactions", {
-        method: "POST",
-        body,
-      }),
-      api.apiBase,
-    );
-    expect(rejected.status).toBe(401);
-    await Effect.runPromise(client.closeRoots);
-  });
+  it.effect("rejects a body above the configured limit before verification", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore();
+      const client = makeClient(store);
+      const handler = createInteractionsHandler({
+        client,
+        publicKey: publicHex,
+        maxBodyBytes: 64,
+      });
 
-  it("rejects a body above the configured limit before verification", async () => {
-    const store = await memoryStore();
-    const client = makeClient(store);
-    const handler = createInteractionsHandler({
-      client,
-      publicKey: publicHex,
-      maxBodyBytes: 64,
-    });
+      const body = JSON.stringify({
+        id: "1",
+        application_id: "app",
+        type: 1,
+        token: "t",
+        padding: "x".repeat(128),
+      });
+      const response = yield* runHandler(handler, signedRequest(body), api);
+      expect(response.status).toBe(413);
+      expect(api.calls).toHaveLength(0);
+      yield* client.closeRoots;
+    }),
+  );
 
-    const body = JSON.stringify({
-      id: "1",
-      application_id: "app",
-      type: 1,
-      token: "t",
-      padding: "x".repeat(128),
-    });
-    const response = await runHandler(handler, signedRequest(body), api.apiBase);
-    expect(response.status).toBe(413);
-    expect(api.calls).toHaveLength(0);
-    await Effect.runPromise(client.closeRoots);
-  });
-
-  it("resumes a component inline and returns the update as the response", async () => {
-    const store = await memoryStore();
-    const channel = new FakeChannel();
-    const first = await Effect.runPromise(
-      mountSessionMessage(
+  it.effect("resumes a component inline and returns the update as the response", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore();
+      const channel = new FakeChannel();
+      const first = yield* mountSessionMessage(
         channel.asRef(),
         Counter,
         {},
@@ -207,227 +208,235 @@ describe("HTTP interactions", () => {
           componentKey: "HttpCounter",
           sessionProps: {},
         },
-      ).pipe(Effect.provideService(MessageSessionStore, store)),
-    );
-    const customId = findButtonCustomId(channel.sent[0]);
-    await Effect.runPromise(first.root.close);
+      ).pipe(Effect.provideService(MessageSessionStore, store));
+      const customId = findButtonCustomId(channel.sent[0]);
+      yield* first.root.close;
 
-    const client = makeClient(store);
-    client.registerComponent("HttpCounter", Counter as AnyComponent);
-    const handler = createInteractionsHandler({
-      client,
-      publicKey: publicHex,
-    });
+      const client = makeClient(store);
+      client.registerComponent("HttpCounter", Counter as AnyComponent);
+      const handler = createInteractionsHandler({
+        client,
+        publicKey: publicHex,
+      });
 
-    const body = JSON.stringify({
-      id: "interaction-1",
-      application_id: "app",
-      type: 3,
-      token: "interaction-token",
-      data: { custom_id: customId, component_type: 2 },
-      message: { id: "message", channel_id: "channel", flags: 0 },
-    });
-    const response = await runHandler(handler, signedRequest(body), api.apiBase);
-    expect(response.status).toBe(200);
-    const payload = (await response.json()) as { type: number; data: unknown };
-    expect(payload.type).toBe(7);
-    expect(textOf(payload.data)).toBe("# Count: 1");
-    expect(api.calls).toHaveLength(0);
-    await Effect.runPromise(client.closeRoots);
-  });
+      const body = JSON.stringify({
+        id: "interaction-1",
+        application_id: "app",
+        type: 3,
+        token: "interaction-token",
+        data: { custom_id: customId, component_type: 2 },
+        message: { id: "message", channel_id: "channel", flags: 0 },
+      });
+      const response = yield* runHandler(handler, signedRequest(body), api);
+      expect(response.status).toBe(200);
+      const payload = (yield* jsonOf(response)) as { type: number; data: unknown };
+      expect(payload.type).toBe(7);
+      expect(textOf(payload.data)).toBe("# Count: 1");
+      expect(api.calls).toHaveLength(0);
+      yield* client.closeRoots;
+    }),
+  );
 
-  it("defers when the first frame misses its budget", async () => {
-    let handled = false;
-    const client: InteractionsClientShape = {
-      handleInteraction: () =>
-        Effect.sleep("60 millis").pipe(
-          Effect.tap(() =>
-            Effect.sync(() => {
-              handled = true;
-            }),
+  it.live("defers when the first frame misses its budget", () =>
+    Effect.gen(function* () {
+      let handled = false;
+      const client: InteractionsClientShape = {
+        handleInteraction: () =>
+          Effect.sleep("60 millis").pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                handled = true;
+              }),
+            ),
           ),
-        ),
-      closeRoots: Effect.void,
-      addRoot: () => {},
-      removeInteractionListener: () => {},
-    };
-    const handler = createInteractionsHandler({
-      client,
-      publicKey: publicHex,
-      firstFrameTimeout: 10,
-    });
+        closeRoots: Effect.void,
+        addRoot: () => {},
+        removeInteractionListener: () => {},
+      };
+      const handler = createInteractionsHandler({
+        client,
+        publicKey: publicHex,
+        firstFrameTimeout: 10,
+      });
 
-    const body = JSON.stringify({
-      id: "interaction-slow",
-      application_id: "app",
-      type: 2,
-      token: "interaction-token",
-      channel_id: "channel",
-      data: { name: "hello", options: [], resolved: {} },
-    });
-    const response = await runHandler(handler, signedRequest(body), api.apiBase);
-    expect(await response.json()).toEqual({ type: 5 });
+      const body = JSON.stringify({
+        id: "interaction-slow",
+        application_id: "app",
+        type: 2,
+        token: "interaction-token",
+        channel_id: "channel",
+        data: { name: "hello", options: [], resolved: {} },
+      });
+      const response = yield* runHandler(handler, signedRequest(body), api);
+      expect(yield* jsonOf(response)).toEqual({ type: 5 });
 
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    expect(handled).toBe(true);
-    expect(api.calls).toHaveLength(0);
-  });
+      yield* Effect.sleep("120 millis");
+      expect(handled).toBe(true);
+      expect(api.calls).toHaveLength(0);
+    }),
+  );
 
-  it("keeps a response that raced the first-frame budget", async () => {
-    let handled = false;
-    const client: InteractionsClientShape = {
-      handleInteraction: (interaction) =>
-        Effect.gen(function* () {
-          yield* Effect.sleep("20 millis");
-          yield* interaction.reply({ components: [] });
-          handled = true;
-        }).pipe(Effect.ignoreCause),
-      closeRoots: Effect.void,
-      addRoot: () => {},
-      removeInteractionListener: () => {},
-    };
-    const handler = createInteractionsHandler({
-      client,
-      publicKey: publicHex,
-      firstFrameTimeout: 30,
-    });
+  it.live("keeps a response that raced the first-frame budget", () =>
+    Effect.gen(function* () {
+      let handled = false;
+      const client: InteractionsClientShape = {
+        handleInteraction: (interaction) =>
+          Effect.gen(function* () {
+            yield* Effect.sleep("20 millis");
+            yield* interaction.reply({ components: [] });
+            handled = true;
+          }).pipe(Effect.ignoreCause),
+        closeRoots: Effect.void,
+        addRoot: () => {},
+        removeInteractionListener: () => {},
+      };
+      const handler = createInteractionsHandler({
+        client,
+        publicKey: publicHex,
+        firstFrameTimeout: 30,
+      });
 
-    const body = JSON.stringify({
-      id: "interaction-race",
-      application_id: "app",
-      type: 2,
-      token: "interaction-token",
-      channel_id: "channel",
-      data: { name: "hello", options: [], resolved: {} },
-    });
-    const response = await runHandler(handler, signedRequest(body), api.apiBase);
-    const payload = (await response.json()) as { type: number };
-    expect(payload.type).toBe(4);
-    expect(handled).toBe(true);
-    expect(api.calls).toHaveLength(0);
-  });
+      const body = JSON.stringify({
+        id: "interaction-race",
+        application_id: "app",
+        type: 2,
+        token: "interaction-token",
+        channel_id: "channel",
+        data: { name: "hello", options: [], resolved: {} },
+      });
+      const response = yield* runHandler(handler, signedRequest(body), api);
+      const payload = (yield* jsonOf(response)) as { type: number };
+      expect(payload.type).toBe(4);
+      expect(handled).toBe(true);
+      expect(api.calls).toHaveLength(0);
+    }),
+  );
 
-  it("closes non-session roots after an interaction", async () => {
-    const store = await memoryStore();
-    const client = makeClient(store);
-    let closed = false;
-    client.addRoot({
-      uuid: "plain-root",
-      close: Effect.sync(() => {
-        closed = true;
-      }),
-      interactionListener: () => Effect.void,
-    });
-
-    const handler = createInteractionsHandler({ client, publicKey: publicHex });
-    const body = JSON.stringify({
-      id: "interaction-plain",
-      application_id: "app",
-      type: 3,
-      token: "interaction-token",
-      data: { custom_id: "foreign-button", component_type: 2 },
-    });
-    const response = await runHandler(handler, signedRequest(body), api.apiBase);
-
-    expect(response.status).toBe(200);
-    expect(closed).toBe(true);
-  });
-
-  it("returns an inline command message as the initial response", async () => {
-    const store = await memoryStore();
-    const CommandView = Discord.component({
-      name: "InlineHttpCommandView",
-      props: Schema.Struct({}),
-      model: Schema.Struct({}),
-      message: Schema.Never,
-    }).make({
-      init: () => ({}),
-      update: ($) => $.model,
-      view: (h) => Text(h, "Inline hello"),
-    });
-    const command = SlashCommand.make("hello", {
-      description: "Say hello",
-      component: CommandView,
-    });
-    const client = makeDiscordClient(
-      {
-        commands: [command],
-        build: Option.none(),
-      },
-      store,
-    );
-    const handler = createInteractionsHandler({
-      client,
-      publicKey: publicHex,
-    });
-
-    const body = JSON.stringify({
-      id: "interaction-inline",
-      application_id: "app",
-      type: 2,
-      token: "interaction-token",
-      channel_id: "channel",
-      data: { name: "hello", options: [], resolved: {} },
-    });
-    const response = await runHandler(handler, signedRequest(body), api.apiBase);
-    const payload = (await response.json()) as { type: number; data: unknown };
-    expect(payload.type).toBe(4);
-    expect(textOf(payload.data)).toBe("Inline hello");
-
-    const active = (await Effect.runPromise(store.listActive({ limit: 10 }))).sessions;
-    expect(active).toHaveLength(1);
-    await Effect.runPromise(client.closeRoots);
-  });
-
-  it("supports an inline modal from a component and resumes the modal submit", async () => {
-    const FormMessage = UiSchema.TaggedEnum({
-      Open: {},
-      Submitted: { value: Schema.String },
-    });
-    const Form = Discord.component({
-      name: "HttpForm",
-      model: Schema.Struct({ open: Schema.Boolean, submitted: Schema.String }),
-      message: FormMessage,
-    }).make({
-      init: () => ({ open: false, submitted: "" }),
-      update: {
-        Open: ($) => $.evolve({ open: true }),
-        Submitted: ($, message) => $.evolve({ open: false, submitted: message.value }),
-      },
-      view: (h, model) =>
-        Container(h, {
-          children: [
-            Text(h, model.submitted === "" ? "Form" : `Submitted ${model.submitted}`),
-            ActionRow(h, {
-              children: [
-                Button(h, {
-                  style: "Primary",
-                  onClick: FormMessage.Open(),
-                  children: ["Open"],
-                }),
-              ],
-            }),
-            model.open
-              ? Modal(h, {
-                  title: "Edit",
-                  onSubmit: (payload: any) =>
-                    FormMessage.Submitted({ value: payload.values.name ?? "" }),
-                  children: [
-                    Label(h, {
-                      label: "Name",
-                      children: [TextInput(h, { name: "name" })],
-                    }),
-                  ],
-                })
-              : false,
-          ],
+  it.effect("closes non-session roots after an interaction", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore();
+      const client = makeClient(store);
+      let closed = false;
+      client.addRoot({
+        uuid: "plain-root",
+        close: Effect.sync(() => {
+          closed = true;
         }),
-    });
+        interactionListener: () => Effect.void,
+      });
 
-    const store = await memoryStore();
-    const channel = new FakeChannel();
-    const first = await Effect.runPromise(
-      mountSessionMessage(
+      const handler = createInteractionsHandler({ client, publicKey: publicHex });
+      const body = JSON.stringify({
+        id: "interaction-plain",
+        application_id: "app",
+        type: 3,
+        token: "interaction-token",
+        data: { custom_id: "foreign-button", component_type: 2 },
+      });
+      const response = yield* runHandler(handler, signedRequest(body), api);
+
+      expect(response.status).toBe(200);
+      expect(closed).toBe(true);
+    }),
+  );
+
+  it.effect("returns an inline command message as the initial response", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore();
+      const CommandView = Discord.component({
+        name: "InlineHttpCommandView",
+        props: Schema.Struct({}),
+        model: Schema.Struct({}),
+        message: Schema.Never,
+      }).make({
+        init: () => ({}),
+        update: ($) => $.model,
+        view: (h) => Text(h, "Inline hello"),
+      });
+      const command = SlashCommand.make("hello", {
+        description: "Say hello",
+        component: CommandView,
+      });
+      const client = makeDiscordClient(
+        {
+          commands: [command],
+          build: Option.none(),
+        },
+        store,
+      );
+      const handler = createInteractionsHandler({
+        client,
+        publicKey: publicHex,
+      });
+
+      const body = JSON.stringify({
+        id: "interaction-inline",
+        application_id: "app",
+        type: 2,
+        token: "interaction-token",
+        channel_id: "channel",
+        data: { name: "hello", options: [], resolved: {} },
+      });
+      const response = yield* runHandler(handler, signedRequest(body), api);
+      const payload = (yield* jsonOf(response)) as { type: number; data: unknown };
+      expect(payload.type).toBe(4);
+      expect(textOf(payload.data)).toBe("Inline hello");
+
+      const active = (yield* store.listActive({ limit: 10 })).sessions;
+      expect(active).toHaveLength(1);
+      yield* client.closeRoots;
+    }),
+  );
+
+  it.effect("supports an inline modal from a component and resumes the modal submit", () =>
+    Effect.gen(function* () {
+      const FormMessage = UiSchema.TaggedEnum({
+        Open: {},
+        Submitted: { value: Schema.String },
+      });
+      const Form = Discord.component({
+        name: "HttpForm",
+        model: Schema.Struct({ open: Schema.Boolean, submitted: Schema.String }),
+        message: FormMessage,
+      }).make({
+        init: () => ({ open: false, submitted: "" }),
+        update: {
+          Open: ($) => $.evolve({ open: true }),
+          Submitted: ($, message) => $.evolve({ open: false, submitted: message.value }),
+        },
+        view: (h, model) =>
+          Container(h, {
+            children: [
+              Text(h, model.submitted === "" ? "Form" : `Submitted ${model.submitted}`),
+              ActionRow(h, {
+                children: [
+                  Button(h, {
+                    style: "Primary",
+                    onClick: FormMessage.Open(),
+                    children: ["Open"],
+                  }),
+                ],
+              }),
+              model.open
+                ? Modal(h, {
+                    title: "Edit",
+                    onSubmit: (payload: any) =>
+                      FormMessage.Submitted({ value: payload.values.name ?? "" }),
+                    children: [
+                      Label(h, {
+                        label: "Name",
+                        children: [TextInput(h, { name: "name" })],
+                      }),
+                    ],
+                  })
+                : false,
+            ],
+          }),
+      });
+
+      const store = yield* memoryStore();
+      const channel = new FakeChannel();
+      const first = yield* mountSessionMessage(
         channel.asRef(),
         Form,
         {},
@@ -435,159 +444,161 @@ describe("HTTP interactions", () => {
           componentKey: "HttpForm",
           sessionProps: {},
         },
-      ).pipe(Effect.provideService(MessageSessionStore, store)),
-    );
-    const customId = findButtonCustomId(channel.sent[0]);
-    await Effect.runPromise(first.root.close);
+      ).pipe(Effect.provideService(MessageSessionStore, store));
+      const customId = findButtonCustomId(channel.sent[0]);
+      yield* first.root.close;
 
-    const client = makeClient(store);
-    client.registerComponent("HttpForm", Form as AnyComponent);
-    const handler = createInteractionsHandler({
-      client,
-      publicKey: publicHex,
-    });
+      const client = makeClient(store);
+      client.registerComponent("HttpForm", Form as AnyComponent);
+      const handler = createInteractionsHandler({
+        client,
+        publicKey: publicHex,
+      });
 
-    const openBody = JSON.stringify({
-      id: "interaction-open",
-      application_id: "app",
-      type: 3,
-      token: "open-token",
-      data: { custom_id: customId, component_type: 2 },
-      message: { id: "message", channel_id: "channel", flags: 0 },
-    });
-    const opened = (await (
-      await runHandler(handler, signedRequest(openBody), api.apiBase)
-    ).json()) as {
-      type: number;
-      data: any;
-    };
-    expect(opened.type).toBe(9);
-    expect(opened.data.title).toBe("Edit");
+      const openBody = JSON.stringify({
+        id: "interaction-open",
+        application_id: "app",
+        type: 3,
+        token: "open-token",
+        data: { custom_id: customId, component_type: 2 },
+        message: { id: "message", channel_id: "channel", flags: 0 },
+      });
+      const opened = (yield* jsonOf(yield* runHandler(handler, signedRequest(openBody), api))) as {
+        type: number;
+        data: any;
+      };
+      expect(opened.type).toBe(9);
+      expect(opened.data.title).toBe("Edit");
 
-    const input = findComponent(opened.data, (component) => component.type === 4);
-    const inputId = input?.custom_id;
-    expect(typeof inputId).toBe("string");
+      const input = findComponent(opened.data, (component) => component.type === 4);
+      const inputId = input?.custom_id;
+      expect(typeof inputId).toBe("string");
 
-    const submitBody = JSON.stringify({
-      id: "interaction-submit",
-      application_id: "app",
-      type: 5,
-      token: "submit-token",
-      data: {
-        custom_id: opened.data.custom_id,
-        components: [
-          {
-            type: 18,
-            component: { type: 4, custom_id: inputId, value: "Ada" },
-          },
-        ],
-      },
-      message: { id: "message", channel_id: "channel", flags: 0 },
-    });
-    const submitted = (await (
-      await runHandler(handler, signedRequest(submitBody), api.apiBase)
-    ).json()) as {
-      type: number;
-      data: unknown;
-    };
-    expect(submitted.type).toBe(7);
-    expect(textOf(submitted.data)).toBe("Submitted Ada");
-    await Effect.runPromise(client.closeRoots);
-  });
+      const submitBody = JSON.stringify({
+        id: "interaction-submit",
+        application_id: "app",
+        type: 5,
+        token: "submit-token",
+        data: {
+          custom_id: opened.data.custom_id,
+          components: [
+            {
+              type: 18,
+              component: { type: 4, custom_id: inputId, value: "Ada" },
+            },
+          ],
+        },
+        message: { id: "message", channel_id: "channel", flags: 0 },
+      });
+      const submitted = (yield* jsonOf(
+        yield* runHandler(handler, signedRequest(submitBody), api),
+      )) as {
+        type: number;
+        data: unknown;
+      };
+      expect(submitted.type).toBe(7);
+      expect(textOf(submitted.data)).toBe("Submitted Ada");
+      yield* client.closeRoots;
+    }),
+  );
 
-  it("answers autocomplete from the focused option", async () => {
-    const store = await memoryStore();
-    const client = makeClient(store);
-    let focused: string | undefined;
-    const handler = createInteractionsHandler({
-      client,
-      publicKey: publicHex,
-      autocomplete: (interaction) =>
-        Effect.sync(() => {
-          focused = interaction.options.getFocused()?.name;
-          return [{ name: "Ada", value: "ada" }];
-        }),
-    });
+  it.effect("answers autocomplete from the focused option", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore();
+      const client = makeClient(store);
+      let focused: string | undefined;
+      const handler = createInteractionsHandler({
+        client,
+        publicKey: publicHex,
+        autocomplete: (interaction) =>
+          Effect.sync(() => {
+            focused = interaction.options.getFocused()?.name;
+            return [{ name: "Ada", value: "ada" }];
+          }),
+      });
 
-    const body = JSON.stringify({
-      id: "interaction-autocomplete",
-      application_id: "app",
-      type: 4,
-      token: "interaction-token",
-      data: {
-        name: "hello",
-        options: [{ name: "query", type: 3, value: "a", focused: true }],
-      },
-    });
-    const response = await runHandler(handler, signedRequest(body), api.apiBase);
-    expect(await response.json()).toEqual({
-      type: 8,
-      data: { choices: [{ name: "Ada", value: "ada" }] },
-    });
-    expect(focused).toBe("query");
-    await Effect.runPromise(client.closeRoots);
-  });
+      const body = JSON.stringify({
+        id: "interaction-autocomplete",
+        application_id: "app",
+        type: 4,
+        token: "interaction-token",
+        data: {
+          name: "hello",
+          options: [{ name: "query", type: 3, value: "a", focused: true }],
+        },
+      });
+      const response = yield* runHandler(handler, signedRequest(body), api);
+      expect(yield* jsonOf(response)).toEqual({
+        type: 8,
+        data: { choices: [{ name: "Ada", value: "ada" }] },
+      });
+      expect(focused).toBe("query");
+      yield* client.closeRoots;
+    }),
+  );
 
-  it("defers a command and finishes through the REST original response", async () => {
-    const store = await memoryStore();
+  it.effect("defers a command and finishes through the REST original response", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore();
 
-    const CommandView = Discord.component({
-      name: "HttpCommandView",
-      props: Schema.Struct({}),
-      model: Schema.Struct({}),
-      message: Schema.Never,
-    }).make({
-      init: () => ({}),
-      update: ($) => $.model,
-      view: (h) => Text(h, "Hello from HTTP"),
-    });
+      const CommandView = Discord.component({
+        name: "HttpCommandView",
+        props: Schema.Struct({}),
+        model: Schema.Struct({}),
+        message: Schema.Never,
+      }).make({
+        init: () => ({}),
+        update: ($) => $.model,
+        view: (h) => Text(h, "Hello from HTTP"),
+      });
 
-    const command = SlashCommand.make("hello", {
-      description: "Say hello",
-      component: CommandView,
-    });
+      const command = SlashCommand.make("hello", {
+        description: "Say hello",
+        component: CommandView,
+      });
 
-    const client = makeDiscordClient(
-      {
-        commands: [command],
-        build: Option.none(),
-      },
-      store,
-    );
-    let pending: Effect.Effect<void> = Effect.void;
-    const handler = createInteractionsHandler({
-      client,
-      publicKey: publicHex,
-      defer: true,
-      background: (work) =>
-        Effect.sync(() => {
-          pending = work;
-        }),
-    });
+      const client = makeDiscordClient(
+        {
+          commands: [command],
+          build: Option.none(),
+        },
+        store,
+      );
+      let pending: Effect.Effect<void> = Effect.void;
+      const handler = createInteractionsHandler({
+        client,
+        publicKey: publicHex,
+        defer: true,
+        background: (work) =>
+          Effect.sync(() => {
+            pending = work;
+          }),
+      });
 
-    const body = JSON.stringify({
-      id: "interaction-2",
-      application_id: "app",
-      type: 2,
-      token: "interaction-token",
-      channel_id: "channel",
-      data: { name: "hello", options: [], resolved: {} },
-    });
-    const response = await runHandler(handler, signedRequest(body), api.apiBase);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ type: 5 });
-    await Effect.runPromise(pending);
+      const body = JSON.stringify({
+        id: "interaction-2",
+        application_id: "app",
+        type: 2,
+        token: "interaction-token",
+        channel_id: "channel",
+        data: { name: "hello", options: [], resolved: {} },
+      });
+      const response = yield* runHandler(handler, signedRequest(body), api);
+      expect(response.status).toBe(200);
+      expect(yield* jsonOf(response)).toEqual({ type: 5 });
+      yield* pending;
 
-    expect(api.calls).toHaveLength(1);
-    expect(api.calls[0]?.method).toBe("PATCH");
-    expect(api.calls[0]?.url).toContain("/webhooks/app/interaction-token/messages/@original");
-    expect(api.calls[0]?.body).toContain("Hello from HTTP");
+      expect(api.calls).toHaveLength(1);
+      expect(api.calls[0]?.method).toBe("PATCH");
+      expect(api.calls[0]?.url).toContain("/webhooks/app/interaction-token/messages/@original");
+      expect(api.calls[0]?.body).toContain("Hello from HTTP");
 
-    const active = (await Effect.runPromise(store.listActive({ limit: 10 }))).sessions;
-    expect(active).toHaveLength(1);
-    expect(active[0]?.component).toBe("hello");
-    await Effect.runPromise(client.closeRoots);
-  });
+      const active = (yield* store.listActive({ limit: 10 })).sessions;
+      expect(active).toHaveLength(1);
+      expect(active[0]?.component).toBe("hello");
+      yield* client.closeRoots;
+    }),
+  );
 
   it("reads modal fields and command options from raw payloads", () => {
     const fields = new RestModalFields({
@@ -630,28 +641,26 @@ describe("HTTP interactions", () => {
     expect(options.getUser("user")).toMatchObject({ id: "u1", username: "ada" });
   });
 
-  it("exposes the verification helper on its own", async () => {
-    const body = JSON.stringify({ type: 1 });
-    const signature = sign(null, Buffer.from(timestamp + body), privateKey).toString("hex");
-    expect(
-      await Effect.runPromise(
-        verifyDiscordSignature({
+  it.effect("exposes the verification helper on its own", () =>
+    Effect.gen(function* () {
+      const body = JSON.stringify({ type: 1 });
+      const signature = sign(null, Buffer.from(timestamp + body), privateKey).toString("hex");
+      expect(
+        yield* verifyDiscordSignature({
           publicKey: publicHex,
           signature,
           timestamp,
           body,
         }),
-      ),
-    ).toBe(true);
-    expect(
-      await Effect.runPromise(
-        verifyDiscordSignature({
+      ).toBe(true);
+      expect(
+        yield* verifyDiscordSignature({
           publicKey: publicHex,
           signature,
           timestamp: "1",
           body,
         }),
-      ),
-    ).toBe(false);
-  });
+      ).toBe(false);
+    }),
+  );
 });

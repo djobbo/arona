@@ -1,6 +1,6 @@
 import { createEffectActor, send, waitFor } from "@xstate/effect";
 import { Effect } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { sessionModel } from "./index";
 
 /**
@@ -9,8 +9,8 @@ import { sessionModel } from "./index";
  * is the compatibility guard between the two representations.
  */
 describe("@xstate/effect hosts the session machine", () => {
-  it("moves pending -> active -> closed -> gone", async () => {
-    const states = await Effect.gen(function* () {
+  it.effect("moves pending -> active -> closed -> gone", () =>
+    Effect.gen(function* () {
       const actor = yield* createEffectActor(sessionModel);
 
       yield* send(actor, { type: "stateStored" });
@@ -29,8 +29,9 @@ describe("@xstate/effect hosts the session machine", () => {
       });
 
       return gone.matches("gone");
-    }).pipe(Effect.scoped, Effect.runPromise);
-
-    expect(states).toBe(true);
-  });
+    }).pipe(
+      Effect.scoped,
+      Effect.tap((states) => Effect.sync(() => expect(states).toBe(true))),
+    ),
+  );
 });

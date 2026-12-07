@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { requireCapability } from "./transport";
 
 const capabilities = {
@@ -10,17 +10,15 @@ const capabilities = {
 const facade = { mode: "custom", capabilities } as const;
 
 describe("transport capabilities", () => {
-  it("fails with a typed error when a capability is missing", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const error = yield* Effect.flip(requireCapability(facade, "pushEvents"));
-        expect(error._tag).toBe("TransportUnsupportedError");
-        expect(error.capability).toBe("pushEvents");
-        expect(error.mode).toBe("custom");
-        expect(error.code).toBe("transport/unsupported");
-      }),
-    ));
+  it.effect("fails with a typed error when a capability is missing", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(requireCapability(facade, "pushEvents"));
+      expect(error._tag).toBe("TransportUnsupportedError");
+      expect(error.capability).toBe("pushEvents");
+      expect(error.mode).toBe("custom");
+      expect(error.code).toBe("transport/unsupported");
+    }),
+  );
 
-  it("succeeds when the capability exists", () =>
-    Effect.runPromise(requireCapability(facade, "sendMessage")));
+  it.effect("succeeds when the capability exists", () => requireCapability(facade, "sendMessage"));
 });

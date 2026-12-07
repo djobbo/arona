@@ -1,6 +1,6 @@
 import { Component, Renderer, UiSchema } from "effect/ui";
 import { Effect, Schema } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { BotHost } from "./index";
 
 const CounterMessage = UiSchema.TaggedEnum({ Clicked: {} });
@@ -65,9 +65,9 @@ describe("message state snapshots", () => {
     expect(host.prepareInteractionIds()).toContain("Duplicate");
   });
 
-  it("resumes a tree from a snapshot in a fresh mount", async () => {
-    const result = await Effect.runPromise(
-      Effect.gen(function* () {
+  it.effect("resumes a tree from a snapshot in a fresh mount", () =>
+    Effect.gen(function* () {
+      const result = yield* Effect.gen(function* () {
         const state = yield* Effect.scoped(
           Effect.gen(function* () {
             const host = new BotHost({ name: "test" });
@@ -96,10 +96,10 @@ describe("message state snapshots", () => {
             return { resumed, updated: root.model() };
           }),
         );
-      }),
-    );
+      });
 
-    expect(result.resumed).toEqual({ count: 1 });
-    expect(result.updated).toEqual({ count: 2 });
-  });
+      expect(result.resumed).toEqual({ count: 1 });
+      expect(result.updated).toEqual({ count: 2 });
+    }),
+  );
 });

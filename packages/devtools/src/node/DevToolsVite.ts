@@ -88,7 +88,7 @@ export const plugin = (options: Options = {}): Plugin => {
       ready = undefined;
       delete process.env.ARONA_DEVTOOLS_URL;
       if (current === undefined) return;
-      return Effect.runPromise(Fiber.interrupt(current));
+      Effect.runFork(Fiber.interrupt(current));
     },
   };
 };

@@ -7,7 +7,7 @@ import {
 } from "@arona/adapter-discord";
 import { NodeRuntime, NodeSocket } from "@effect/platform-node";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import { Config, Effect, Option, Stream, Layer } from "effect";
+import { Config, Effect, Stream, Layer } from "effect";
 import { App } from "./app";
 
 const program = Effect.gen(function* () {
@@ -36,7 +36,7 @@ const program = Effect.gen(function* () {
     );
 
     yield* client.start;
-    const user = Option.getOrThrow(client.user);
+    const user = yield* Effect.fromOption(client.user);
     yield* Effect.log(`🚀 Logged in as ${user.username}`);
     return yield* Effect.never;
   }).pipe(

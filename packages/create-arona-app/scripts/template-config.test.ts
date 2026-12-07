@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { LOCAL_PACKAGE_VERSION, templatePackageJson } from "./template-config";
 
 describe("templatePackageJson", () => {

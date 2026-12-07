@@ -1,5 +1,5 @@
 import fc from "fast-check";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { DiscordNode } from "../node";
 import { buildJsonModal, buildJsonModal as buildModal, serializeJsonMessage } from "./json";
 import { serializeMessage } from "./node";

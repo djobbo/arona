@@ -11,7 +11,7 @@ import {
 } from "@arona/adapter-discord";
 import { NodeRuntime, NodeSocket } from "@effect/platform-node";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import { Config, Effect, Option, Schema, Layer } from "effect";
+import { Config, Effect, Schema, Layer } from "effect";
 
 const Clicked = UiSchema.TaggedEnum({ Clicked: {} });
 const CounterProps = Schema.Struct({ start: Schema.optional(Schema.Int) });
@@ -55,7 +55,7 @@ const program = Effect.gen(function* () {
   return yield* Effect.gen(function* () {
     const client = yield* DiscordGatewayClient;
     yield* client.start;
-    const user = Option.getOrThrow(client.user);
+    const user = yield* Effect.fromOption(client.user);
     yield* Effect.log(`Logged in as ${user.username}`);
     return yield* Effect.never;
   }).pipe(

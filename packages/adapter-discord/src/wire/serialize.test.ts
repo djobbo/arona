@@ -1,5 +1,5 @@
 // traits-ignore-file no-type-escape-hatches: the default interaction fixture is completed field by field and consumed only by the serializer.
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { DiscordNode } from "../node";
 import type { DiscordAttachment, DiscordInteraction } from "../model";
 import { modalValues } from "./modal";

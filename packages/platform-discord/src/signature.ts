@@ -2,8 +2,8 @@
 import { Effect, Result } from "effect";
 import { Hex } from "effect/encoding";
 
-const hexToBytes = (hex: string): Uint8Array<ArrayBuffer> =>
-  Hex.decode(hex).pipe(Result.getOrThrow) as Uint8Array<ArrayBuffer>;
+const hexToBytes = (hex: string): Uint8Array<ArrayBuffer> | undefined =>
+  Hex.decode(hex).pipe(Result.getOrUndefined) as Uint8Array<ArrayBuffer> | undefined;
 
 /**
  * Ed25519 verification for Discord's interaction headers.
@@ -37,23 +37,23 @@ export const verifyDiscordSignature = (options: {
 }): Effect.Effect<boolean> =>
   Effect.suspend(() => {
     const subtle = webCrypto?.subtle;
-    if (subtle === undefined) return Effect.succeed(false);
+    const publicKey = hexToBytes(options.publicKey);
+    const signature = hexToBytes(options.signature);
+    if (subtle === undefined || publicKey === undefined || signature === undefined) {
+      return Effect.succeed(false);
+    }
     return Effect.tryPromise({
-      try: async () => {
-        const key = await subtle.importKey(
-          "raw",
-          hexToBytes(options.publicKey),
-          { name: "Ed25519" },
-          false,
-          ["verify"],
-        );
-        return await subtle.verify(
-          { name: "Ed25519" },
-          key,
-          hexToBytes(options.signature),
-          new TextEncoder().encode(options.timestamp + options.body) as Uint8Array<ArrayBuffer>,
-        );
-      },
+      try: () =>
+        subtle
+          .importKey("raw", publicKey, { name: "Ed25519" }, false, ["verify"])
+          .then((key) =>
+            subtle.verify(
+              { name: "Ed25519" },
+              key,
+              signature,
+              new TextEncoder().encode(options.timestamp + options.body) as Uint8Array<ArrayBuffer>,
+            ),
+          ),
       catch: () => false,
     }).pipe(Effect.orElseSucceed(() => false));
   });

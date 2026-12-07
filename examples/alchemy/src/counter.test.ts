@@ -6,17 +6,19 @@ import {
   findComponent,
 } from "@arona/adapter-discord/testing";
 import { Effect } from "effect";
-import { expect, it } from "vite-plus/test";
+import { expect, it } from "@effect/vitest";
 import { Counter } from "./counter.ts";
 
-it("renders and updates the Alchemy counter", async () => {
-  const channel = new FakeChannel();
-  const { root } = await Effect.runPromise(mountJsonMessage(channel.asRef(), Counter, {}));
+it.effect("renders and updates the Alchemy counter", () =>
+  Effect.gen(function* () {
+    const channel = new FakeChannel();
+    const { root } = yield* mountJsonMessage(channel.asRef(), Counter, {});
 
-  const customId = findButtonCustomId(channel.sent[0]);
-  await Effect.runPromise(root.interactionListener(fakeButtonInteraction(customId)));
+    const customId = findButtonCustomId(channel.sent[0]);
+    yield* root.interactionListener(fakeButtonInteraction(customId));
 
-  const text = findComponent(channel.edits[0], (component) => component.type === 10);
-  expect(text?.content).toBe("# Count: 1");
-  await Effect.runPromise(root.close);
-});
+    const text = findComponent(channel.edits[0], (component) => component.type === 10);
+    expect(text?.content).toBe("# Count: 1");
+    yield* root.close;
+  }),
+);

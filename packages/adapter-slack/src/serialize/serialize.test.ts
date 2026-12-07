@@ -1,5 +1,5 @@
 import { BotNode } from "@arona/core";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { actionIdOf, serializeBlocks } from "./index";
 
 const node = (tag: string, id = tag) => new BotNode(tag, id);
