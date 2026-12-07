@@ -10,6 +10,26 @@ import appExample from "../../../../../examples/slack/src/app.ts?raw";
 A Slack bot is an app, two tokens, and a Socket Mode connection. Arona renders
 the same components as Blocks.
 
+The Slack connection is Effect-native and lives in `@arona/platform-slack`: it
+owns Socket Mode, the Web API client, and the HTTP verification helpers. You
+normally import only `@arona/adapter-slack`, which exposes the UI host and
+re-exports the client, so the transport stays an implementation detail.
+
+The adapter consumes a `SlackTransport` service and never chooses a runtime.
+`AronaSlackClient.layer` is Socket Mode with the runtime layers supplied by the
+caller; `AronaSlackHttpClient.layerHttp` is the same client over Events API and
+Interactivity, with `client.handler(request)` for a Worker or server.
+
+```ts
+const Socket = AronaSlackClient.layerSocketMode({ token, appToken }).pipe(
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provide(NodeSocket.layerWebSocketConstructor),
+);
+```
+
+Swap the runtime layers for Bun, Deno or a Workers WebSocket polyfill without
+changing the adapter.
+
 ## Create the app
 
 1. Open the [Slack API dashboard](https://api.slack.com/apps) and select
@@ -41,10 +61,7 @@ Create `.env` in the project root:
 ```bash
 SLACK_BOT_TOKEN=xoxb-your-bot-token
 SLACK_APP_TOKEN=xapp-your-app-token
-SLACK_PORT=3000
 ```
-
-`SLACK_PORT` is the local receiver port. Socket Mode ignores it.
 
 ## Run the bot
 

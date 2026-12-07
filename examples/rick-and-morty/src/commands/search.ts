@@ -1,4 +1,4 @@
-import { SlashCommand } from "@arona/platform-discord";
+import { SlashCommand } from "@arona/adapter-discord";
 import { Search } from "../components/search";
 import { SearchCharactersLive } from "../queries/characters";
 

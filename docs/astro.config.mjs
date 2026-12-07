@@ -8,11 +8,13 @@ import { createStarlightTypeDocPlugin } from "starlight-typedoc";
 // stable URL (`/reference/<package>/...`) and a failure names the package.
 const packages = [
   { name: "@arona/core", dir: "core" },
+  { name: "@arona/adapter-discord", dir: "adapter-discord" },
+  { name: "@arona/adapter-slack", dir: "adapter-slack" },
   { name: "@arona/platform-discord", dir: "platform-discord" },
   { name: "@arona/platform-slack", dir: "platform-slack" },
   { name: "@arona/store-cloudflare", dir: "store-cloudflare" },
   { name: "@arona/store-sqlite", dir: "store-sqlite" },
-  { name: "@arona/platform-discord-alchemy", dir: "platform-discord-alchemy" },
+  { name: "@arona/adapter-discord-alchemy", dir: "adapter-discord-alchemy" },
   { name: "@arona/devtools", dir: "devtools" },
   { name: "create-arona-app", dir: "create-arona-app" },
 ];
@@ -81,6 +83,7 @@ export default defineConfig({
             { label: "Components", slug: "guides/components" },
             { label: "Sessions", slug: "guides/sessions" },
             { label: "Resumable messages", slug: "guides/resumable-messages" },
+            { label: "Transports and runtimes", slug: "guides/transports" },
             { label: "Cloudflare D1 and KV", slug: "guides/cloudflare" },
             { label: "SQLite", slug: "guides/sqlite" },
             { label: "Observability", slug: "guides/observability" },

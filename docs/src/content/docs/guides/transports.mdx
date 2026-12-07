@@ -1,0 +1,111 @@
+---
+title: Transports and runtimes
+description: Swap WebSocket, HTTP, and host runtimes without changing an adapter.
+---
+
+Arona separates three concerns:
+
+1. The **adapter** owns the UI vocabulary, the host, message roots, and
+   interaction routing.
+2. The **transport** owns the wire: a gateway, Socket Mode, an HTTP receiver, a
+   REST client, or a future Telegram or WhatsApp connection.
+3. The **runtime** owns the process facilities: HTTP client, WebSocket
+   constructor, crypto, file system, and secrets.
+
+Adapters consume transports. They never pick a runtime.
+
+## Core roles
+
+`@arona/core` exposes two transport roles as Effect services. A platform
+package defines the concrete shape and provides the role; an adapter consumes
+the role.
+
+```ts
+import { PushTransport, type PushTransportShape } from "@arona/core";
+
+interface ChatSocketTransport extends PushTransportShape<"socket", Capabilities, Event, Error> {
+  // events and start come from the shape
+}
+
+const ChatPush = PushTransport<ChatSocketTransport>();
+
+// in the platform layer:
+Context.add(context, ChatPush, transport);
+```
+
+- `PushTransport<Shape>` has an `events` stream and `start`.
+- `RequestTransport<Shape>` has a `handler` for one inbound request.
+- Both carry a `BaseTransport` shape with `mode`, `capabilities`, and `stop`.
+
+`PushTransport` and `RequestTransport` are service keys created from the
+platform shape, so two runtimes can provide the same role with different
+implementations. The event, request, response, and error types stay owned by
+the platform package, so core never learns a provider vocabulary.
+
+## Inject a transport
+
+Adapters expose a `layerFromTransport` constructor that requires the role
+service. A custom transport, a test double, or a runtime Arona does not ship
+can provide it directly:
+
+```ts
+import { PushTransport } from "@arona/core";
+import { AronaSlackClient } from "@arona/adapter-slack";
+import type { SlackSocketTransport } from "@arona/platform-slack";
+import { Layer } from "effect";
+
+const client = AronaSlackClient.layerFromTransport().pipe(
+  Layer.provide(Layer.succeed(PushTransport<SlackSocketTransport>(), myTransport)),
+);
+```
+
+The convenience constructors only add the platform transport:
+
+```ts
+const Socket = AronaSlackClient.layerSocketMode(options).pipe(
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provide(NodeSocket.layerWebSocketConstructor),
+);
+
+const Http = AronaSlackHttpClient.layerHttp(options).pipe(
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provide(NodeCrypto.layerMac),
+);
+```
+
+On Discord, `DiscordGatewayClient.layer` requires an `HttpClient.HttpClient` and
+a `Socket.WebSocketConstructor`. Provide `FetchHttpClient.layer` and
+`NodeSocket.layerWebSocketConstructor` on Node, or the equivalents on Bun, Deno,
+or a Workers polyfill.
+
+## Pick the deployment at the edge
+
+Keep configuration and runtime layers in the composition root:
+
+```ts
+const runtime = process.env.RUNTIME === "worker" ? WorkerRuntime.layer : NodeRuntime.layer;
+
+const App = Layer.merge(Telemetry.layerFromEnv, runtime).pipe(Layer.provideMerge(clientLayer));
+```
+
+No adapter, platform package, or store reads `process.env` or assumes a
+runtime. `@arona/store-cloudflare` accepts native D1 and KV bindings;
+`@arona/store-sqlite` requires the Effect `FileSystem` and `Path` services;
+`@arona/core` telemetry uses the Effect `HttpClient`.
+
+## Add a platform
+
+For a new chat platform:
+
+1. Implement the wire package with a `*Transport` service. Use `PushTransport`
+   for long-lived connections and `RequestTransport` for webhooks.
+2. Give the transport literal `capabilities` for its mode.
+3. Build the adapter on the shared `MountBotMessage` lifecycle and a
+   `BotHost` subclass.
+4. Expose `layerFromTransport` plus convenience constructors that require the
+   runtime services the transport needs.
+
+Telegram long polling is a `PushTransport`; its webhook mode is a
+`RequestTransport`. WhatsApp Cloud API is a `RequestTransport` whose `handler`
+verifies Meta's signature and returns the webhook response. The adapter code is
+the same in each case.

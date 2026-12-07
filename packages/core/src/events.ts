@@ -20,8 +20,8 @@ export interface EventBus<A> {
 /**
  * A two-lane event bus.
  *
- * The previous implementation used `PubSub.unbounded` for every gateway and
- * Slack event, so a slow subscriber could grow memory without bound. Critical
+ * The previous implementation used `PubSub.unbounded` for every inbound
+ * event, so a slow subscriber could grow memory without bound. Critical
  * events keep that guarantee because losing an interaction is worse than
  * memory pressure; high-volume state dispatches use a sliding buffer that keeps
  * the newest events. The merge does not promise ordering between the two lanes;

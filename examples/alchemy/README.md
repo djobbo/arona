@@ -27,7 +27,7 @@ The stack creates:
 
 - a D1 database (`src/resources.ts`) with the migrations from `packages/store-cloudflare/migrations`
 - a KV namespace (`src/resources.ts`) for optional caching
-- a Worker declared by `Worker` from `@arona/platform-discord-alchemy` in `src/worker.ts`
+- a Worker declared by `Worker` from `@arona/adapter-discord-alchemy` in `src/worker.ts`
 
 `Worker` binds D1/KV, constructs a `DiscordWorkerClient`
 at Worker start, and exposes the HTTP interaction fetch handler. There is no

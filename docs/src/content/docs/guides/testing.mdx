@@ -9,16 +9,16 @@ needed.
 
 ## Discord
 
-`@arona/platform-discord/testing` provides `FakeChannel`, payload finders, and
+`@arona/adapter-discord/testing` provides `FakeChannel`, payload finders, and
 interaction fakes:
 
 ```ts
-import { mountMessage } from "@arona/platform-discord";
+import { mountMessage } from "@arona/adapter-discord";
 import {
   FakeChannel,
   fakeButtonInteraction,
   findButtonCustomId,
-} from "@arona/platform-discord/testing";
+} from "@arona/adapter-discord/testing";
 
 const channel = new FakeChannel();
 const { root } = await Effect.runPromise(mountMessage(channel.asRef(), Counter, {}));
@@ -34,12 +34,12 @@ the same listener the gateway uses.
 
 ## Slack
 
-`@arona/platform-slack/testing` provides `FakeSlackClient`, `messageRef`,
+`@arona/adapter-slack/testing` provides `FakeSlackClient`, `messageRef`,
 `blocksOf`, and `fakeAction`:
 
 ```ts
-import { SlackWebClient, mountMessage } from "@arona/platform-slack";
-import { FakeSlackClient, fakeAction, messageRef } from "@arona/platform-slack/testing";
+import { SlackWebClient, mountMessage } from "@arona/adapter-slack";
+import { FakeSlackClient, fakeAction, messageRef } from "@arona/adapter-slack/testing";
 
 const client = new FakeSlackClient();
 const { root } = await Effect.runPromise(
@@ -55,6 +55,10 @@ await Effect.runPromise(root.interactionListener(fakeAction(increment.action_id)
 `blocksOf` narrows a rendered message to its blocks. `fakeAction` returns the
 payload and records acknowledgements, so a test can assert that the action was
 acknowledged.
+
+`@arona/platform-slack/testing` goes one layer down: it provides a fake
+WebSocket, so a test can drive the Socket Mode transport itself without a
+connection to Slack.
 
 ## Property and model tests
 

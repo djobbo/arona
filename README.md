@@ -20,6 +20,10 @@ Discord and Slack messages. A component tree renders as Discord Components V2
 or Slack Block Kit. Arona routes each interaction back to the component, runs a
 pure update, and edits the message in place.
 
+Package names follow one rule: `adapter` is the UI host (vocabulary, renderer,
+commands), and `platform` is the transport underneath it (REST, gateway, Socket
+Mode, signatures).
+
 Guides and the generated API reference live at <https://djobbo.github.io/arona/>.
 
 ## Why Arona
@@ -75,18 +79,18 @@ from a build URL, or copy an example and rename its package.
 Nightly builds use the `nightly` dist-tag:
 
 ```bash
-vp add @arona/platform-discord@nightly
+vp add @arona/adapter-discord@nightly
 ```
 
 ## The model
 
 A component owns a Model. A Message describes what the view can send. `update`
-is pure. The platform host serializes the view and paints the result.
+is pure. The adapter host serializes the view and paints the result.
 
 ```ts
 import { UiSchema } from "effect/ui";
-import * as Discord from "@arona/platform-discord";
-import { ActionRow, Button, Container, Text } from "@arona/platform-discord";
+import * as Discord from "@arona/adapter-discord";
+import { ActionRow, Button, Container, Text } from "@arona/adapter-discord";
 import { Schema } from "effect";
 
 const Clicked = UiSchema.TaggedEnum({ Clicked: {} });
@@ -140,16 +144,28 @@ The session write commits before the message is painted. A stale version
 returns a conflict. The host repairs the message from stored state instead of
 overwriting a newer version.
 
+Both adapter packages provide an `AronaClient` service, and both platform
+packages provide a swappable `Transport` layer. `client.mode` and the literal
+`capabilities` record tell you what the chosen transport supports; gateway and
+Socket Mode clients expose `messages` and `start`, while HTTP clients do not.
+`@arona/core` exports `requireCapability`, which turns a missing feature into a
+typed `TransportUnsupportedError`.
+
 ## Packages
 
 - `@arona/core`: renderer tree, message lifecycle, sessions, telemetry, and the
   Vite plugin.
-- `@arona/platform-discord`: gateway and Worker clients, Components V2
-  vocabulary, slash commands, and modals.
-- `@arona/platform-slack`: Socket Mode client and Block Kit vocabulary.
+- `@arona/adapter-discord`: Components V2 vocabulary, commands, renderer, and
+  gateway/Worker clients.
+- `@arona/platform-discord`: thin Effect-native dfx transport (REST, gateway,
+  signature).
+- `@arona/adapter-slack`: Block Kit vocabulary, renderer, and Socket Mode or
+  HTTP host.
+- `@arona/platform-slack`: Effect-native Slack transport (Socket Mode, Web API,
+  HTTP verification), no Bolt.
 - `@arona/store-sqlite`: durable Node session store.
 - `@arona/store-cloudflare`: D1 and KV session stores.
-- `@arona/platform-discord-alchemy`: Cloudflare Worker recipe for Alchemy.
+- `@arona/adapter-discord-alchemy`: Cloudflare Worker recipe for Alchemy.
 - `@arona/devtools`: local control host for pause, time travel, dispatch, and
   MCP.
 - `create-arona-app`: scaffolding CLI and templates.

@@ -19,3 +19,4 @@ export * as Session from "./session";
 export * from "./session/lease";
 export * from "./message/target";
 export * from "./telemetry";
+export * from "./transport";

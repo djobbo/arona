@@ -8,7 +8,7 @@ describe("templatePackageJson", () => {
       scripts: { dev: "vp build --watch --mode development", test: "vp test" },
       dependencies: {
         "@arona/core": "workspace:*",
-        "@arona/platform-discord": "workspace:*",
+        "@arona/adapter-discord": "workspace:*",
         effect: "catalog:",
       },
       devDependencies: {
@@ -19,7 +19,7 @@ describe("templatePackageJson", () => {
 
     expect(result.dependencies).toEqual({
       "@arona/core": LOCAL_PACKAGE_VERSION,
-      "@arona/platform-discord": LOCAL_PACKAGE_VERSION,
+      "@arona/adapter-discord": LOCAL_PACKAGE_VERSION,
       effect: "4.2.0",
     });
     expect(result.devDependencies).toEqual({

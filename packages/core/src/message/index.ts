@@ -62,7 +62,7 @@ const textField = (value: unknown, field: string): string | undefined => {
   return Predicate.isString(found) && found.length > 0 ? found : undefined;
 };
 
-/** The platform a host exposes, such as `discord` or `slack`. */
+/** The platform a host exposes. */
 export const platformOf = (host: unknown): string => textField(host, "platform") ?? "unknown";
 
 /** The name a component exposes. */

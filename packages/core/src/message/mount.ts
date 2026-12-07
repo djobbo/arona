@@ -38,7 +38,7 @@ export class MessageMountError extends Schema.TaggedError<
 
 /**
  * A platform host that can render one frozen tree into a snapshot without
- * sending it. Discord and Slack both expose this shape.
+ * sending it. Platform hosts expose this shape.
  */
 export interface SnapshotCapture<Snapshot> {
   readonly container: unknown;

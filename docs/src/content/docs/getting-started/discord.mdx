@@ -62,6 +62,11 @@ receives the decoded options as props.
 `DiscordGatewayClient.layerEphemeral` keeps messages in memory. Use it for
 demos and short-lived bots.
 
+Both gateway layers require an `HttpClient.HttpClient` and a
+`Socket.WebSocketConstructor` from the host runtime. The adapter does not import
+Node, so provide `NodeSocket.layerWebSocketConstructor` and an HTTP client on
+Node, or the equivalent on Bun, Deno or a Workers-compatible runtime.
+
 `DiscordGatewayClient.layer` needs a `MessageSessionStore`. Messages then
 survive a restart, and stale interactions are rejected. See
 [Resumable messages](../../guides/resumable-messages/) for the stores.

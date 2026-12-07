@@ -4,9 +4,10 @@ import {
   DiscordGatewayEvent,
   Intent,
   renderMessage,
-} from "@arona/platform-discord";
-import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect, Stream } from "effect";
+} from "@arona/adapter-discord";
+import { NodeRuntime, NodeSocket } from "@effect/platform-node";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { Config, Effect, Option, Stream, Layer } from "effect";
 import { App } from "./app";
 
 const program = Effect.gen(function* () {
@@ -34,7 +35,8 @@ const program = Effect.gen(function* () {
       ),
     );
 
-    const user = yield* client.login;
+    yield* client.start;
+    const user = Option.getOrThrow(client.user);
     yield* Effect.log(`🚀 Logged in as ${user.username}`);
     return yield* Effect.never;
   }).pipe(
@@ -44,7 +46,9 @@ const program = Effect.gen(function* () {
         clientId: config.clientId,
         devGuildId: config.devGuildId,
         intents: [Intent.Guilds, Intent.GuildMessages, Intent.MessageContent],
-      }),
+      }).pipe(
+        Layer.provide(Layer.merge(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer)),
+      ),
     ),
   );
 });

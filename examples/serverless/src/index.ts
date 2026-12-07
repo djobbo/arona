@@ -1,10 +1,10 @@
 // traits-ignore-file effect-native-apis-only: node:http is an async callback API; this example adapter is the boundary that lifts it into Effect.
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage } from "node:http";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, ManagedRuntime } from "effect";
 import { handle, layer } from "./handler.ts";
 
-const readBody = async (request: import("node:http").IncomingMessage): Promise<Buffer> => {
+const readBody = async (request: IncomingMessage): Promise<Buffer> => {
   const chunks: Buffer[] = [];
   for await (const chunk of request) chunks.push(Buffer.from(chunk));
   return Buffer.concat(chunks);
@@ -22,19 +22,16 @@ const appendHeader = (
   if (value !== undefined) headers.set(name, value);
 };
 
-const headersOf = (request: import("node:http").IncomingMessage): Headers => {
+const headersOf = (request: IncomingMessage): Headers => {
   const headers = new Headers();
   for (const [name, value] of Object.entries(request.headers)) appendHeader(headers, name, value);
   return headers;
 };
 
-const requestUrl = (request: import("node:http").IncomingMessage, port: number): string =>
+const requestUrl = (request: IncomingMessage, port: number): string =>
   `http://${request.headers.host ?? `localhost:${port}`}${request.url ?? "/"}`;
 
-const toFetchRequest = async (
-  request: import("node:http").IncomingMessage,
-  port: number,
-): Promise<Request> => {
+const toFetchRequest = async (request: IncomingMessage, port: number): Promise<Request> => {
   const method = request.method ?? "POST";
   const bodyless = method === "GET" || method === "HEAD";
   return new Request(requestUrl(request, port), {

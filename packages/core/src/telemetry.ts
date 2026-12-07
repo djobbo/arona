@@ -38,7 +38,6 @@ export const TelemetrySpans = {
   commandsReload: "arona.commands.reload",
   clientLogin: "arona.client.login",
   clientStart: "arona.client.start",
-  slackEvent: "arona.slack.event",
 } as const;
 
 /** Metric names emitted by Arona's core and integrations. */

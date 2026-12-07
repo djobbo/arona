@@ -1,7 +1,7 @@
 {
   "name": "@arona/platform-slack",
   "version": "0.0.3",
-  "description": "Slack platform host for Arona",
+  "description": "Effect-native Slack transport: Socket Mode, Web API and HTTP verification",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -18,6 +18,26 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./types": {
+      "types": "./dist/types.d.ts",
+      "import": "./dist/types.js"
+    },
+    "./web-api": {
+      "types": "./dist/web-api.d.ts",
+      "import": "./dist/web-api.js"
+    },
+    "./socket-mode": {
+      "types": "./dist/socket-mode.d.ts",
+      "import": "./dist/socket-mode.js"
+    },
+    "./http": {
+      "types": "./dist/http.d.ts",
+      "import": "./dist/http.js"
+    },
+    "./transport": {
+      "types": "./dist/transport.d.ts",
+      "import": "./dist/transport.js"
+    },
     "./testing": {
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js"
@@ -32,13 +52,10 @@
   },
   "dependencies": {
     "@arona/core": "workspace:*",
-    "@slack/bolt": "catalog:",
-    "@slack/types": "catalog:",
-    "@slack/web-api": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@types/express": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@types/node": "catalog:",
     "fast-check": "catalog:",
     "vite-plus": "catalog:"

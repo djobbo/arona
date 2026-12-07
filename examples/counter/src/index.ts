@@ -1,5 +1,5 @@
 import { UiSchema } from "effect/ui";
-import * as Discord from "@arona/platform-discord";
+import * as Discord from "@arona/adapter-discord";
 import {
   ActionRow,
   Button,
@@ -8,9 +8,10 @@ import {
   Intent,
   SlashCommand,
   Text,
-} from "@arona/platform-discord";
-import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect, Schema } from "effect";
+} from "@arona/adapter-discord";
+import { NodeRuntime, NodeSocket } from "@effect/platform-node";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { Config, Effect, Option, Schema, Layer } from "effect";
 
 const Clicked = UiSchema.TaggedEnum({ Clicked: {} });
 const CounterProps = Schema.Struct({ start: Schema.optional(Schema.Int) });
@@ -53,7 +54,8 @@ const program = Effect.gen(function* () {
 
   return yield* Effect.gen(function* () {
     const client = yield* DiscordGatewayClient;
-    const user = yield* client.login;
+    yield* client.start;
+    const user = Option.getOrThrow(client.user);
     yield* Effect.log(`Logged in as ${user.username}`);
     return yield* Effect.never;
   }).pipe(
@@ -64,7 +66,9 @@ const program = Effect.gen(function* () {
         devGuildId: config.devGuildId,
         intents: [Intent.Guilds],
         commands: [counter],
-      }),
+      }).pipe(
+        Layer.provide(Layer.merge(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer)),
+      ),
     ),
   );
 });

@@ -14,21 +14,10 @@ export interface AronaBuildConfigOptions {
 
 /**
  * Arona packages stay external in the bot bundle so native modules and peer
- * singletons resolve at runtime instead of being duplicated.
+ * singletons resolve at runtime instead of being duplicated. Core does not
+ * need to know which adapter, platform or store packages exist.
  */
-const EXTERNAL = [
-  "@arona/core",
-  "@arona/core/vite",
-  "@arona/devtools",
-  "@arona/devtools/node",
-  "@arona/platform-discord",
-  "@arona/platform-slack",
-  "@arona/store-cloudflare",
-  "@arona/store-cloudflare/migrations",
-  "@arona/store-sqlite",
-  "@arona/store-sqlite/migrations",
-  "@arona/platform-discord-alchemy",
-];
+const EXTERNAL = (id: string): boolean => id.startsWith("@arona/");
 
 /**
  * Builds the SSR bundle config injected by the `arona()` Vite plugin.
@@ -57,6 +46,7 @@ export const aronaBuildConfig = ({
       minify: false,
       sourcemap: development,
       rollupOptions: {
+        external: EXTERNAL,
         output: {
           entryFileNames: "index.js",
           format: "esm",
@@ -65,7 +55,6 @@ export const aronaBuildConfig = ({
     },
     ssr: {
       target: "node",
-      external: EXTERNAL,
     },
   };
 };

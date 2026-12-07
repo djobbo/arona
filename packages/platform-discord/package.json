@@ -1,7 +1,7 @@
 {
   "name": "@arona/platform-discord",
   "version": "0.0.3",
-  "description": "Discord platform host for Arona",
+  "description": "Effect-native Discord transport wrapped around dfx",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -18,17 +18,29 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./testing": {
-      "types": "./dist/testing.d.ts",
-      "import": "./dist/testing.js"
-    },
-    "./worker": {
-      "types": "./dist/worker.d.ts",
-      "import": "./dist/worker.js"
+    "./types": {
+      "types": "./dist/types.d.ts",
+      "import": "./dist/types.js"
     },
     "./gateway": {
       "types": "./dist/gateway.d.ts",
       "import": "./dist/gateway.js"
+    },
+    "./rest": {
+      "types": "./dist/rest.d.ts",
+      "import": "./dist/rest.js"
+    },
+    "./signature": {
+      "types": "./dist/signature.d.ts",
+      "import": "./dist/signature.js"
+    },
+    "./helpers": {
+      "types": "./dist/helpers.d.ts",
+      "import": "./dist/helpers.js"
+    },
+    "./transport": {
+      "types": "./dist/transport.d.ts",
+      "import": "./dist/transport.js"
     }
   },
   "scripts": {
@@ -40,12 +52,8 @@
   },
   "dependencies": {
     "@arona/core": "workspace:*",
-    "@effect/platform-node": "catalog:",
-    "@resvg/resvg-js": "catalog:",
-    "@xstate/effect": "catalog:",
     "dfx": "catalog:",
-    "effect": "catalog:",
-    "xstate": "catalog:"
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

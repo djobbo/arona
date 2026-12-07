@@ -11,8 +11,8 @@
     "check:types": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
+    "@arona/adapter-discord": "workspace:*",
     "@arona/core": "workspace:*",
-    "@arona/platform-discord": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

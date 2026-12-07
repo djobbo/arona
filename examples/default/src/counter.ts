@@ -7,8 +7,8 @@ import {
   Gallery,
   SlashCommand,
   Text,
-} from "@arona/platform-discord";
-import * as Discord from "@arona/platform-discord";
+} from "@arona/adapter-discord";
+import * as Discord from "@arona/adapter-discord";
 import { Schema } from "effect";
 
 const CounterMessage = UiSchema.TaggedEnum({

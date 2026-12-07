@@ -13,7 +13,6 @@ import {
 export {
   DEFAULT_SESSION_PAGE_LIMIT,
   INTERACTION_ID_PREFIX,
-  MAX_INTERACTION_ID_LENGTH,
   MAX_SESSION_PAGE_LIMIT,
   InteractionIdParts,
   MessageSessionSchema,
@@ -64,7 +63,7 @@ export {
 
 export { applySqlSessionSchema, migrateSqlSessionStore, sqlSessionStore } from "./sql";
 
-/** A per-process store, useful for tests and a single gateway. */
+/** A per-process store, useful for tests and a single process. */
 export const MemoryStore = {
   layer: (
     options: { readonly clock?: (() => number) | undefined } = {},

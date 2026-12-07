@@ -1,9 +1,10 @@
 import { Telemetry } from "@arona/core";
 import { layerFromEnv } from "@arona/devtools";
-import { DiscordGatewayClient, Intent } from "@arona/platform-discord";
+import { DiscordGatewayClient, Intent } from "@arona/adapter-discord";
 import * as SqliteStore from "@arona/store-sqlite";
-import { NodeRuntime } from "@effect/platform-node";
-import { Config, Effect, Layer } from "effect";
+import { NodeRuntime, NodeSocket } from "@effect/platform-node";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { Config, Effect, Option, Layer } from "effect";
 import { search } from "./commands/search";
 
 const program = Effect.gen(function* () {
@@ -17,7 +18,8 @@ const program = Effect.gen(function* () {
   return yield* Effect.gen(function* () {
     const client = yield* DiscordGatewayClient;
 
-    const user = yield* client.login;
+    yield* client.start;
+    const user = Option.getOrThrow(client.user);
     yield* Effect.log(`🚀 Logged in as ${user.username}`);
     return yield* Effect.never;
   }).pipe(
@@ -28,7 +30,10 @@ const program = Effect.gen(function* () {
         devGuildId: config.devGuildId,
         intents: [Intent.Guilds],
         commands: [search],
-      }).pipe(Layer.provide(SqliteStore.layer({ filename: config.database }))),
+      }).pipe(
+        Layer.provide(Layer.merge(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer)),
+        Layer.provide(SqliteStore.layer({ filename: config.database })),
+      ),
     ),
   );
 });

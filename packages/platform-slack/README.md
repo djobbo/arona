@@ -1,123 +1,177 @@
 # @arona/platform-slack
 
-Slack Block Kit integration for Arona. It uses the same Effect UI renderer,
-message lifecycle, and host abstractions as `@arona/platform-discord`; only the Slack
-host, target, and Block Kit vocabulary are platform-specific.
+The Effect-native Slack transport. It speaks Socket Mode over
+`effect/socket`, calls the form-encoded Web API, and verifies HTTP signatures.
+It does not depend on Bolt or `@slack/web-api`.
 
-## Quick start
+`@arona/adapter-slack` is the normal entry point: it adds Block Kit rendering,
+message roots, and action routing on top of this package. Use
+`@arona/platform-slack` directly for a custom host, a Worker, or an HTTP
+deployment.
+
+## Exports
+
+- `SocketModeClient` — `events`, `messages`, `interactions`, `start`, and `stop`
+- `SlackWebApi` — `call`, `chat.postMessage`, and `chat.update`
+- `createSlackHttpHandler`, `verifySlackSignature` — Events API and
+  Interactivity over HTTP
+- `SlackError`, `SlackTimeout`
+- Wire types for events, actions, blocks, and Web API requests
+- Subpaths: `./types`, `./web-api`, `./socket-mode`, `./http`, and `./testing`.
+  `./testing` provides a fake WebSocket and WebSocket constructor.
+
+## Web API
 
 ```ts
-import { AronaSlackClient, renderMessage } from "@arona/platform-slack";
-import { Config, Effect, Stream } from "effect";
-import { App } from "./app";
+import { SlackWebApi } from "@arona/platform-slack";
+import { Effect, Redacted } from "effect";
 
-const config = Effect.runSync(
-  Config.all({
-    token: Config.Redacted("SLACK_BOT_TOKEN"),
-    appToken: Config.Redacted("SLACK_APP_TOKEN"),
-  }),
+const token = Redacted.make("BOT_TOKEN");
+
+const program = Effect.gen(function* () {
+  const api = yield* SlackWebApi;
+  yield* api.chat.postMessage({
+    channel: "C123",
+    text: "hello",
+    blocks: [],
+  });
+});
+
+const WebApi = SlackWebApi.layerFetch({ token });
+```
+
+`layerFetch` supplies the Fetch HTTP client. Use `SlackWebApi.layer` to provide
+your own `HttpClient`.
+
+## Transport facade
+
+`SlackTransport` is the transport-swap point. Both variants expose `mode`,
+`capabilities`, `api`, and `stop`:
+
+```ts
+import { SlackTransport } from "@arona/platform-slack";
+import { NodeCrypto, NodeSocket } from "@effect/platform-node";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { Layer, Redacted } from "effect";
+
+const Socket = SlackTransport.layerSocketMode({
+  token: Redacted.make("BOT_TOKEN"),
+  appToken: Redacted.make("APP_TOKEN"),
+}).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor), Layer.provide(FetchHttpClient.layer));
+
+const Http = SlackTransport.layerHttp({
+  token: Redacted.make("BOT_TOKEN"),
+  signingSecret: Redacted.make("SIGNING_SECRET"),
+}).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(NodeCrypto.layerMac));
+```
+
+Socket Mode adds `events`, `messages`, `interactions`, and `start`. The HTTP
+variant adds `handler` and has no push streams or `start`; narrow on `mode`
+before using them. `requireCapability` in `@arona/core` turns a dynamic
+capability check into a typed `TransportUnsupportedError`.
+
+The layers also provide the core roles: Socket Mode provides
+`PushTransport<SlackSocketTransport>` and HTTP provides
+`RequestTransport<SlackHttpTransport>`. An adapter can therefore depend on the
+semantic role while the platform package owns the concrete shape and runtime
+requirements.
+
+## Socket Mode
+
+`SocketModeClient.layer` needs an app-level token with `connections:write`, plus
+an HTTP client and a WebSocket constructor:
+
+```ts
+import { SocketModeClient } from "@arona/platform-slack";
+import { NodeSocket } from "@effect/platform-node";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { Layer, Redacted } from "effect";
+
+const appToken = Redacted.make("APP_TOKEN");
+
+const Socket = SocketModeClient.layer({ appToken }).pipe(
+  Layer.provide(NodeSocket.layerWebSocketConstructor),
+  Layer.provide(FetchHttpClient.layer),
 );
+```
 
-const clientLayer = AronaSlackClient.layer({
-  token: config.token,
-  appToken: config.appToken,
-  socketMode: true,
-});
+The layer builds the client without connecting. `start` opens the connection and
+resolves after Slack's `hello`; `stop` closes it. Both are idempotent, and the
+client reconnects with exponential backoff until `maxReconnectAttempts`.
 
-yield *
-  Effect.gen(function* () {
-    const client = yield* AronaSlackClient;
-    yield* Effect.forkChild(
-      client.messages.pipe(
-        Stream.filter((message) => "text" in message && /hi/i.test(message.text ?? "")),
-        Stream.runForEach((message) => renderMessage(message, App, {}).pipe(Effect.asVoid)),
+A minimal consumer:
+
+```ts
+import { SocketModeClient } from "@arona/platform-slack";
+import { Effect, Stream } from "effect";
+
+const app = Effect.gen(function* () {
+  const socket = yield* SocketModeClient;
+
+  yield* Effect.forkScoped(
+    socket.messages.pipe(
+      Stream.runForEach((message) => Effect.log(`message in ${message.channel}`)),
+    ),
+  );
+
+  yield* Effect.forkScoped(
+    socket.interactions.pipe(
+      Stream.runForEach((interaction) =>
+        interaction.ack.pipe(Effect.andThen(Effect.log(`action ${interaction.action.action_id}`))),
       ),
-    );
-    yield* client.start;
-  }).pipe(Effect.provide(clientLayer));
+    ),
+  );
+
+  yield* socket.start;
+  yield* Effect.never;
+}).pipe(Effect.provide(Socket));
 ```
 
-`AronaSlackClient` attaches itself to every incoming message as
-`SlackWebClient` and `MessageRootClient` services. The first
-render is posted as a thread reply by default; pass `replyInThread: false` to
-post in the channel instead.
+Each interaction carries its `ack` effect. Run it after handling the action so
+Slack receives the acknowledgement within its three-second window.
 
-## Components
+## HTTP deployments
 
-Slack has no root block, so group more than one block in an explicit `Blocks`
-container:
+Socket Mode users do not need this section. For Events API and Interactivity
+over HTTP, `createSlackHttpHandler` verifies Slack's `v0` HMAC-SHA256 signature,
+answers `url_verification`, and parses event and interaction payloads:
 
 ```ts
-import { Actions, Blocks, Button, Divider, Section, Text, component } from "@arona/platform-slack";
-import { UiSchema } from "effect/ui";
-import { Schema } from "effect";
+import { createSlackHttpHandler } from "@arona/platform-slack";
+import { NodeCrypto } from "@effect/platform-node";
+import { Effect, Redacted } from "effect";
 
-const Message = UiSchema.TaggedEnum({ Clicked: {} });
-
-export const App = component({
-  name: "Counter",
-  model: Schema.Struct({ count: Schema.Number }),
-  message: Message,
-}).make({
-  init: () => ({ count: 0 }),
-  update: { Clicked: ($) => $.evolve({ count: (n) => n + 1 }) },
-  view: (h, model) =>
-    Blocks(h, {
-      children: [
-        Section(h, { children: [Text(h, `Count: ${model.count}`)] }),
-        Divider(h),
-        Actions(h, {
-          children: [
-            Button(h, {
-              style: "primary",
-              onClick: Message.Clicked(),
-              children: ["+1"],
-            }),
-          ],
-        }),
-      ],
-    }),
+const handler = createSlackHttpHandler({
+  signingSecret: Redacted.make("SIGNING_SECRET"),
+  onEvent: (event) => Effect.log(`event ${event.type}`),
 });
+
+const response = yield * handler({ headers, body }).pipe(Effect.provide(NodeCrypto.layerMac));
 ```
 
-Composition is explicit:
+Signature verification uses `effect/crypto/Mac`, so provide a `Mac` layer:
+`NodeCrypto.layerMac` on Node, or `Mac.layerWebCrypto` with a `SecureRandom`
+layer on WebCrypto runtimes. The handler returns `{ status, headers, body }`,
+which you can return directly from a Worker or copy into a Node
+`ServerResponse`. Event callbacks are detached so Slack receives its `200`
+promptly.
 
-- `Text` and `Markdown` may only appear inside a `Section`.
-- `Button` may only appear inside `Actions`, or as a `Section` accessory.
-- `Section` must contain a `Text` or `Markdown` child.
-- `Actions` must contain at least one `Button`.
-
-Invalid trees fail when the host serializes the message, instead of silently
-producing a malformed Block Kit payload.
-
-## Lifecycle
-
-`renderMessage` is the simple API. Use `mountMessage` when you need the root
-handle, and close it when the message should stop listening:
+Callbacks can also be supplied per request. That lets `SlackTransport.layerHttp`
+be built before the adapter that routes interactions:
 
 ```ts
-const { message, root } =
-  yield * mountMessage(ref, App, {}).pipe(Effect.provideService(SlackWebClient, client));
-
-yield * root.close; // idempotent
+const response =
+  yield *
+  transport.handler(request, {
+    onInteraction: (body) => routeBlockAction(body),
+  });
 ```
 
-`mountMessageScoped` ties the message root to the surrounding Scope. Closing
-the root interrupts the renderer fiber and releases the message's Layer, query
-cache, and button listeners.
+`SlackTransport.layerHttp` forwards those callbacks through its receiver.
+`AronaSlackHttpClient` in `@arona/adapter-slack` uses this to route HTTP block
+actions through the same message roots as Socket Mode; you do not need to wire
+`onInteraction` yourself when you use the adapter.
 
-## Testing
-
-`@arona/platform-slack/testing` provides `FakeSlackClient`, `messageRef`, `blocksOf`,
-and `fakeAction`:
-
-```ts
-import { SlackWebClient, mountMessage } from "@arona/platform-slack";
-import { FakeSlackClient, fakeAction, messageRef } from "@arona/platform-slack/testing";
-
-const client = new FakeSlackClient();
-const { root } =
-  yield * mountMessage(messageRef(), App, {}).pipe(Effect.provideService(SlackWebClient, client));
-const { payload, acks } = fakeAction("button-action-id");
-yield * root.interactionListener(payload);
-```
+The receiver is deployment-neutral: it does not read a Node request, create a
+server, or assume a particular framework. Return `status`, `headers` and `body`
+from a Worker, a Node server, or a test.

@@ -490,20 +490,6 @@ describe("interaction id codec", () => {
     );
   });
 
-  it("keeps generated ids inside Discord's limit when the key is short", () => {
-    fc.assert(
-      fc.property(
-        fc.stringMatching(/^[a-f0-9]{16}$/),
-        fc.nat({ max: 36 ** 5 - 1 }),
-        fc.string({ minLength: 1, maxLength: 60 }),
-        (sessionId, version, key) => {
-          const encoded = encodeInteractionId(sessionId, version, key);
-          expect(encoded.length).toBeLessThanOrEqual(100);
-        },
-      ),
-    );
-  });
-
   it("generates compact unique session ids", () => {
     const seen = new Set<string>();
     fc.assert(

@@ -1,24 +1,14 @@
 /**
- * Node entry for Discord bots.
+ * The Effect-native Discord transport Arona builds on.
  *
- * Worker runtimes import `@arona/platform-discord/worker` instead. This entry
- * adds the gateway client, `MessageTarget`, and the Resvg-backed renderer.
+ * The implementation is a thin wrapper around dfx: it owns the REST client,
+ * the Gateway connection, signature verification and the Discord wire types.
+ * `@arona/adapter-discord` adds the Components V2 renderer, commands and
+ * message lifecycle on top.
  */
-export * from "./public";
+export * as Discord from "dfx/types";
 
-export { DiscordGatewayClient, DiscordGatewayEvent } from "./gateway/client";
-export { DiscordGatewayClient as GatewayClient } from "./gateway/client";
-export type { DiscordGatewayClientOptions, DiscordGatewayClientShape } from "./gateway/client";
-export * as Commands from "./commands/reload-commands";
-export * as Render from "./render";
-export * as Rest from "./rest";
-
-export { mountMessage, mountMessageScoped, mountSessionMessage, renderMessage } from "./render";
-export type { MountMessageOptions, SessionMountOptions } from "./render";
-export { nodeWire } from "./wire/node";
-
-export { DiscordHost } from "./host";
-export type { DiscordHostOptions, DiscordHostLayerOptions } from "./host";
-export { MessageTarget } from "./host/target";
-export type { DiscordMessageTarget } from "./host/target";
-export type { DiscordMessageRoot } from "./host/root";
+export * from "./gateway";
+export * from "./rest";
+export * from "./signature";
+export * from "./transport";

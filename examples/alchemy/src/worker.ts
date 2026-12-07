@@ -1,4 +1,4 @@
-import { Worker } from "@arona/platform-discord-alchemy";
+import { Worker } from "@arona/adapter-discord-alchemy";
 import { Redacted } from "effect";
 import { counter } from "./counter.ts";
 import { Cache, Database } from "./resources.ts";

@@ -59,6 +59,10 @@ DiscordGatewayClient.layerEphemeral({
 });
 ```
 
+The gateway layer also needs runtime `HttpClient` and `WebSocketConstructor`
+services; provide `FetchHttpClient.layer` and
+`NodeSocket.layerWebSocketConstructor` on Node.
+
 The client replaces the application's command list on login. With
 `devGuildId`, the list is guild-scoped and updates at once. Without it, the list
 is global and Discord may take up to an hour to show it.

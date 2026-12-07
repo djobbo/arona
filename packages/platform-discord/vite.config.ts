@@ -4,9 +4,12 @@ export default defineConfig({
   pack: {
     entry: {
       index: "src/index.ts",
-      testing: "src/testing/index.ts",
-      worker: "src/worker/index.ts",
-      gateway: "src/gateway/index.ts",
+      types: "src/types.ts",
+      gateway: "src/gateway.ts",
+      rest: "src/rest.ts",
+      signature: "src/signature.ts",
+      helpers: "src/helpers.ts",
+      transport: "src/transport.ts",
     },
     outExtensions: () => ({ js: ".js", dts: ".d.ts" }),
     format: ["esm"],

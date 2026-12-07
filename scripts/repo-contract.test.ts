@@ -231,7 +231,7 @@ describe("package boundary contract", () => {
       ...readdirSync(join(root, "packages")).map((name) => `packages/${name}`),
     ]) {
       for (const file of sourceFiles(`${packagePath}/src`)) {
-        if (file.includes("platform-discord-alchemy")) continue;
+        if (file.includes("adapter-discord-alchemy")) continue;
         expect(
           read(file),
           `${file} must not import alchemy outside the recipe package`,
@@ -306,7 +306,7 @@ describe("source policy contract", () => {
   });
 
   it("hosts every lifecycle through @xstate/effect and tests it", () => {
-    for (const file of walk("packages", (path) => /\.ts$/.test(path))) {
+    for (const file of walk("packages", (path) => path.endsWith(".ts"))) {
       const source = read(file);
       expect(source, `${file} must not bypass @xstate/effect with createActor`).not.toMatch(
         /\bcreateActor\(/,
@@ -314,7 +314,7 @@ describe("source policy contract", () => {
       expect(source, `${file} must not step a machine by hand`).not.toMatch(/\.toStep\(\)/);
       if (!source.includes("createMachine(")) continue;
       const directory = file.slice(0, file.lastIndexOf("/"));
-      const tested = walk(directory, (path) => /\.test\.ts$/.test(path)).some((test) => {
+      const tested = walk(directory, (path) => path.endsWith(".test.ts")).some((test) => {
         const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.ts$/, "");
         return read(test).includes(name) || read(test).includes("Machine");
       });

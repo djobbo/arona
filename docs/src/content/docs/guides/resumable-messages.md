@@ -81,7 +81,7 @@ const resumeAll = Effect.gen(function* () {
 ## Mounting a session
 
 ```ts
-import { mountSessionMessage } from "@arona/platform-discord";
+import { mountSessionMessage } from "@arona/adapter-discord";
 import { FileStore } from "@arona/core/node";
 import { Effect } from "effect";
 
@@ -127,6 +127,10 @@ it as "session is busy".
 
 ## Client setup
 
+The example omits the runtime layers; provide
+`NodeSocket.layerWebSocketConstructor` and `FetchHttpClient.layer` (or your
+runtime's equivalents) when you compose the client.
+
 ```ts
 const config = Effect.runSync(
   Config.all({
@@ -142,7 +146,10 @@ const clientLayer = DiscordGatewayClient.layer({
   intents: [Intent.Guilds],
   devGuildId: Option.none(),
   build: config.build,
-}).pipe(Layer.provide(SqliteStore.layer({ filename: "./.arona/sessions.sqlite" })));
+}).pipe(
+  Layer.provide(SqliteStore.layer({ filename: "./.arona/sessions.sqlite" })),
+  Layer.provide(Layer.merge(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer)),
+);
 
 // Inside your effect:
 const client = yield * DiscordGatewayClient;
@@ -206,8 +213,8 @@ Endpoint URL. It verifies the Ed25519 signature, answers `PING`, and feeds the
 shared core and session store through `DiscordWorkerClient`:
 
 ```ts
-import { createInteractionsHandler, DiscordRest } from "@arona/platform-discord";
-import { DiscordWorkerClient } from "@arona/platform-discord/worker";
+import { createInteractionsHandler, DiscordRest } from "@arona/adapter-discord";
+import { DiscordWorkerClient } from "@arona/adapter-discord/worker";
 
 const clientLayer = Layer.merge(
   DiscordWorkerClient.layer({

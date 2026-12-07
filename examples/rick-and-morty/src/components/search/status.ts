@@ -1,4 +1,4 @@
-import type { AccentColor } from "@arona/platform-discord";
+import type { AccentColor } from "@arona/adapter-discord";
 
 const statusEmojis: Record<string, string> = {
   Alive: "🙂",

@@ -1,6 +1,6 @@
 import { FileStore } from "@arona/core/node";
-import { DiscordRest, Interactions } from "@arona/platform-discord";
-import { DiscordWorkerClient } from "@arona/platform-discord/worker";
+import { DiscordRest, Interactions } from "@arona/adapter-discord";
+import { DiscordWorkerClient } from "@arona/adapter-discord/worker";
 import { Config, Effect, Layer } from "effect";
 import { counter } from "./counter.ts";
 

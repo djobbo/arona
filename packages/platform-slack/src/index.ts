@@ -1,32 +1,14 @@
 /**
- * Application surface for Slack bots.
+ * Effect-native Slack transport.
  *
- * View helpers are plain functions. `component` defines a stateful component.
- * Host layers live on `SlackHost`.
+ * `SocketModeClient` owns the WebSocket envelope loop; `SlackWebApi` owns the
+ * form-encoded Web API calls; `createSlackHttpHandler` covers Events API and
+ * Interactivity for HTTP deployments. None of it depends on Bolt or
+ * `@slack/web-api`.
  */
-export * from "./components";
-
-export { component, Host } from "./vocabulary";
-export type { Elements, H } from "./vocabulary";
-
-export { AronaSlackClient, SlackClientError, SlackClientTimeout, SlackWebClient } from "./client";
-export { AronaSlackClient as SlackClient } from "./client";
-export type { AronaSlackClientOptions, AronaSlackClientShape } from "./client";
-export * as Render from "./render";
-
-export { mountMessage, mountMessageScoped, renderMessage, SlackRenderError } from "./render";
-export type { MountMessageOptions } from "./render";
-
-export { SlackHost } from "./host";
-export { MessageTarget } from "./host/target";
-export type { SlackMessageTarget } from "./host/target";
-export type { SlackMessageRoot } from "./host/root";
-
-export type {
-  MessageRenderOptions,
-  SlackActionPayload,
-  SlackBlock,
-  SlackMessage,
-  SlackMessageRef,
-  SlackWebClientShape,
-} from "./types";
+export * from "./errors";
+export * from "./types";
+export * from "./web-api";
+export * from "./socket-mode";
+export * from "./http";
+export * from "./transport";

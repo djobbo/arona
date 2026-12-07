@@ -84,7 +84,7 @@ export const acquireMessageTarget = <Message, Snapshot>(
 
 /** The shared target surface used by renderers and tests. */
 export interface BotMessageTarget<Message, Snapshot> extends MessageTarget<Message, Snapshot> {
-  /** The platform this target sends to, such as `discord` or `slack`. */
+  /** The platform this target sends to. */
   readonly platform: string;
   /** The first platform message if it already exists. */
   readonly message: Message | null;

@@ -14,8 +14,13 @@ describe("aronaBuildConfig", () => {
     expect(config.build?.sourcemap).toBe(false);
     expect(config.build?.target).toBe("node22");
     expect(config.ssr?.target).toBe("node");
-    expect(config.ssr?.external).toContain("@arona/core");
-    expect(config.ssr?.external).toContain("@arona/store-cloudflare/migrations");
+    const external = config.build?.rollupOptions?.external;
+    expect(typeof external).toBe("function");
+    if (typeof external === "function") {
+      expect(external("@arona/core", undefined, false)).toBe(true);
+      expect(external("@arona/store-cloudflare/migrations", undefined, false)).toBe(true);
+      expect(external("effect", undefined, false)).toBe(false);
+    }
     expect(config.build?.rollupOptions?.output).toMatchObject({
       entryFileNames: "index.js",
       format: "esm",
