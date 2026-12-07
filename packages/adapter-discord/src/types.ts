@@ -2,7 +2,6 @@ import type { DiscordMessageError } from "./errors";
 import type {
   DiscordAttachment,
   DiscordComponent,
-  DiscordMessage,
   DiscordInteraction,
   Message,
   MessageAttachment,
@@ -88,12 +87,3 @@ export interface ModalSubmitValues {
 export interface ModalSubmitPayload extends ModalSubmitValues {
   readonly interaction: DiscordInteraction;
 }
-
-export type {
-  MessageAttachment,
-  DiscordAttachment,
-  DiscordComponent,
-  DiscordMessage,
-  Message,
-  SendableChannels,
-};

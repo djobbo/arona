@@ -31,6 +31,7 @@ export { mountMessage, mountMessageScoped, renderMessage, SlackRenderError } fro
 export type { MountMessageOptions } from "./render";
 
 export { SlackHost } from "./host";
+export { runtime } from "./runtime";
 export { MessageTarget } from "./host/target";
 export type { SlackMessageTarget } from "./host/target";
 export type { SlackMessageRoot } from "./host/root";

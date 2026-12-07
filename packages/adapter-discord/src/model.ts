@@ -38,6 +38,10 @@ export const Intent = {
 
 export type Intent = (typeof Intent)[keyof typeof Intent];
 
+/** Combines a bitfield or a list of intent bits into one bitfield. */
+export const intentsOf = (intents: number | ReadonlyArray<number>): number =>
+  typeof intents === "number" ? intents : intents.reduce((mask, bit) => mask | bit, 0);
+
 export interface DiscordUser {
   readonly id: Snowflake;
   readonly username: string;

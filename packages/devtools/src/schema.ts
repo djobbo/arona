@@ -44,7 +44,7 @@ const isPlaceholderSchema = (schema: Json): boolean =>
   literalOf(schema.properties["~redacted"]) === true;
 
 /** A JSON Schema document and its definitions. */
-export interface Document {
+interface Document {
   readonly schema: Json;
   readonly definitions: Record<string, Json>;
 }
@@ -174,7 +174,7 @@ export const codecOf = (schema: Schema.Top): Schema.Codec<unknown> =>
   Schema.toCodecJson(schema as Schema.Codec<unknown>);
 
 /** The JSON Schema document for a message Schema. */
-export const documentOf = (schema: Schema.Top): Document => {
+const documentOf = (schema: Schema.Top): Document => {
   const document = Schema.toJsonSchemaDocument(Schema.toCodecJson(schema));
   return {
     schema: Schema.decodeUnknownSync(Schema.Json)(document.schema),
@@ -185,7 +185,7 @@ export const documentOf = (schema: Schema.Top): Document => {
 };
 
 /** The union members of a Schema, or the schema itself when it is not a union. */
-export const membersOf = (document: Document): ReadonlyArray<Json> => {
+const membersOf = (document: Document): ReadonlyArray<Json> => {
   const root = resolve(document.schema, document.definitions);
   return isObject(root) && Array.isArray(root.anyOf) ? root.anyOf : [document.schema];
 };

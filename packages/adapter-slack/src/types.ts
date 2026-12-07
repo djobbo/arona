@@ -2,9 +2,9 @@ import type { Effect } from "effect";
 import type { Duration } from "effect";
 import type { KnownBlock } from "@slack/types";
 import type { SlackApiResponse, SlackError } from "@arona/platform-slack";
-import type { SlackActionPayload, SlackMessageEvent } from "@arona/platform-slack";
+import type { SlackActionPayload } from "@arona/platform-slack";
 
-export type { SlackActionPayload, SlackApiResponse, SlackMessageEvent };
+export type { SlackActionPayload, SlackApiResponse };
 
 /** The Block Kit block type Arona serializes. */
 export type SlackBlock = KnownBlock;

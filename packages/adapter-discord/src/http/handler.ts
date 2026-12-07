@@ -24,7 +24,7 @@ import {
   type DiscordInteractionResponse,
   type RawDiscordInteraction,
 } from "./raw";
-import { verifyDiscordSignature } from "./signature";
+import { verifyDiscordSignature } from "@arona/platform-discord/signature";
 
 const EPHEMERAL_FLAG = MessageFlags.Ephemeral;
 
@@ -368,7 +368,7 @@ export const createInteractionsHandler =
     });
 
 /** The HTTP interactions handler as a service. */
-export interface InteractionsShape {
+interface InteractionsShape {
   handle(request: Request): Effect.Effect<Response>;
 }
 

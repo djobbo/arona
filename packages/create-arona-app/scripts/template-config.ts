@@ -30,7 +30,7 @@ export const TEMPLATE_TSCONFIG = {
 
 type DependencyMap = Record<string, string>;
 
-export interface TemplatePackageJson {
+interface TemplatePackageJson {
   name?: string | undefined;
   description?: string | undefined;
   version?: string | undefined;

@@ -4,7 +4,7 @@ import type { SlackHost } from "./host";
 import type { BotNode } from "@arona/core";
 import type { SlackActionPayload } from "./types";
 
-export const slackTags = [
+const slackTags = [
   "blocks",
   "section",
   "text",
@@ -14,9 +14,9 @@ export const slackTags = [
   "divider",
 ] as const;
 
-export type SlackTag = (typeof slackTags)[number];
+type SlackTag = (typeof slackTags)[number];
 
-export interface SlackEvents {
+interface SlackEvents {
   readonly button: { readonly click: SlackActionPayload };
   readonly [tag: string]: Record<string, unknown>;
 }
@@ -25,7 +25,7 @@ type EventsOf<Tag extends string> = Tag extends keyof SlackEvents
   ? SlackEvents[Tag]
   : Record<string, never>;
 
-export type SlackElement<Msg, Tag extends string = string> = View.ContainerBuilder<
+type SlackElement<Msg, Tag extends string = string> = View.ContainerBuilder<
   Msg,
   never,
   EventsOf<Tag>,
@@ -33,7 +33,7 @@ export type SlackElement<Msg, Tag extends string = string> = View.ContainerBuild
   Tag
 >;
 
-export type Tags<Msg> = {
+type Tags<Msg> = {
   readonly [K in SlackTag]: View.Shorthand<SlackElement<Msg, K>>;
 };
 
@@ -45,8 +45,6 @@ export interface Elements extends View.Elements {
 export class Host extends Context.Service<Host, SlackHost>()(
   "@arona/adapter-slack/vocabulary/Host",
 ) {}
-
-export const Elements: Elements | undefined = undefined;
 
 export const name = "slack";
 

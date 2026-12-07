@@ -304,13 +304,13 @@ describe("package boundary contract", () => {
     }
   });
 
-  it("keeps the Cloudflare recipe in the alchemy package", () => {
+  it("keeps the Cloudflare recipe in the deploy package", () => {
     for (const packagePath of [
       "packages",
       ...readdir("packages").map((name) => `packages/${name}`),
     ]) {
       for (const file of sourceFiles(`${packagePath}/src`)) {
-        if (file.includes("adapter-discord-alchemy")) continue;
+        if (file.includes("deploy-cloudflare")) continue;
         expect(
           read(file),
           `${file} must not import alchemy outside the recipe package`,

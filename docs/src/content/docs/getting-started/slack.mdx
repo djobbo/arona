@@ -16,18 +16,18 @@ normally import only `@arona/adapter-slack`, which exposes the UI host and
 re-exports the client, so the transport stays an implementation detail.
 
 The adapter consumes a `SlackTransport` service and never chooses a runtime.
-`AronaSlackClient.layer` is Socket Mode with the runtime layers supplied by the
-caller; `AronaSlackHttpClient.layerHttp` is the same client over Events API and
-Interactivity, with `client.handler(request)` for a Worker or server.
+`AronaSlackClient.layerSocketMode` is Socket Mode with the runtime layers
+supplied by the caller; `AronaSlackHttpClient.layerHttp` is the same client over
+Events API and Interactivity, with `client.handler(request)` for a Worker or
+server.
 
 ```ts
 const Socket = AronaSlackClient.layerSocketMode({ token, appToken }).pipe(
-  Layer.provide(FetchHttpClient.layer),
-  Layer.provide(NodeSocket.layerWebSocketConstructor),
+  Layer.provide(runtime.node),
 );
 ```
 
-Swap the runtime layers for Bun, Deno or a Workers WebSocket polyfill without
+Swap the runtime layer for Bun, Deno or a Workers WebSocket polyfill without
 changing the adapter.
 
 ## Create the app

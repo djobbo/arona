@@ -320,27 +320,7 @@ export type DiscordHostLayerOptions = Omit<DiscordHostOptions, "onCommit" | "onC
 export function create(
   target: DiscordMessageTarget,
   options: DiscordHostLayerOptions,
-): DiscordHost {
-  return new DiscordHost({
-    ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
-    onCommit: (snapshot) => target.queue(snapshot),
-    onCommitError: (message) =>
-      target.fail(
-        messageTargetError(message, new Error(message), MessageErrorCode.send, MessageRepair.send),
-      ),
-  });
-}
-
-/** Creates a host for rendering one snapshot without a live target. */
-export function createCapture(wire: DiscordWire): DiscordHost {
-  return new DiscordHost({}, wire);
-}
-
-/** Creates a host for a specific wire; used by the Worker renderer. */
-export function createWithWire(
-  target: DiscordMessageTarget,
-  wire: DiscordWire,
-  options: DiscordHostLayerOptions = {},
+  wire: DiscordWire = nodeWire,
 ): DiscordHost {
   return new DiscordHost(
     {
@@ -359,3 +339,15 @@ export function createWithWire(
     wire,
   );
 }
+
+/** Creates a host for rendering one snapshot without a live target. */
+export function createCapture(wire: DiscordWire): DiscordHost {
+  return new DiscordHost({}, wire);
+}
+
+/** Creates a host for a specific wire; used by the Worker renderer. */
+export const createWithWire = (
+  target: DiscordMessageTarget,
+  wire: DiscordWire,
+  options: DiscordHostLayerOptions = {},
+): DiscordHost => create(target, options, wire);

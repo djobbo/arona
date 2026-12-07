@@ -14,7 +14,7 @@ const packages = [
   { name: "@arona/platform-slack", dir: "platform-slack" },
   { name: "@arona/store-cloudflare", dir: "store-cloudflare" },
   { name: "@arona/store-sqlite", dir: "store-sqlite" },
-  { name: "@arona/adapter-discord-alchemy", dir: "adapter-discord-alchemy" },
+  { name: "@arona/deploy-cloudflare", dir: "deploy-cloudflare" },
   { name: "@arona/devtools", dir: "devtools" },
   { name: "create-arona-app", dir: "create-arona-app" },
 ];

@@ -382,12 +382,12 @@ importers:
       '@arona/adapter-discord':
         specifier: workspace:*
         version: link:../../packages/adapter-discord
-      '@arona/adapter-discord-alchemy':
-        specifier: workspace:*
-        version: link:../../packages/adapter-discord-alchemy
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@arona/deploy-cloudflare':
+        specifier: workspace:*
+        version: link:../../packages/deploy-cloudflare
       '@arona/store-cloudflare':
         specifier: workspace:*
         version: link:../../packages/store-cloudflare
@@ -586,31 +586,6 @@ importers:
         specifier: 'catalog:'
         version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
 
-  packages/adapter-discord-alchemy:
-    dependencies:
-      '@alchemy.run/cloudflare':
-        specifier: 'catalog:'
-        version: 2.0.0-beta.88(@cloudflare/workers-types@5.20261201.1)(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@effect/sql-libsql@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(typescript@7.0.2)
-      '@arona/adapter-discord':
-        specifier: workspace:*
-        version: link:../adapter-discord
-      '@arona/store-cloudflare':
-        specifier: workspace:*
-        version: link:../store-cloudflare
-      alchemy:
-        specifier: 'catalog:'
-        version: 2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1)
-      effect:
-        specifier: 'catalog:'
-        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.11
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
-
   packages/adapter-slack:
     dependencies:
       '@arona/core':
@@ -686,6 +661,28 @@ importers:
         specifier: 'catalog:'
         version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
 
+  packages/deploy-cloudflare:
+    dependencies:
+      '@alchemy.run/cloudflare':
+        specifier: 'catalog:'
+        version: 2.0.0-beta.88(@cloudflare/workers-types@5.20261201.1)(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@effect/sql-libsql@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(typescript@7.0.2)
+      '@arona/store-cloudflare':
+        specifier: workspace:*
+        version: link:../store-cloudflare
+      alchemy:
+        specifier: 'catalog:'
+        version: 2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1)
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
   packages/devtools:
     dependencies:
       '@arona/core':
@@ -704,9 +701,6 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
-      fast-check:
-        specifier: 'catalog:'
-        version: 4.11.0
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
@@ -726,9 +720,6 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
-      fast-check:
-        specifier: 'catalog:'
-        version: 4.11.0
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
@@ -748,9 +739,6 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
-      fast-check:
-        specifier: 'catalog:'
-        version: 4.11.0
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)

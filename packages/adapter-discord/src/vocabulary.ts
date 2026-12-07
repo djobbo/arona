@@ -13,7 +13,7 @@ import type { DiscordNode } from "./node";
 import type { ModalSubmitPayload } from "./types";
 
 /** Every element the Discord vocabulary knows how to serialize. */
-export const discordTags = [
+const discordTags = [
   "fragment",
   "container",
   "text",
@@ -42,10 +42,10 @@ export const discordTags = [
   "radioGroup",
 ] as const;
 
-export type DiscordTag = (typeof discordTags)[number];
+type DiscordTag = (typeof discordTags)[number];
 
 /** The interaction payloads each tag can send to a view handler. */
-export interface DiscordEvents {
+interface DiscordEvents {
   readonly button: { readonly click: ButtonInteraction };
   readonly select: { readonly change: StringSelectMenuInteraction };
   readonly userSelect: { readonly change: UserSelectMenuInteraction };
@@ -72,7 +72,7 @@ export type DiscordElement<Msg, Tag extends string = string> = View.ContainerBui
 >;
 
 /** The element constructors installed on `h`. */
-export type Tags<Msg> = {
+type Tags<Msg> = {
   readonly [K in DiscordTag]: View.Shorthand<DiscordElement<Msg, K>>;
 };
 
@@ -91,9 +91,6 @@ export interface Elements extends View.Elements {
 export class Host extends Context.Service<Host, DiscordHost>()(
   "@arona/adapter-discord/vocabulary/Host",
 ) {}
-
-/** Phantom: makes this module namespace a `View.Vocabulary<Elements>`. */
-export const Elements: Elements | undefined = undefined;
 
 export const name = "discord";
 

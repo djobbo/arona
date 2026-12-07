@@ -17,7 +17,7 @@ export default defineConfig({
       "@arona/platform-discord": at("packages/platform-discord/src/index.ts"),
       "@arona/store-cloudflare/migrations": at("packages/store-cloudflare/src/migrations.ts"),
       "@arona/store-cloudflare": at("packages/store-cloudflare/src/index.ts"),
-      "@arona/adapter-discord-alchemy": at("packages/adapter-discord-alchemy/src/index.ts"),
+      "@arona/deploy-cloudflare": at("packages/deploy-cloudflare/src/index.ts"),
       "@arona/core/node": at("packages/core/src/session/node.ts"),
       "@arona/core": at("packages/core/src/index.ts"),
     },

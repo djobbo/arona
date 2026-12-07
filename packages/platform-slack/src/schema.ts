@@ -16,7 +16,7 @@ export const SlackEventSchema = Schema.StructWithRest(
 );
 
 /** One block action, preserving unknown fields. */
-export const SlackActionSchema = Schema.StructWithRest(
+const SlackActionSchema = Schema.StructWithRest(
   Schema.Struct({
     action_id: Schema.String,
     type: Schema.String,

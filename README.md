@@ -21,8 +21,8 @@ or Slack Block Kit. Arona routes each interaction back to the component, runs a
 pure update, and edits the message in place.
 
 Package names follow one rule: `adapter` is the UI host (vocabulary, renderer,
-commands), and `platform` is the transport underneath it (REST, gateway, Socket
-Mode, signatures).
+commands), `platform` is the transport underneath it (REST, gateway, Socket
+Mode, signatures), and `deploy` is the runtime recipe that ships an app.
 
 Guides and the generated API reference live at <https://djobbo.github.io/arona/>.
 
@@ -151,6 +151,11 @@ Socket Mode clients expose `messages` and `start`, while HTTP clients do not.
 `@arona/core` exports `requireCapability`, which turns a missing feature into a
 typed `TransportUnsupportedError`.
 
+`Discord.bot(...)` declares a bot as pure data, `Discord.transport.gateway(...)`
+or `.http(...)` chooses the wire, and `Discord.program(...)` runs the Node
+gateway bot. `Discord.layer(...)` keeps the same composition available as a
+layer, while `layerGateway` / `layerHttp` expose the concrete client class.
+
 ## Packages
 
 - `@arona/core`: renderer tree, message lifecycle, sessions, telemetry, and the
@@ -165,7 +170,8 @@ typed `TransportUnsupportedError`.
   HTTP verification), no Bolt.
 - `@arona/store-sqlite`: durable Node session store.
 - `@arona/store-cloudflare`: D1 and KV session stores.
-- `@arona/adapter-discord-alchemy`: Cloudflare Worker recipe for Alchemy.
+- `@arona/deploy-cloudflare`: Cloudflare Worker deployment recipe for Alchemy,
+  chat-agnostic across Discord and Slack.
 - `@arona/devtools`: local control host for pause, time travel, dispatch, and
   MCP.
 - `create-arona-app`: scaffolding CLI and templates.

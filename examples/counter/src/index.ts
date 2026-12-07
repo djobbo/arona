@@ -1,17 +1,8 @@
 import { UiSchema } from "effect/ui";
 import * as Discord from "@arona/adapter-discord";
-import {
-  ActionRow,
-  Button,
-  Container,
-  DiscordGatewayClient,
-  Intent,
-  SlashCommand,
-  Text,
-} from "@arona/adapter-discord";
-import { NodeRuntime, NodeSocket } from "@effect/platform-node";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import { Config, Effect, Schema, Layer } from "effect";
+import { ActionRow, Button, Container, Intent, SlashCommand, Text } from "@arona/adapter-discord";
+import { NodeRuntime } from "@effect/platform-node";
+import { Config, Effect, Schema } from "effect";
 
 const Clicked = UiSchema.TaggedEnum({ Clicked: {} });
 const CounterProps = Schema.Struct({ start: Schema.optional(Schema.Int) });
@@ -45,6 +36,12 @@ const counter = SlashCommand.make("counter", {
   component: Counter,
 });
 
+const counterBot = Discord.bot({
+  name: "counter",
+  commands: [counter],
+  intents: [Intent.Guilds],
+});
+
 const program = Effect.gen(function* () {
   const config = yield* Config.all({
     token: Config.Redacted("DISCORD_APP_TOKEN"),
@@ -52,25 +49,15 @@ const program = Effect.gen(function* () {
     devGuildId: Config.option(Config.String("DISCORD_DEV_GUILD_ID")),
   });
 
-  return yield* Effect.gen(function* () {
-    const client = yield* DiscordGatewayClient;
-    yield* client.start;
-    const user = yield* Effect.fromOption(client.user);
-    yield* Effect.log(`Logged in as ${user.username}`);
-    return yield* Effect.never;
-  }).pipe(
-    Effect.provide(
-      DiscordGatewayClient.layerEphemeral({
-        token: config.token,
-        clientId: config.clientId,
-        devGuildId: config.devGuildId,
-        intents: [Intent.Guilds],
-        commands: [counter],
-      }).pipe(
-        Layer.provide(Layer.merge(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer)),
-      ),
-    ),
-  );
+  return yield* Discord.program(counterBot, {
+    transport: Discord.transport.gateway({
+      token: config.token,
+      intents: [Intent.Guilds],
+    }),
+    runtime: Discord.runtime.node,
+    clientId: config.clientId,
+    devGuildId: config.devGuildId,
+  });
 });
 
 NodeRuntime.runMain(program);

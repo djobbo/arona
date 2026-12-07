@@ -1,1 +1,1 @@
-export * from "./connection";
+export * from "@arona/platform-discord/gateway";

@@ -1,7 +1,7 @@
 {
-  "name": "@arona/adapter-discord-alchemy",
+  "name": "@arona/deploy-cloudflare",
   "version": "0.0.3",
-  "description": "Alchemy Worker recipe for an Arona Discord adapter on Cloudflare",
+  "description": "Cloudflare Worker deployment recipe for Arona apps",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -28,7 +28,6 @@
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "catalog:",
-    "@arona/adapter-discord": "workspace:*",
     "@arona/store-cloudflare": "workspace:*",
     "alchemy": "catalog:",
     "effect": "catalog:"

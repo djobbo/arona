@@ -42,6 +42,25 @@ platform shape, so two runtimes can provide the same role with different
 implementations. The event, request, response, and error types stay owned by
 the platform package, so core never learns a provider vocabulary.
 
+## Declare a bot
+
+`Discord.bot` is pure data: no layer, no config read, no runtime.
+
+```ts
+import { Intent, bot } from "@arona/adapter-discord";
+
+const counterBot = bot({
+  name: "counter",
+  commands: [counter],
+  intents: [Intent.Guilds],
+});
+
+counterBot.manifest; // commands, intents and the transport capability matrix
+```
+
+The manifest is JSON-safe, so tooling and coding agents can inspect a bot
+without building a layer or starting a process.
+
 ## Inject a transport
 
 Adapters expose a `layerFromTransport` constructor that requires the role
@@ -59,13 +78,14 @@ const client = AronaSlackClient.layerFromTransport().pipe(
 );
 ```
 
-The convenience constructors only add the platform transport:
+The convenience constructors only add the platform transport. `runtime.node`
+supplies the Node services:
 
 ```ts
-const Socket = AronaSlackClient.layerSocketMode(options).pipe(
-  Layer.provide(FetchHttpClient.layer),
-  Layer.provide(NodeSocket.layerWebSocketConstructor),
-);
+import { runtime } from "@arona/adapter-slack";
+import { Layer } from "effect";
+
+const Socket = AronaSlackClient.layerSocketMode(options).pipe(Layer.provide(runtime.node));
 
 const Http = AronaSlackHttpClient.layerHttp(options).pipe(
   Layer.provide(FetchHttpClient.layer),
@@ -73,10 +93,30 @@ const Http = AronaSlackHttpClient.layerHttp(options).pipe(
 );
 ```
 
-On Discord, `DiscordGatewayClient.layer` requires an `HttpClient.HttpClient` and
-a `Socket.WebSocketConstructor`. Provide `FetchHttpClient.layer` and
-`NodeSocket.layerWebSocketConstructor` on Node, or the equivalents on Bun, Deno,
-or a Workers polyfill.
+On Discord, a transport is a value with a literal `mode`. `Discord.layer` picks
+the client shape from that mode:
+
+```ts
+import { layer, transport, runtime } from "@arona/adapter-discord";
+import { MemoryStore } from "@arona/core";
+import { Layer } from "effect";
+
+const App = layer(counterBot, transport.gateway({ token, intents })).pipe(
+  Layer.provide(MemoryStore.layer()),
+  Layer.provide(runtime.node),
+);
+```
+
+`transport.gateway` needs `HttpClient.HttpClient` and
+`Socket.WebSocketConstructor`; `transport.http` needs only
+`HttpClient.HttpClient`. `runtime.node` supplies both on Node. Use
+`layerGateway` or `layerHttp` when the concrete client class is needed, and
+`DiscordGatewayClient.layerFromTransport` / `DiscordWorkerClient.layerFromTransport`
+when injecting a custom transport directly.
+
+`Discord.program(counterBot, { transport, runtime, store })` is the standard
+Node runner: it logs in, starts the client, logs the ready user, and stays
+alive.
 
 ## Pick the deployment at the edge
 

@@ -424,3 +424,45 @@ export const mountSessionMessageWith = <
     const stored = yield* Ref.get(cursor);
     return { message, root, session: stored } satisfies SessionMountResult;
   });
+
+/** Binds `mountMessageWith` to a wire, so each entry point only exposes the wire it uses. */
+export const mountMessageOn =
+  (wire: DiscordWire) =>
+  <
+    Name extends string,
+    Props,
+    Model,
+    Msg,
+    Events,
+    R,
+    V extends View.Elements,
+    LayerR = never,
+    LayerE = never,
+  >(
+    ref: InteractionRef,
+    component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
+    props: Props,
+    options: MountWireOptions<LayerR, LayerE> = {},
+  ) =>
+    mountMessageWith(wire, ref, component, props, options);
+
+/** Binds `mountSessionMessageWith` to a wire. */
+export const mountSessionMessageOn =
+  (wire: DiscordWire) =>
+  <
+    Name extends string,
+    Props,
+    Model,
+    Msg,
+    Events,
+    R,
+    V extends View.Elements,
+    LayerR = never,
+    LayerE = never,
+  >(
+    ref: InteractionRef,
+    component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
+    props: Props,
+    options: SessionMountOptions<LayerR, LayerE>,
+  ) =>
+    mountSessionMessageWith(wire, ref, component, props, options);

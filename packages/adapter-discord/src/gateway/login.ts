@@ -3,7 +3,7 @@ import { setupEffect, type EffectActorLogic } from "@xstate/effect";
 import { Data, Match } from "effect";
 import { createMachine, types } from "xstate";
 import type { DiscordUser } from "../model";
-import type { GatewayError } from "./connection";
+import type { GatewayError } from "@arona/platform-discord";
 
 /** The observable phases of one gateway login. */
 export type LoginStatus = "idle" | "connecting" | "ready" | "failed" | "destroyed";
@@ -20,7 +20,7 @@ export type LoginOutcome = Data.TaggedEnum<{
 export const LoginOutcome = Data.taggedEnum<LoginOutcome>();
 
 /** Values the machine carries beside its phase. */
-export interface LoginContext {
+interface LoginContext {
   readonly user: DiscordUser | undefined;
   readonly error: GatewayError | undefined;
 }
@@ -43,7 +43,7 @@ export type LoginConnectLogic = EffectActorLogic<LoginOutcome, never, undefined,
  *   any ───────────────────────destroy─────────────▶ destroyed
  * ```
  */
-export const loginModel = createMachine({
+const loginModel = createMachine({
   id: "arona/discord-gateway-login",
   initial: "idle",
   states: {

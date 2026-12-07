@@ -150,26 +150,4 @@ export const mountMessageScoped = <
 ) => Effect.acquireRelease(mountMessage(ref, component, props, options), ({ root }) => root.close);
 
 /** Renders a component into a Slack message and yields the message. */
-export const renderMessage = <
-  Name extends string,
-  Props,
-  Model,
-  Msg,
-  Events,
-  R,
-  V extends View.Elements,
-  LayerR = never,
-  LayerE = never,
->(
-  ref: SlackMessageRef,
-  component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
-  props: Props,
-  options: MountMessageOptions<LayerR, LayerE> = {},
-): Effect.Effect<
-  {
-    readonly message: SlackMessage;
-    readonly root: SlackMessageRoot;
-  },
-  SlackRenderError | MessageMountError | MessageTargetError | LayerE,
-  LayerR
-> => mountMessage(ref, component, props, options);
+export const renderMessage = mountMessage;

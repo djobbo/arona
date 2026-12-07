@@ -6,6 +6,19 @@
  */
 export * from "./public";
 
+export { bot } from "./bot";
+export type { DiscordBot, DiscordBotConfig, DiscordBotManifest, DiscordBotOptions } from "./bot";
+export { gateway, http, transport } from "./transport";
+export type { GatewayTransport, HttpTransport, Transport } from "./transport";
+export { layer, layerGateway, layerHttp, program } from "./high-level";
+export type {
+  DiscordGatewayServices,
+  DiscordProgramOptions,
+  DiscordSharedServices,
+  DiscordWorkerServices,
+} from "./high-level";
+export { runtime } from "./runtime";
+
 export { DiscordGatewayClient, DiscordGatewayEvent } from "./gateway/client";
 export { AronaClient } from "./client/facade";
 export type { AronaClientShape } from "./client/facade";

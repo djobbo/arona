@@ -1,8 +1,13 @@
 import { FileStore } from "@arona/core/node";
-import { DiscordRest, Interactions } from "@arona/adapter-discord";
-import { DiscordWorkerClient } from "@arona/adapter-discord/worker";
+import { Interactions, bot, layerHttp, transport } from "@arona/adapter-discord";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { Config, Effect, Layer } from "effect";
 import { counter } from "./counter.ts";
+
+const serverlessBot = bot({
+  name: "serverless",
+  commands: [counter],
+});
 
 /** Builds the client, REST, and interactions layers from configuration. */
 export const layer = Layer.unwrap(
@@ -14,14 +19,14 @@ export const layer = Layer.unwrap(
       build: Config.option(Config.String("BUILD_ID")),
     });
 
-    const clientLayer = DiscordWorkerClient.layer({
+    const clientLayer = layerHttp(serverlessBot, transport.http({ token: config.token }), {
       build: config.build,
-      commands: [counter],
-    }).pipe(Layer.provide(FileStore.layerNode(config.sessionDir)));
-
-    return Interactions.layer({ publicKey: config.publicKey }).pipe(
-      Layer.provide(Layer.merge(clientLayer, DiscordRest.layerFetch({ token: config.token }))),
+    }).pipe(
+      Layer.provide(FileStore.layerNode(config.sessionDir)),
+      Layer.provide(FetchHttpClient.layer),
     );
+
+    return Interactions.layer({ publicKey: config.publicKey }).pipe(Layer.provide(clientLayer));
   }),
 );
 

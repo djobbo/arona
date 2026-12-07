@@ -12,6 +12,7 @@ import {
 } from "@arona/core";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "@arona/core";
 import { Clock, Context, Effect, Option, Predicate, type Layer } from "effect";
+import { AronaClient, type AronaClientShape } from "./facade";
 import { DiscordInteractionKind, discordInteractionKind, type DiscordInteraction } from "../model";
 import { mountSessionMessageWith } from "../render/session";
 import type { DiscordMessageRoot } from "../host/root";
@@ -74,6 +75,28 @@ export class InteractionsClient extends Context.Service<
   InteractionsClient,
   InteractionsClientShape
 >()("@arona/adapter-discord/client/InteractionsClient") {}
+
+/** The services every Discord transport exposes through the facade. */
+export type DiscordSharedServices = AronaClient | MessageRootClient | InteractionsClient;
+
+/** The concrete shape every Discord client builder assembles. */
+export type DiscordClientFacade = AronaClientShape & DiscordClientShape;
+
+/**
+ * The context fragment every Discord client shares.
+ *
+ * Gateway and Worker clients differ in their inbound transport and wire, not
+ * in the facade. Building this once keeps the concrete class optional and stops
+ * callers from re-projecting a full client context by hand.
+ */
+export const clientContext = <Shape extends DiscordClientFacade>(
+  client: Shape,
+): Context.Context<DiscordSharedServices> =>
+  Context.add(
+    Context.add(Context.make(InteractionsClient, client), MessageRootClient, client),
+    AronaClient,
+    client,
+  );
 
 /** The client capabilities a command handler can rely on. */
 export interface CommandClient {
@@ -139,7 +162,7 @@ export interface DiscordClientShape extends CommandClient {
   ): Effect.Effect<void>;
 }
 
-export const isWorkerInteractionRef = (value: unknown): value is WorkerInteractionRef =>
+const isWorkerInteractionRef = (value: unknown): value is WorkerInteractionRef =>
   Predicate.isObject(value) && "reply" in value;
 
 const interactionType = (interaction: DiscordInteraction): string =>

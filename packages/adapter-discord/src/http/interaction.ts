@@ -127,19 +127,21 @@ export class RestModalFields {
     return this.#field(customId)?.values ?? [];
   }
 
-  getSelectedUsers(customId: string, _required?: boolean): MapOf<unknown> {
+  #selected(customId: string, collection: string): MapOf<unknown> {
     const ids = this.#field(customId)?.values ?? [];
-    return mapOfIds(ids, this.#data.resolved?.["users"] as Record<string, unknown> | undefined);
+    return mapOfIds(ids, this.#data.resolved?.[collection] as Record<string, unknown> | undefined);
+  }
+
+  getSelectedUsers(customId: string, _required?: boolean): MapOf<unknown> {
+    return this.#selected(customId, "users");
   }
 
   getSelectedRoles(customId: string, _required?: boolean): MapOf<unknown> {
-    const ids = this.#field(customId)?.values ?? [];
-    return mapOfIds(ids, this.#data.resolved?.["roles"] as Record<string, unknown> | undefined);
+    return this.#selected(customId, "roles");
   }
 
   getSelectedChannels(customId: string, _required?: boolean): MapOf<unknown> {
-    const ids = this.#field(customId)?.values ?? [];
-    return mapOfIds(ids, this.#data.resolved?.["channels"] as Record<string, unknown> | undefined);
+    return this.#selected(customId, "channels");
   }
 
   getSelectedMentionables(customId: string): {
@@ -181,11 +183,7 @@ export class RestModalFields {
   }
 
   getUploadedFiles(customId: string, _required?: boolean): MapOf<unknown> {
-    const ids = this.#field(customId)?.values ?? [];
-    return mapOfIds(
-      ids,
-      this.#data.resolved?.["attachments"] as Record<string, unknown> | undefined,
-    );
+    return this.#selected(customId, "attachments");
   }
 }
 

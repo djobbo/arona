@@ -88,3 +88,9 @@ export const FileStore = {
   ): Effect.Effect<StrongMessageSessionStore, SessionStoreError, FileSystemService | PathService> =>
     fileStore(directory, clock),
 } as const;
+
+/** Short store constructors for composition roots and scaffolds. */
+export const Store = {
+  memory: MemoryStore.layer,
+  file: FileStore.layer,
+} as const;

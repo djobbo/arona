@@ -80,42 +80,19 @@ const textInputStyle = (node: DiscordNode): number => {
 
 const resolveColor = resolveDiscordColor;
 
-const mediaItem = (node: DiscordNode, emit: Emit): Json | null => {
+const mediaJson = (
+  node: DiscordNode,
+  emit: Emit,
+  label: "Media" | "Thumbnail",
+  type?: number,
+): Json | null => {
   const description = stringValue(node, "description");
   const spoiler = booleanValue(node, "spoiler");
+  const typeField = type === undefined ? {} : { type };
   const url = stringValue(node, "url");
   if (url) {
     return {
-      media: { url },
-      ...(description ? { description } : {}),
-      ...(spoiler !== undefined ? { spoiler } : {}),
-    };
-  }
-  const file = nodeValue(node, "file") as AttachmentData | undefined;
-  if (file !== undefined) {
-    if (emit.encoder === undefined) {
-      throw new Error(
-        `Media ${node.id} uses an uploaded file, which the Worker profile does not support; use a URL`,
-      );
-    }
-    const attachment = emit.encoder.file(file, stringValue(node, "name") ?? `${node.id}.png`);
-    emit.files.push(attachment);
-    return {
-      media: { url: uploadedUrl(attachment) },
-      ...(description ? { description } : {}),
-      ...(spoiler !== undefined ? { spoiler } : {}),
-    };
-  }
-  return null;
-};
-
-const thumbnailItem = (node: DiscordNode, emit: Emit): Json | null => {
-  const description = stringValue(node, "description");
-  const spoiler = booleanValue(node, "spoiler");
-  const url = stringValue(node, "url");
-  if (url) {
-    return {
-      type: 11,
+      ...typeField,
       media: { url },
       ...(description ? { description } : {}),
       ...(spoiler !== undefined ? { spoiler } : {}),
@@ -125,18 +102,23 @@ const thumbnailItem = (node: DiscordNode, emit: Emit): Json | null => {
   if (file === undefined) return null;
   if (emit.encoder === undefined) {
     throw new Error(
-      `Thumbnail ${node.id} uses an uploaded file, which the Worker profile does not support; use a URL`,
+      `${label} ${node.id} uses an uploaded file, which the Worker profile does not support; use a URL`,
     );
   }
   const attachment = emit.encoder.file(file, stringValue(node, "name") ?? `${node.id}.png`);
   emit.files.push(attachment);
   return {
-    type: 11,
+    ...typeField,
     media: { url: uploadedUrl(attachment) },
     ...(description ? { description } : {}),
     ...(spoiler !== undefined ? { spoiler } : {}),
   };
 };
+
+const mediaItem = (node: DiscordNode, emit: Emit): Json | null => mediaJson(node, emit, "Media");
+
+const thumbnailItem = (node: DiscordNode, emit: Emit): Json | null =>
+  mediaJson(node, emit, "Thumbnail", 11);
 
 const canvasItem = (node: DiscordNode, emit: Emit): Json | null => {
   const url = stringValue(node, "url");
@@ -242,42 +224,35 @@ const serializeStringSelect = (node: DiscordNode): Json | null => {
   return { type: 3, ...selectBaseData(node), options };
 };
 
-const serializeUserSelect = (node: DiscordNode): Json => {
-  const values = defaultValues(node, "user");
-  return {
-    type: 5,
-    ...selectBaseData(node),
-    ...(values.length > 0 ? { default_values: values } : {}),
-  };
-};
+const serializeAutoSelect = (
+  node: DiscordNode,
+  type: number,
+  values: ReadonlyArray<{ readonly id: string; readonly type: string }>,
+  extra: Json = {},
+): Json => ({
+  type,
+  ...selectBaseData(node),
+  ...(values.length > 0 ? { default_values: values } : {}),
+  ...extra,
+});
 
-const serializeRoleSelect = (node: DiscordNode): Json => {
-  const values = defaultValues(node, "role");
-  return {
-    type: 6,
-    ...selectBaseData(node),
-    ...(values.length > 0 ? { default_values: values } : {}),
-  };
-};
+const serializeUserSelect = (node: DiscordNode): Json =>
+  serializeAutoSelect(node, 5, defaultValues(node, "user"));
 
-const serializeMentionableSelect = (node: DiscordNode): Json => {
-  const values = [...defaultValues(node, "user"), ...defaultValues(node, "role")];
-  return {
-    type: 7,
-    ...selectBaseData(node),
-    ...(values.length > 0 ? { default_values: values } : {}),
-  };
-};
+const serializeRoleSelect = (node: DiscordNode): Json =>
+  serializeAutoSelect(node, 6, defaultValues(node, "role"));
+
+const serializeMentionableSelect = (node: DiscordNode): Json =>
+  serializeAutoSelect(node, 7, [...defaultValues(node, "user"), ...defaultValues(node, "role")]);
 
 const serializeChannelSelect = (node: DiscordNode): Json => {
-  const values = defaultValues(node, "channel");
   const channelTypes = arrayValue(node, "channelTypes");
-  return {
-    type: 8,
-    ...selectBaseData(node),
-    ...(values.length > 0 ? { default_values: values } : {}),
-    ...(channelTypes ? { channel_types: channelTypes } : {}),
-  };
+  return serializeAutoSelect(
+    node,
+    8,
+    defaultValues(node, "channel"),
+    channelTypes ? { channel_types: channelTypes } : {},
+  );
 };
 
 const serializeSelectAny = (node: DiscordNode): Json | null => {

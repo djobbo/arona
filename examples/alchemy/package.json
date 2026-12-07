@@ -14,8 +14,8 @@
   "dependencies": {
     "@alchemy.run/cloudflare": "catalog:",
     "@arona/adapter-discord": "workspace:*",
-    "@arona/adapter-discord-alchemy": "workspace:*",
     "@arona/core": "workspace:*",
+    "@arona/deploy-cloudflare": "workspace:*",
     "@arona/store-cloudflare": "workspace:*",
     "alchemy": "catalog:",
     "effect": "catalog:"

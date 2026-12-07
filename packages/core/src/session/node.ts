@@ -1,8 +1,12 @@
-import { NodeFileSystem, NodePath } from "@effect/platform-node";
+import { NodeFileSystem, NodePath, NodeSocket } from "@effect/platform-node";
 import { Layer } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { FileStore as FileStoreBase, MessageSessionStore, type SessionStoreError } from "./index";
 
 const nodeFileSystem = Layer.merge(NodeFileSystem.layer, NodePath.layer);
+
+/** The Node services every long-lived Arona adapter needs. */
+export const nodeRuntime = Layer.merge(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer);
 
 export const FileStore = {
   ...FileStoreBase,

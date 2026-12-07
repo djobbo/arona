@@ -30,9 +30,10 @@ migrations in production.
 
 ## Alchemy v2
 
-Alchemy v2 is Effect-based and currently in beta. `@arona/adapter-discord-alchemy`
-exposes `Worker`, which binds D1/KV from the stack config and constructs a
-`DiscordWorkerClient` at Worker start:
+Alchemy v2 is Effect-based and currently in beta. `@arona/deploy-cloudflare`
+exposes `Worker`, a chat-agnostic deployment recipe. It binds D1/KV from the
+stack config, passes them to a `layer` callback, and runs one `fetch` handler.
+Discord and Slack differ only in that layer and handler:
 
 ```ts
 // src/resources.ts
@@ -47,29 +48,56 @@ export const Cache = Cloudflare.KV.Namespace("SessionCache");
 
 ```ts
 // src/worker.ts
-import { Worker } from "@arona/adapter-discord-alchemy";
-import { Config, Effect } from "effect";
+import { Worker, decodeEnv, type CloudflareRuntime } from "@arona/deploy-cloudflare";
+import { D1 } from "@arona/store-cloudflare";
+import { bot, transport, worker } from "@arona/adapter-discord/worker";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { counter } from "./counter";
 import { Cache, Database } from "./resources";
 
-const config = Effect.runSync(
-  Config.all({
-    token: Config.Redacted("DISCORD_APP_TOKEN"),
-    publicKey: Config.NonEmptyString("DISCORD_PUBLIC_KEY"),
-    build: Config.String("BUILD_ID").pipe(Config.withDefault("dev")),
-  }),
-);
+/** One schema for deploy-time values and request-time decoding. */
+const Env = Schema.Struct({
+  DISCORD_APP_TOKEN: Schema.Redacted(Schema.String),
+  DISCORD_PUBLIC_KEY: Schema.String,
+  BUILD_ID: Schema.optional(Schema.String),
+});
+
+const env = {
+  DISCORD_APP_TOKEN: Redacted.make(process.env["DISCORD_APP_TOKEN"] ?? ""),
+  DISCORD_PUBLIC_KEY: process.env["DISCORD_PUBLIC_KEY"] ?? "",
+  BUILD_ID: process.env["BUILD_ID"] ?? "dev",
+};
+
+const counterBot = bot({ name: "counter", commands: [counter] });
+
+const app = (runtime: CloudflareRuntime) =>
+  Effect.gen(function* () {
+    const values = yield* decodeEnv(Env, runtime).pipe(Effect.orDie);
+    const db = runtime.DB;
+    if (db === undefined) return yield* Effect.die("Missing DB binding");
+    return worker(counterBot, {
+      transport: transport.http({ token: values.DISCORD_APP_TOKEN }),
+      store: D1.layer(db, { migrate: false }),
+      runtime: FetchHttpClient.layer,
+      publicKey: values.DISCORD_PUBLIC_KEY,
+      build: Option.fromNullishOr(values.BUILD_ID),
+    });
+  });
+
+const layer = (runtime: CloudflareRuntime) =>
+  Layer.unwrap(Effect.map(app(runtime), (result) => result.layer));
+
+const fetch = (request: Request, runtime: CloudflareRuntime) =>
+  Effect.flatMap(app(runtime), (result) => result.fetch(request));
 
 export default Worker("Api", {
   main: import.meta.url,
   database: Database,
   cache: Cache,
-  commands: [counter],
-  env: {
-    DISCORD_APP_TOKEN: config.token,
-    DISCORD_PUBLIC_KEY: config.publicKey,
-    BUILD_ID: config.build,
-  },
+  env,
+  layer,
+  fetch,
   compatibility: { flags: ["nodejs_compat"], date: "2026-08-31" },
 });
 ```
@@ -91,9 +119,66 @@ export default Alchemy.Stack(
 );
 ```
 
-The helper reads `DB`, `KV`, and the Discord env at Worker start. If you need
-a custom store or a preconfigured client, pass a `clientLayer` that reads
-`CloudflareBindings` instead of `commands`.
+`CloudflareRuntime` carries `DB`, `KV`, and the raw Worker `env`. `Worker`
+validates the bindings and runs `fetch` inside the layer built from them. A
+custom store or client needs no special option: build it in that layer.
+
+`decodeEnv` decodes the raw environment with one `Schema`, so a missing or
+mistyped secret fails before the handler runs. `Discord.worker` returns the
+`layer` / `fetch` pair for a Discord app, including `DiscordRest`, the
+interactions handler and the session store wiring.
+
+### Slack on the same recipe
+
+Slack uses the same package with its HTTP client and a small web bridge:
+
+```ts
+// src/worker.ts
+import { AronaSlackHttpClient } from "@arona/adapter-slack";
+import { requireString, Worker, type CloudflareRuntime } from "@arona/deploy-cloudflare";
+import { SecureRandom } from "effect/crypto";
+import * as Mac from "effect/crypto/Mac";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { Effect, Layer, Redacted } from "effect";
+
+const layer = (runtime: CloudflareRuntime) =>
+  AronaSlackHttpClient.layerHttp({
+    token: Redacted.make(requireString(runtime, "SLACK_BOT_TOKEN")),
+    signingSecret: Redacted.make(requireString(runtime, "SLACK_SIGNING_SECRET")),
+  }).pipe(
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))),
+  );
+
+const fetch = (request: Request) =>
+  Effect.gen(function* () {
+    const client = yield* AronaSlackHttpClient;
+    const body = yield* Effect.promise(() => request.text());
+    const response = yield* client
+      .handler({
+        headers: Object.fromEntries(request.headers),
+        body,
+      })
+      .pipe(Effect.orDie);
+    return new Response(response.body, {
+      status: response.status,
+      headers: new Headers(response.headers),
+    });
+  });
+
+const requireEnv = (name: string) => process.env[name] ?? "";
+
+export default Worker("SlackApi", {
+  main: import.meta.url,
+  layer,
+  fetch,
+  env: {
+    SLACK_BOT_TOKEN: requireEnv("SLACK_BOT_TOKEN"),
+    SLACK_SIGNING_SECRET: requireEnv("SLACK_SIGNING_SECRET"),
+  },
+  compatibility: { flags: ["nodejs_compat"], date: "2026-08-31" },
+});
+```
 
 ## Worker profile
 
@@ -206,29 +291,11 @@ renderer uses. They are transport adapters, not a second REST client.
 
 A runnable Worker example lives in `examples/alchemy`.
 
-This guide covers Discord on Workers. Slack has the same split: Socket Mode uses
-`AronaSlackClient.layerSocketMode`, while `AronaSlackHttpClient.layerHttp`
-exposes a framework-free `handler(request)` for Events API and Interactivity:
-
-```ts
-import { AronaSlackHttpClient } from "@arona/adapter-slack";
-import { Layer } from "effect";
-import { SecureRandom } from "effect/crypto";
-import * as Mac from "effect/crypto/Mac";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
-
-const clientLayer = AronaSlackHttpClient.layerHttp({
-  token,
-  signingSecret,
-}).pipe(
-  Layer.provide(FetchHttpClient.layer),
-  Layer.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))),
-);
-```
-
-Return `status`, `headers` and `body` from the Worker response unchanged. The
-Slack adapter routes block actions through the same message roots as Socket
-Mode; no callback wiring is required.
+Workers can serve either Slack transport. Socket Mode is the long-lived push
+option (`AronaSlackClient.layerSocketMode`); `AronaSlackHttpClient.layerHttp`
+is the request option used by the recipe above. The adapter routes block
+actions through the same message roots in both modes, so no callback wiring is
+required.
 
 ## Concurrency
 

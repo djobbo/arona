@@ -1,7 +1,6 @@
 import { Telemetry } from "@arona/core";
-import { AronaSlackClient, renderMessage } from "@arona/adapter-slack";
-import { NodeRuntime, NodeSocket } from "@effect/platform-node";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { AronaSlackClient, renderMessage, runtime } from "@arona/adapter-slack";
+import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Layer, Stream } from "effect";
 import { App } from "./app";
 
@@ -28,10 +27,7 @@ const program = Effect.gen(function* () {
       AronaSlackClient.layerSocketMode({
         token: config.token,
         appToken: config.appToken,
-      }).pipe(
-        Layer.provide(FetchHttpClient.layer),
-        Layer.provide(NodeSocket.layerWebSocketConstructor),
-      ),
+      }).pipe(Layer.provide(runtime.node)),
     ),
   );
 });

@@ -59,13 +59,15 @@ receives the decoded options as props.
 
 ## Sessions
 
-`DiscordGatewayClient.layerEphemeral` keeps messages in memory. Use it for
-demos and short-lived bots.
+`Discord.program` uses an in-memory store by default, so a demo starts without
+extra wiring. Pass `store: MemoryStore.layer()` explicitly, or a durable store
+such as `SqliteStore.layer(...)` or `D1.layer(...)`, to keep sessions across
+restarts.
 
-Both gateway layers require an `HttpClient.HttpClient` and a
-`Socket.WebSocketConstructor` from the host runtime. The adapter does not import
-Node, so provide `NodeSocket.layerWebSocketConstructor` and an HTTP client on
-Node, or the equivalent on Bun, Deno or a Workers-compatible runtime.
+Both gateway layers need an `HttpClient.HttpClient` and a
+`Socket.WebSocketConstructor` from the host runtime. `Discord.runtime.node`
+supplies both on Node; use the equivalents on Bun, Deno or a Workers-compatible
+runtime.
 
 `DiscordGatewayClient.layer` needs a `MessageSessionStore`. Messages then
 survive a restart, and stale interactions are rejected. See

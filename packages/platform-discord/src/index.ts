@@ -4,9 +4,9 @@
  * The implementation is a thin wrapper around dfx: it owns the REST client,
  * the Gateway connection, signature verification and the Discord wire types.
  * `@arona/adapter-discord` adds the Components V2 renderer, commands and
- * message lifecycle on top.
+ * message lifecycle on top. Import the full dfx type surface from
+ * `@arona/platform-discord/types` when you need it.
  */
-export * as Discord from "dfx/types";
 
 export * from "./gateway";
 export * from "./rest";
