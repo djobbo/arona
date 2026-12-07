@@ -81,7 +81,7 @@ const resumeAll = Effect.gen(function* () {
 ## Mounting a session
 
 ```ts
-import { mountSessionMessage } from "@arona/discord";
+import { mountSessionMessage } from "@arona/platform-discord";
 import { FileStore } from "@arona/core/node";
 import { Effect } from "effect";
 
@@ -213,8 +213,8 @@ Endpoint URL. It verifies the Ed25519 signature, answers `PING`, and feeds the
 shared core and session store through `DiscordWorkerClient`:
 
 ```ts
-import { createInteractionsHandler, DiscordRest } from "@arona/discord";
-import { DiscordWorkerClient } from "@arona/discord/worker";
+import { createInteractionsHandler, DiscordRest } from "@arona/platform-discord";
+import { DiscordWorkerClient } from "@arona/platform-discord/worker";
 
 const clientLayer = Layer.merge(
   DiscordWorkerClient.layer({

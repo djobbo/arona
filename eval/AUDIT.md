@@ -121,9 +121,9 @@ Code QA matrix. It checks:
 
 ## 3. What changed in code because a rule became executable
 
-- `packages/discord/src/gateway/message.ts`: removed three `as never`
+- `packages/platform-discord/src/gateway/message.ts`: removed three `as never`
   assertions by typing the payload as `DiscordPayload`.
-- `packages/discord/src/gateway/login.ts` and `client.ts`: replaced a
+- `packages/platform-discord/src/gateway/login.ts` and `client.ts`: replaced a
   hand-written `_tag` union and two `._tag` branches with `Data.TaggedEnum` and
   `Match`.
 - Boundary adapters that must accept a Promise (WebCrypto, Slack Bolt,

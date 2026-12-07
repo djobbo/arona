@@ -28,7 +28,7 @@ Pass it to `DiscordGatewayClient.layer`; the client requires the store and
 enables resumable messages automatically:
 
 ```ts
-import { DiscordGatewayClient } from "@arona/discord";
+import { DiscordGatewayClient } from "@arona/platform-discord";
 import * as SqliteStore from "@arona/store-sqlite";
 import { NodeSocket } from "@effect/platform-node";
 import { Layer } from "effect";

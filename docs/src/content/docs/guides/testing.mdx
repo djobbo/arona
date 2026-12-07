@@ -12,12 +12,16 @@ that need real time, sockets, or the file system use `it.live`.
 
 ## Discord
 
-`@arona/discord/testing` provides `FakeChannel`, payload finders, and
+`@arona/platform-discord/testing` provides `FakeChannel`, payload finders, and
 interaction fakes:
 
 ```ts
-import { mountMessage } from "@arona/discord";
-import { FakeChannel, fakeButtonInteraction, findButtonCustomId } from "@arona/discord/testing";
+import { mountMessage } from "@arona/platform-discord";
+import {
+  FakeChannel,
+  fakeButtonInteraction,
+  findButtonCustomId,
+} from "@arona/platform-discord/testing";
 
 const channel = new FakeChannel();
 const { root } = await Effect.runPromise(mountMessage(channel.asRef(), Counter, {}));
@@ -33,12 +37,12 @@ the same listener the gateway uses.
 
 ## Slack
 
-`@arona/slack/testing` provides `FakeSlackClient`, `messageRef`,
+`@arona/platform-slack/testing` provides `FakeSlackClient`, `messageRef`,
 `blocksOf`, and `fakeAction`:
 
 ```ts
-import { SlackWebClient, mountMessage } from "@arona/slack";
-import { FakeSlackClient, fakeAction, messageRef } from "@arona/slack/testing";
+import { SlackWebClient, mountMessage } from "@arona/platform-slack";
+import { FakeSlackClient, fakeAction, messageRef } from "@arona/platform-slack/testing";
 
 const client = new FakeSlackClient();
 const { root } = await Effect.runPromise(

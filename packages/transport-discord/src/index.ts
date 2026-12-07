@@ -3,7 +3,7 @@
  *
  * The implementation is a thin wrapper around dfx: it owns the REST client,
  * the Gateway connection, signature verification and the Discord wire types.
- * `@arona/discord` adds the Components V2 renderer, commands and
+ * `@arona/platform-discord` adds the Components V2 renderer, commands and
  * message lifecycle on top. Import the full dfx type surface from
  * `@arona/transport-discord/types` when you need it.
  */

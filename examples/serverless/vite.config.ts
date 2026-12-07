@@ -6,8 +6,8 @@ const at = (file: string) => new URL(file, root).pathname;
 export default defineConfig({
   resolve: {
     alias: {
-      "@arona/discord/testing": at("packages/discord/src/testing/index.ts"),
-      "@arona/discord": at("packages/discord/src/index.ts"),
+      "@arona/platform-discord/testing": at("packages/platform-discord/src/testing/index.ts"),
+      "@arona/platform-discord": at("packages/platform-discord/src/index.ts"),
       "@arona/transport-discord/types": at("packages/transport-discord/src/types.ts"),
       "@arona/transport-discord/gateway": at("packages/transport-discord/src/gateway.ts"),
       "@arona/transport-discord/rest": at("packages/transport-discord/src/rest.ts"),

@@ -1,4 +1,4 @@
-import { DiscordRest, registerWorkerCommands } from "@arona/discord/worker";
+import { DiscordRest, registerWorkerCommands } from "@arona/platform-discord/worker";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect } from "effect";
 import { counter } from "./counter.ts";

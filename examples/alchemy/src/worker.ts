@@ -1,6 +1,6 @@
 import { Worker, decodeEnv, type CloudflareRuntime } from "@arona/deploy-cloudflare";
 import { D1 } from "@arona/store-cloudflare";
-import { bot, transport, worker } from "@arona/discord/worker";
+import { bot, transport, worker } from "@arona/platform-discord/worker";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { counter } from "./counter.ts";

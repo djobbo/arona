@@ -8,7 +8,7 @@ import {
   TextInput,
   type ButtonInteraction,
   type H,
-} from "@arona/discord";
+} from "@arona/platform-discord";
 
 /** Current query and the button that opens the search modal. */
 export const SearchSection = <Msg>(

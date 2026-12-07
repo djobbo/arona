@@ -13,7 +13,7 @@
   "dependencies": {
     "@arona/core": "workspace:*",
     "@arona/devtools": "workspace:*",
-    "@arona/discord": "workspace:*",
+    "@arona/platform-discord": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

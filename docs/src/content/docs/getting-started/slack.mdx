@@ -12,10 +12,10 @@ the same components as Blocks.
 
 The Slack connection is Effect-native and lives in `@arona/transport-slack`: it
 owns Socket Mode, the Web API client, and the HTTP verification helpers. You
-normally import only `@arona/slack`, which exposes the UI host and
+normally import only `@arona/platform-slack`, which exposes the UI host and
 re-exports the client, so the transport stays an implementation detail.
 
-`@arona/slack` consumes a `SlackTransport` service and never chooses a runtime.
+`@arona/platform-slack` consumes a `SlackTransport` service and never chooses a runtime.
 `AronaSlackClient.layerSocketMode` is Socket Mode with the runtime layers
 supplied by the caller; `AronaSlackHttpClient.layerHttp` is the same client over
 Events API and Interactivity, with `client.handler(request)` for a Worker or

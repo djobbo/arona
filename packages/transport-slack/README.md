@@ -4,7 +4,7 @@ The Effect-native Slack transport. It speaks Socket Mode over
 `effect/socket`, calls the form-encoded Web API, and verifies HTTP signatures.
 It does not depend on Bolt or `@slack/web-api`.
 
-`@arona/slack` is the normal entry point: it adds Block Kit rendering,
+`@arona/platform-slack` is the normal entry point: it adds Block Kit rendering,
 message roots, and action routing on top of this package. Use
 `@arona/transport-slack` directly for a custom host, a Worker, or an HTTP
 deployment.
@@ -168,9 +168,9 @@ const response =
 ```
 
 `SlackTransport.layerHttp` forwards those callbacks through its receiver.
-`AronaSlackHttpClient` in `@arona/slack` uses this to route HTTP block
+`AronaSlackHttpClient` in `@arona/platform-slack` uses this to route HTTP block
 actions through the same message roots as Socket Mode; you do not need to wire
-`onInteraction` yourself when you use `@arona/slack`.
+`onInteraction` yourself when you use `@arona/platform-slack`.
 
 The receiver is deployment-neutral: it does not read a Node request, create a
 server, or assume a particular framework. Return `status`, `headers` and `body`

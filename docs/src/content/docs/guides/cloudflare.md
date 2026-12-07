@@ -50,7 +50,7 @@ export const Cache = Cloudflare.KV.Namespace("SessionCache");
 // src/worker.ts
 import { Worker, decodeEnv, type CloudflareRuntime } from "@arona/deploy-cloudflare";
 import { D1 } from "@arona/store-cloudflare";
-import { bot, transport, worker } from "@arona/discord/worker";
+import { bot, transport, worker } from "@arona/platform-discord/worker";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { counter } from "./counter";
@@ -134,7 +134,7 @@ Slack uses the same package with its HTTP client and a small web bridge:
 
 ```ts
 // src/worker.ts
-import { AronaSlackHttpClient } from "@arona/slack";
+import { AronaSlackHttpClient } from "@arona/platform-slack";
 import { requireString, Worker, type CloudflareRuntime } from "@arona/deploy-cloudflare";
 import { SecureRandom } from "effect/crypto";
 import * as Mac from "effect/crypto/Mac";
@@ -182,7 +182,7 @@ export default Worker("SlackApi", {
 
 ## Worker profile
 
-`@arona/discord/worker` is the Worker-safe renderer and runtime:
+`@arona/platform-discord/worker` is the Worker-safe renderer and runtime:
 
 - `DiscordWorkerClient` — the shared command/component/session core with an
   HTTP interaction transport.
@@ -195,7 +195,7 @@ The dfx transport itself (REST client, gateway, signature verification, and wire
 types) comes from `@arona/transport-discord`. The Worker entry exposes the UI
 half; `@arona/transport-discord` supplies the connection.
 
-The Node/gateway entry (`@arona/discord`) uses the same JSON wire plus Resvg
+The Node/gateway entry (`@arona/platform-discord`) uses the same JSON wire plus Resvg
 for local file and Canvas uploads. Choose the entry per runtime; do not import
 the Node barrel from a Worker.
 
@@ -228,7 +228,7 @@ import {
   DiscordRest,
   DiscordWorkerClient,
   SlashCommand,
-} from "@arona/discord/worker";
+} from "@arona/platform-discord/worker";
 import { D1 } from "@arona/store-cloudflare";
 import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import type { ApiEnv } from "../alchemy.run.ts";

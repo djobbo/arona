@@ -20,9 +20,9 @@ Discord and Slack messages. A component tree renders as Discord Components V2
 or Slack Block Kit. Arona routes each interaction back to the component, runs a
 pure update, and edits the message in place.
 
-Package names follow one rule: the package users install for a platform is
-named for the platform (`@arona/discord`, `@arona/slack`); every supporting
-package is `<capability>-<target>` (`transport-discord`, `store-sqlite`,
+Package names follow one rule: the app-facing package is `platform-<platform>`
+(`@arona/platform-discord`, `@arona/platform-slack`); every supporting package
+is `<capability>-<target>` (`transport-discord`, `store-sqlite`,
 `deploy-cloudflare`).
 
 Guides and the generated API reference live at <https://djobbo.github.io/arona/>.
@@ -80,7 +80,7 @@ from a build URL, or copy an example and rename its package.
 Nightly builds use the `nightly` dist-tag:
 
 ```bash
-vp add @arona/discord@nightly
+vp add @arona/platform-discord@nightly
 ```
 
 ## The model
@@ -90,8 +90,8 @@ is pure. The host serializes the view and paints the result.
 
 ```ts
 import { UiSchema } from "effect/ui";
-import * as Discord from "@arona/discord";
-import { ActionRow, Button, Container, Text } from "@arona/discord";
+import * as Discord from "@arona/platform-discord";
+import { ActionRow, Button, Container, Text } from "@arona/platform-discord";
 import { Schema } from "effect";
 
 const Clicked = UiSchema.TaggedEnum({ Clicked: {} });
@@ -145,7 +145,7 @@ The session write commits before the message is painted. A stale version
 returns a conflict. The host repairs the message from stored state instead of
 overwriting a newer version.
 
-Both `@arona/discord` and `@arona/slack` provide an `AronaClient` service, and
+Both `@arona/platform-discord` and `@arona/platform-slack` provide an `AronaClient` service, and
 both transport packages provide a swappable `Transport` layer. `client.mode` and the literal
 `capabilities` record tell you what the chosen transport supports; gateway and
 Socket Mode clients expose `messages` and `start`, while HTTP clients do not.
@@ -161,11 +161,11 @@ layer, while `layerGateway` / `layerHttp` expose the concrete client class.
 
 - `@arona/core`: renderer tree, message lifecycle, sessions, telemetry, and the
   Vite plugin.
-- `@arona/discord`: Components V2 vocabulary, commands, renderer, and
+- `@arona/platform-discord`: Components V2 vocabulary, commands, renderer, and
   gateway/Worker clients.
 - `@arona/transport-discord`: thin Effect-native dfx transport (REST, gateway,
   signature).
-- `@arona/slack`: Block Kit vocabulary, renderer, and Socket Mode or
+- `@arona/platform-slack`: Block Kit vocabulary, renderer, and Socket Mode or
   HTTP host.
 - `@arona/transport-slack`: Effect-native Slack transport (Socket Mode, Web API,
   HTTP verification), no Bolt.

@@ -47,7 +47,7 @@ the transport package, so core never learns a provider vocabulary.
 `Discord.bot` is pure data: no layer, no config read, no runtime.
 
 ```ts
-import { Intent, bot } from "@arona/discord";
+import { Intent, bot } from "@arona/platform-discord";
 
 const counterBot = bot({
   name: "counter",
@@ -69,7 +69,7 @@ can provide it directly:
 
 ```ts
 import { PushTransport } from "@arona/core";
-import { AronaSlackClient } from "@arona/slack";
+import { AronaSlackClient } from "@arona/platform-slack";
 import type { SlackSocketTransport } from "@arona/transport-slack";
 import { Layer } from "effect";
 
@@ -82,7 +82,7 @@ The convenience constructors only add the platform transport. `runtime.node`
 supplies the Node services:
 
 ```ts
-import { runtime } from "@arona/slack";
+import { runtime } from "@arona/platform-slack";
 import { Layer } from "effect";
 
 const Socket = AronaSlackClient.layerSocketMode(options).pipe(Layer.provide(runtime.node));
@@ -97,7 +97,7 @@ On Discord, a transport is a value with a literal `mode`. `Discord.layer` picks
 the client shape from that mode:
 
 ```ts
-import { layer, transport, runtime } from "@arona/discord";
+import { layer, transport, runtime } from "@arona/platform-discord";
 import { MemoryStore } from "@arona/core";
 import { Layer } from "effect";
 

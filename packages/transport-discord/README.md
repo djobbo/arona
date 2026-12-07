@@ -6,7 +6,7 @@ REST implementation, while this package exposes it as Effect services and
 Arona-owned error types.
 
 The package exists so adapters depend on an Arona-owned boundary instead of
-dfx directly. `@arona/discord` is the UI layer most users want; use this
+dfx directly. `@arona/platform-discord` is the UI layer most users want; use this
 package when you need raw transport access or a custom host.
 
 ## Exports

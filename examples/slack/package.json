@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@arona/core": "workspace:*",
-    "@arona/slack": "workspace:*",
+    "@arona/platform-slack": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
