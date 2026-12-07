@@ -110,9 +110,9 @@ catalog:
   vitest: 5.1.2
 
 overrides:
-  vite@*: 'catalog:'
+  vite@*: "catalog:"
   "@effect/sql-libsql": 4.2.0
-  vitest@*: 'catalog:'
+  vitest@*: "catalog:"
 
 allowBuilds:
   workerd: true
@@ -135,4 +135,4 @@ peerDependencyRules:
   allowAny:
     - vitest
   allowedVersions:
-    vitest: '*'
+    vitest: "*"
