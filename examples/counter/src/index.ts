@@ -1,6 +1,6 @@
 import { UiSchema } from "effect/ui";
-import * as Discord from "@arona/adapter-discord";
-import { ActionRow, Button, Container, Intent, SlashCommand, Text } from "@arona/adapter-discord";
+import * as Discord from "@arona/discord";
+import { ActionRow, Button, Container, Intent, SlashCommand, Text } from "@arona/discord";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Schema } from "effect";
 

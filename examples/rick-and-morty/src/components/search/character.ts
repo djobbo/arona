@@ -7,7 +7,7 @@ import {
   Text,
   Thumbnail,
   type H,
-} from "@arona/adapter-discord";
+} from "@arona/discord";
 import type { Character } from "../../queries/characters";
 import { statusColor, statusEmoji } from "./status";
 

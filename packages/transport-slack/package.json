@@ -1,0 +1,62 @@
+{
+  "name": "@arona/transport-slack",
+  "version": "0.0.3",
+  "description": "Effect-native Slack transport: Socket Mode, Web API and HTTP verification",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/djobbo/arona.git"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./types": {
+      "types": "./dist/types.d.ts",
+      "import": "./dist/types.js"
+    },
+    "./web-api": {
+      "types": "./dist/web-api.d.ts",
+      "import": "./dist/web-api.js"
+    },
+    "./socket-mode": {
+      "types": "./dist/socket-mode.d.ts",
+      "import": "./dist/socket-mode.js"
+    },
+    "./http": {
+      "types": "./dist/http.d.ts",
+      "import": "./dist/http.js"
+    },
+    "./transport": {
+      "types": "./dist/transport.d.ts",
+      "import": "./dist/transport.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    }
+  },
+  "scripts": {
+    "build": "vp pack",
+    "dev": "vp pack --watch",
+    "test": "vp test",
+    "check:types": "effect-tsgo tsrs --noEmit",
+    "check:lint": "effect-tsgo vp lint"
+  },
+  "dependencies": {
+    "@arona/core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

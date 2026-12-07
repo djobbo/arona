@@ -1,10 +1,10 @@
-import { mountJsonMessage } from "@arona/adapter-discord/worker";
+import { mountJsonMessage } from "@arona/discord/worker";
 import {
   fakeButtonInteraction,
   FakeChannel,
   findButtonCustomId,
   findComponent,
-} from "@arona/adapter-discord/testing";
+} from "@arona/discord/testing";
 import { Effect } from "effect";
 import { expect, it } from "@effect/vitest";
 import { Counter } from "./counter.ts";

@@ -7,7 +7,7 @@ import {
   renderMessage,
   runtime,
   transport,
-} from "@arona/adapter-discord";
+} from "@arona/discord";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Stream } from "effect";
 import { App } from "./app";

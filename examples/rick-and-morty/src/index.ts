@@ -1,6 +1,6 @@
 import { Telemetry } from "@arona/core";
 import { layerFromEnv } from "@arona/devtools";
-import { Intent, bot, program, runtime, transport } from "@arona/adapter-discord";
+import { Intent, bot, program, runtime, transport } from "@arona/discord";
 import * as SqliteStore from "@arona/store-sqlite";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Layer } from "effect";

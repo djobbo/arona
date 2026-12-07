@@ -379,15 +379,15 @@ importers:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
         version: 2.0.0-beta.88(@cloudflare/workers-types@5.20261201.1)(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@effect/sql-libsql@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(typescript@7.0.2)
-      '@arona/adapter-discord':
-        specifier: workspace:*
-        version: link:../../packages/adapter-discord
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
       '@arona/deploy-cloudflare':
         specifier: workspace:*
         version: link:../../packages/deploy-cloudflare
+      '@arona/discord':
+        specifier: workspace:*
+        version: link:../../packages/discord
       '@arona/store-cloudflare':
         specifier: workspace:*
         version: link:../../packages/store-cloudflare
@@ -413,12 +413,12 @@ importers:
 
   examples/counter:
     dependencies:
-      '@arona/adapter-discord':
-        specifier: workspace:*
-        version: link:../../packages/adapter-discord
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@arona/discord':
+        specifier: workspace:*
+        version: link:../../packages/discord
       effect:
         specifier: 'catalog:'
         version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
@@ -435,15 +435,15 @@ importers:
 
   examples/default:
     dependencies:
-      '@arona/adapter-discord':
-        specifier: workspace:*
-        version: link:../../packages/adapter-discord
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
       '@arona/devtools':
         specifier: workspace:*
         version: link:../../packages/devtools
+      '@arona/discord':
+        specifier: workspace:*
+        version: link:../../packages/discord
       effect:
         specifier: 'catalog:'
         version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
@@ -460,15 +460,15 @@ importers:
 
   examples/rick-and-morty:
     dependencies:
-      '@arona/adapter-discord':
-        specifier: workspace:*
-        version: link:../../packages/adapter-discord
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
       '@arona/devtools':
         specifier: workspace:*
         version: link:../../packages/devtools
+      '@arona/discord':
+        specifier: workspace:*
+        version: link:../../packages/discord
       '@arona/store-sqlite':
         specifier: workspace:*
         version: link:../../packages/store-sqlite
@@ -488,12 +488,12 @@ importers:
 
   examples/serverless:
     dependencies:
-      '@arona/adapter-discord':
-        specifier: workspace:*
-        version: link:../../packages/adapter-discord
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@arona/discord':
+        specifier: workspace:*
+        version: link:../../packages/discord
       effect:
         specifier: 'catalog:'
         version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
@@ -510,12 +510,12 @@ importers:
 
   examples/simple:
     dependencies:
-      '@arona/adapter-discord':
-        specifier: workspace:*
-        version: link:../../packages/adapter-discord
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@arona/discord':
+        specifier: workspace:*
+        version: link:../../packages/discord
       effect:
         specifier: 'catalog:'
         version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
@@ -532,12 +532,12 @@ importers:
 
   examples/slack:
     dependencies:
-      '@arona/adapter-slack':
-        specifier: workspace:*
-        version: link:../../packages/adapter-slack
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@arona/slack':
+        specifier: workspace:*
+        version: link:../../packages/slack
       effect:
         specifier: 'catalog:'
         version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
@@ -548,68 +548,6 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
-
-  packages/adapter-discord:
-    dependencies:
-      '@arona/core':
-        specifier: workspace:*
-        version: link:../core
-      '@arona/platform-discord':
-        specifier: workspace:*
-        version: link:../platform-discord
-      '@resvg/resvg-js':
-        specifier: 'catalog:'
-        version: 2.6.2
-      '@xstate/effect':
-        specifier: 'catalog:'
-        version: 1.0.0-beta.4(@oxlint/plugins@1.96.0)(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(xstate@6.0.0-beta.8)
-      effect:
-        specifier: 'catalog:'
-        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
-      xstate:
-        specifier: 'catalog:'
-        version: 6.0.0-beta.8
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0)
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.11
-      fast-check:
-        specifier: 'catalog:'
-        version: 4.11.0
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
-
-  packages/adapter-slack:
-    dependencies:
-      '@arona/core':
-        specifier: workspace:*
-        version: link:../core
-      '@arona/platform-slack':
-        specifier: workspace:*
-        version: link:../platform-slack
-      '@slack/types':
-        specifier: 'catalog:'
-        version: 3.3.1
-      effect:
-        specifier: 'catalog:'
-        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0)
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.11
-      fast-check:
-        specifier: 'catalog:'
-        version: 4.11.0
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
@@ -705,30 +643,51 @@ importers:
         specifier: 'catalog:'
         version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
 
-  packages/platform-discord:
+  packages/discord:
     dependencies:
       '@arona/core':
         specifier: workspace:*
         version: link:../core
-      dfx:
+      '@arona/transport-discord':
+        specifier: workspace:*
+        version: link:../transport-discord
+      '@resvg/resvg-js':
         specifier: 'catalog:'
-        version: 1.1.2(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
+        version: 2.6.2
+      '@xstate/effect':
+        specifier: 'catalog:'
+        version: 1.0.0-beta.4(@oxlint/plugins@1.96.0)(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(xstate@6.0.0-beta.8)
       effect:
         specifier: 'catalog:'
         version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+      xstate:
+        specifier: 'catalog:'
+        version: 6.0.0-beta.8
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
 
-  packages/platform-slack:
+  packages/slack:
     dependencies:
       '@arona/core':
         specifier: workspace:*
         version: link:../core
+      '@arona/transport-slack':
+        specifier: workspace:*
+        version: link:../transport-slack
+      '@slack/types':
+        specifier: 'catalog:'
+        version: 3.3.1
       effect:
         specifier: 'catalog:'
         version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
@@ -739,6 +698,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
@@ -786,6 +748,44 @@ importers:
       fast-check:
         specifier: 'catalog:'
         version: 4.11.0
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/transport-discord:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      dfx:
+        specifier: 'catalog:'
+        version: 1.1.2(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/transport-slack:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
       vite-plus:
         specifier: 'catalog:'
         version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)

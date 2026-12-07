@@ -12,16 +12,12 @@ that need real time, sockets, or the file system use `it.live`.
 
 ## Discord
 
-`@arona/adapter-discord/testing` provides `FakeChannel`, payload finders, and
+`@arona/discord/testing` provides `FakeChannel`, payload finders, and
 interaction fakes:
 
 ```ts
-import { mountMessage } from "@arona/adapter-discord";
-import {
-  FakeChannel,
-  fakeButtonInteraction,
-  findButtonCustomId,
-} from "@arona/adapter-discord/testing";
+import { mountMessage } from "@arona/discord";
+import { FakeChannel, fakeButtonInteraction, findButtonCustomId } from "@arona/discord/testing";
 
 const channel = new FakeChannel();
 const { root } = await Effect.runPromise(mountMessage(channel.asRef(), Counter, {}));
@@ -37,12 +33,12 @@ the same listener the gateway uses.
 
 ## Slack
 
-`@arona/adapter-slack/testing` provides `FakeSlackClient`, `messageRef`,
+`@arona/slack/testing` provides `FakeSlackClient`, `messageRef`,
 `blocksOf`, and `fakeAction`:
 
 ```ts
-import { SlackWebClient, mountMessage } from "@arona/adapter-slack";
-import { FakeSlackClient, fakeAction, messageRef } from "@arona/adapter-slack/testing";
+import { SlackWebClient, mountMessage } from "@arona/slack";
+import { FakeSlackClient, fakeAction, messageRef } from "@arona/slack/testing";
 
 const client = new FakeSlackClient();
 const { root } = await Effect.runPromise(
@@ -59,7 +55,7 @@ await Effect.runPromise(root.interactionListener(fakeAction(increment.action_id)
 payload and records acknowledgements, so a test can assert that the action was
 acknowledged.
 
-`@arona/platform-slack/testing` goes one layer down: it provides a fake
+`@arona/transport-slack/testing` goes one layer down: it provides a fake
 WebSocket, so a test can drive the Socket Mode transport itself without a
 connection to Slack.
 

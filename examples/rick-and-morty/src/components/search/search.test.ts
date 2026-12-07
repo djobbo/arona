@@ -1,5 +1,5 @@
-import { mountMessage } from "@arona/adapter-discord";
-import { FakeChannel, asDiscordInteraction, findComponent } from "@arona/adapter-discord/testing";
+import { mountMessage } from "@arona/discord";
+import { FakeChannel, asDiscordInteraction, findComponent } from "@arona/discord/testing";
 import { Deferred, Duration, Effect, Predicate } from "effect";
 import { describe, expect, it, vi } from "@effect/vitest";
 import {

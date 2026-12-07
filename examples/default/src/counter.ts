@@ -1,14 +1,6 @@
 import { UiSchema } from "effect/ui";
-import {
-  ActionRow,
-  Button,
-  Canvas,
-  Container,
-  Gallery,
-  SlashCommand,
-  Text,
-} from "@arona/adapter-discord";
-import * as Discord from "@arona/adapter-discord";
+import { ActionRow, Button, Canvas, Container, Gallery, SlashCommand, Text } from "@arona/discord";
+import * as Discord from "@arona/discord";
 import { Schema } from "effect";
 
 const CounterMessage = UiSchema.TaggedEnum({

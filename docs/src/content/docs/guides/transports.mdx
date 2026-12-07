@@ -1,24 +1,24 @@
 ---
 title: Transports and runtimes
-description: Swap WebSocket, HTTP, and host runtimes without changing an adapter.
+description: Swap WebSocket, HTTP, and host runtimes without changing a host.
 ---
 
 Arona separates three concerns:
 
-1. The **adapter** owns the UI vocabulary, the host, message roots, and
+1. The **platform package** owns the UI vocabulary, the host, message roots, and
    interaction routing.
 2. The **transport** owns the wire: a gateway, Socket Mode, an HTTP receiver, a
    REST client, or a future Telegram or WhatsApp connection.
 3. The **runtime** owns the process facilities: HTTP client, WebSocket
    constructor, crypto, file system, and secrets.
 
-Adapters consume transports. They never pick a runtime.
+Hosts consume transports. They never pick a runtime.
 
 ## Core roles
 
-`@arona/core` exposes two transport roles as Effect services. A platform
-package defines the concrete shape and provides the role; an adapter consumes
-the role.
+`@arona/core` exposes two transport roles as Effect services. A transport
+package defines the concrete shape and provides the role; a host consumes the
+role.
 
 ```ts
 import { PushTransport, type PushTransportShape } from "@arona/core";
@@ -29,7 +29,7 @@ interface ChatSocketTransport extends PushTransportShape<"socket", Capabilities,
 
 const ChatPush = PushTransport<ChatSocketTransport>();
 
-// in the platform layer:
+// in the transport layer:
 Context.add(context, ChatPush, transport);
 ```
 
@@ -40,14 +40,14 @@ Context.add(context, ChatPush, transport);
 `PushTransport` and `RequestTransport` are service keys created from the
 platform shape, so two runtimes can provide the same role with different
 implementations. The event, request, response, and error types stay owned by
-the platform package, so core never learns a provider vocabulary.
+the transport package, so core never learns a provider vocabulary.
 
 ## Declare a bot
 
 `Discord.bot` is pure data: no layer, no config read, no runtime.
 
 ```ts
-import { Intent, bot } from "@arona/adapter-discord";
+import { Intent, bot } from "@arona/discord";
 
 const counterBot = bot({
   name: "counter",
@@ -69,8 +69,8 @@ can provide it directly:
 
 ```ts
 import { PushTransport } from "@arona/core";
-import { AronaSlackClient } from "@arona/adapter-slack";
-import type { SlackSocketTransport } from "@arona/platform-slack";
+import { AronaSlackClient } from "@arona/slack";
+import type { SlackSocketTransport } from "@arona/transport-slack";
 import { Layer } from "effect";
 
 const client = AronaSlackClient.layerFromTransport().pipe(
@@ -82,7 +82,7 @@ The convenience constructors only add the platform transport. `runtime.node`
 supplies the Node services:
 
 ```ts
-import { runtime } from "@arona/adapter-slack";
+import { runtime } from "@arona/slack";
 import { Layer } from "effect";
 
 const Socket = AronaSlackClient.layerSocketMode(options).pipe(Layer.provide(runtime.node));
@@ -97,7 +97,7 @@ On Discord, a transport is a value with a literal `mode`. `Discord.layer` picks
 the client shape from that mode:
 
 ```ts
-import { layer, transport, runtime } from "@arona/adapter-discord";
+import { layer, transport, runtime } from "@arona/discord";
 import { MemoryStore } from "@arona/core";
 import { Layer } from "effect";
 
@@ -128,7 +128,7 @@ const runtime = process.env.RUNTIME === "worker" ? WorkerRuntime.layer : NodeRun
 const App = Layer.merge(Telemetry.layerFromEnv, runtime).pipe(Layer.provideMerge(clientLayer));
 ```
 
-No adapter, platform package, or store reads `process.env` or assumes a
+No platform, transport package, or store reads `process.env` or assumes a
 runtime. `@arona/store-cloudflare` accepts native D1 and KV bindings;
 `@arona/store-sqlite` requires the Effect `FileSystem` and `Path` services;
 `@arona/core` telemetry uses the Effect `HttpClient`.
@@ -140,12 +140,12 @@ For a new chat platform:
 1. Implement the wire package with a `*Transport` service. Use `PushTransport`
    for long-lived connections and `RequestTransport` for webhooks.
 2. Give the transport literal `capabilities` for its mode.
-3. Build the adapter on the shared `MountBotMessage` lifecycle and a
+3. Build the host on the shared `MountBotMessage` lifecycle and a
    `BotHost` subclass.
 4. Expose `layerFromTransport` plus convenience constructors that require the
    runtime services the transport needs.
 
 Telegram long polling is a `PushTransport`; its webhook mode is a
 `RequestTransport`. WhatsApp Cloud API is a `RequestTransport` whose `handler`
-verifies Meta's signature and returns the webhook response. The adapter code is
+verifies Meta's signature and returns the webhook response. The host code is
 the same in each case.

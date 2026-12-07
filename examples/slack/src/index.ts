@@ -1,5 +1,5 @@
 import { Telemetry } from "@arona/core";
-import { AronaSlackClient, renderMessage, runtime } from "@arona/adapter-slack";
+import { AronaSlackClient, renderMessage, runtime } from "@arona/slack";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Layer, Stream } from "effect";
 import { App } from "./app";

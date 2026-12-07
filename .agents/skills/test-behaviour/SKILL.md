@@ -13,13 +13,13 @@ with the code under test proves nothing.
 - **Domain rule:** a property over generated inputs. Use `fast-check` through
   `it.prop`/`fc.assert`; keep generators small and assert the rule, not the
   implementation. Examples: `packages/core/src/invariants.property.test.ts`,
-  `packages/adapter-discord/src/wire/property.test.ts`,
+  `packages/discord/src/wire/property.test.ts`,
   `packages/core/src/message/node.property.test.ts`.
 - **History:** a model test that replays a generated command sequence against
   the real lifecycle. Drive the real actor with `send`/`waitFor` inside
   `Effect.scoped`; do not inject completion events. Examples:
   `packages/core/src/session/session.test.ts`,
-  `packages/adapter-discord/src/gateway/login.test.ts`.
+  `packages/discord/src/gateway/login.test.ts`.
 - **One seam:** one example through a Layer, with the failure path included.
   Example: `packages/store-cloudflare/src/testing/property.test.ts`.
 

@@ -1,4 +1,4 @@
-import { DiscordRest, commandSummaries, reloadCommands } from "@arona/adapter-discord";
+import { DiscordRest, commandSummaries, reloadCommands } from "@arona/discord";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect } from "effect";
 import { counter } from "./counter.ts";

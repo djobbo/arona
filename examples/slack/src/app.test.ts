@@ -1,5 +1,5 @@
-import { SlackWebClient, mountMessage } from "@arona/adapter-slack";
-import { FakeSlackClient, fakeAction, messageRef } from "@arona/adapter-slack/testing";
+import { SlackWebClient, mountMessage } from "@arona/slack";
+import { FakeSlackClient, fakeAction, messageRef } from "@arona/slack/testing";
 import { Duration, Effect } from "effect";
 import { describe, expect, it } from "@effect/vitest";
 import { App } from "./app";

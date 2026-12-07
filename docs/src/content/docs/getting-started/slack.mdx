@@ -10,12 +10,12 @@ import appExample from "../../../../../examples/slack/src/app.ts?raw";
 A Slack bot is an app, two tokens, and a Socket Mode connection. Arona renders
 the same components as Blocks.
 
-The Slack connection is Effect-native and lives in `@arona/platform-slack`: it
+The Slack connection is Effect-native and lives in `@arona/transport-slack`: it
 owns Socket Mode, the Web API client, and the HTTP verification helpers. You
-normally import only `@arona/adapter-slack`, which exposes the UI host and
+normally import only `@arona/slack`, which exposes the UI host and
 re-exports the client, so the transport stays an implementation detail.
 
-The adapter consumes a `SlackTransport` service and never chooses a runtime.
+`@arona/slack` consumes a `SlackTransport` service and never chooses a runtime.
 `AronaSlackClient.layerSocketMode` is Socket Mode with the runtime layers
 supplied by the caller; `AronaSlackHttpClient.layerHttp` is the same client over
 Events API and Interactivity, with `client.handler(request)` for a Worker or
@@ -28,7 +28,7 @@ const Socket = AronaSlackClient.layerSocketMode({ token, appToken }).pipe(
 ```
 
 Swap the runtime layer for Bun, Deno or a Workers WebSocket polyfill without
-changing the adapter.
+changing the host.
 
 ## Create the app
 

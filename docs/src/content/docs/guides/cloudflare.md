@@ -50,7 +50,7 @@ export const Cache = Cloudflare.KV.Namespace("SessionCache");
 // src/worker.ts
 import { Worker, decodeEnv, type CloudflareRuntime } from "@arona/deploy-cloudflare";
 import { D1 } from "@arona/store-cloudflare";
-import { bot, transport, worker } from "@arona/adapter-discord/worker";
+import { bot, transport, worker } from "@arona/discord/worker";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { counter } from "./counter";
@@ -134,7 +134,7 @@ Slack uses the same package with its HTTP client and a small web bridge:
 
 ```ts
 // src/worker.ts
-import { AronaSlackHttpClient } from "@arona/adapter-slack";
+import { AronaSlackHttpClient } from "@arona/slack";
 import { requireString, Worker, type CloudflareRuntime } from "@arona/deploy-cloudflare";
 import { SecureRandom } from "effect/crypto";
 import * as Mac from "effect/crypto/Mac";
@@ -182,7 +182,7 @@ export default Worker("SlackApi", {
 
 ## Worker profile
 
-`@arona/adapter-discord/worker` is the Worker-safe renderer and runtime:
+`@arona/discord/worker` is the Worker-safe renderer and runtime:
 
 - `DiscordWorkerClient` — the shared command/component/session core with an
   HTTP interaction transport.
@@ -192,10 +192,10 @@ export default Worker("SlackApi", {
 - `jsonWire` — plain Components V2 JSON, no Node-only rendering.
 
 The dfx transport itself (REST client, gateway, signature verification, and wire
-types) comes from `@arona/platform-discord`. The Worker entry exposes the UI
-half; `@arona/platform-discord` supplies the connection.
+types) comes from `@arona/transport-discord`. The Worker entry exposes the UI
+half; `@arona/transport-discord` supplies the connection.
 
-The Node/gateway entry (`@arona/adapter-discord`) uses the same JSON wire plus Resvg
+The Node/gateway entry (`@arona/discord`) uses the same JSON wire plus Resvg
 for local file and Canvas uploads. Choose the entry per runtime; do not import
 the Node barrel from a Worker.
 
@@ -228,7 +228,7 @@ import {
   DiscordRest,
   DiscordWorkerClient,
   SlashCommand,
-} from "@arona/adapter-discord/worker";
+} from "@arona/discord/worker";
 import { D1 } from "@arona/store-cloudflare";
 import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import type { ApiEnv } from "../alchemy.run.ts";
@@ -273,9 +273,9 @@ export default {
 ## dfx
 
 [`dfx`](https://github.com/tim-smart/dfx) is an Effect-native Discord SDK
-generated from Discord's OpenAPI model. `@arona/platform-discord` is the thin
-wrapper Arona builds on it, so you can use the transport directly or through an
-adapter. Arona uses dfx for both transports:
+generated from Discord's OpenAPI model. `@arona/transport-discord` is the thin
+wrapper Arona builds on it, so you can use the transport directly or through a
+host. Arona uses dfx for both transports:
 
 - the generated REST client handles auth, rate-limit buckets, retries and
   Discord's error envelope, and includes Components V2 request types;
@@ -293,7 +293,7 @@ A runnable Worker example lives in `examples/alchemy`.
 
 Workers can serve either Slack transport. Socket Mode is the long-lived push
 option (`AronaSlackClient.layerSocketMode`); `AronaSlackHttpClient.layerHttp`
-is the request option used by the recipe above. The adapter routes block
+is the request option used by the recipe above. The host routes block
 actions through the same message roots in both modes, so no callback wiring is
 required.
 

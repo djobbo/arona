@@ -11,8 +11,8 @@
     "check:types": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
-    "@arona/adapter-slack": "workspace:*",
     "@arona/core": "workspace:*",
+    "@arona/slack": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

@@ -85,7 +85,7 @@ export interface RequestTransportShape<
 /**
  * A long-lived transport that pushes decoded events to subscribers.
  *
- * The shape is supplied by the platform package: it must include `events` and
+ * The shape is supplied by the transport package: it must include `events` and
  * `start` in addition to the base transport fields. The service is provided by
  * the platform layer, so an adapter depends on the semantic role and never on
  * a concrete connection.
@@ -98,7 +98,7 @@ export interface PushTransport<Shape extends TransportRole> extends Context.Serv
 /**
  * Creates the `PushTransport` service key for a platform shape.
  *
- * The shape comes from the platform package, so this key is generic while the
+ * The shape comes from the transport package, so this key is generic while the
  * context id stays stable: one push transport is provided per application.
  */
 export const PushTransport = <Shape extends TransportRole>(): PushTransport<Shape> =>

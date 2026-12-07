@@ -1,4 +1,4 @@
-import { ActionRow, Button, type H } from "@arona/adapter-discord";
+import { ActionRow, Button, type H } from "@arona/discord";
 
 /** First, previous, next, and last page controls. */
 export const Pagination = <Msg>(

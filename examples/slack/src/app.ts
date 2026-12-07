@@ -1,4 +1,4 @@
-import { Actions, Blocks, Button, Divider, Section, Text, component } from "@arona/adapter-slack";
+import { Actions, Blocks, Button, Divider, Section, Text, component } from "@arona/slack";
 import { UiSchema } from "effect/ui";
 import { Schema } from "effect";
 

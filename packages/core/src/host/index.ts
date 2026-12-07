@@ -21,7 +21,7 @@ export interface BotHostOptions {
   /**
    * The platform's maximum interaction id length, when it has one.
    *
-   * The limit lives in the adapter, not core: platforms may differ.
+   * The limit lives in the platform package, not core: platforms may differ.
    */
   readonly maxInteractionIdLength?: number | undefined;
 }

@@ -81,7 +81,7 @@ const resumeAll = Effect.gen(function* () {
 ## Mounting a session
 
 ```ts
-import { mountSessionMessage } from "@arona/adapter-discord";
+import { mountSessionMessage } from "@arona/discord";
 import { FileStore } from "@arona/core/node";
 import { Effect } from "effect";
 
@@ -213,8 +213,8 @@ Endpoint URL. It verifies the Ed25519 signature, answers `PING`, and feeds the
 shared core and session store through `DiscordWorkerClient`:
 
 ```ts
-import { createInteractionsHandler, DiscordRest } from "@arona/adapter-discord";
-import { DiscordWorkerClient } from "@arona/adapter-discord/worker";
+import { createInteractionsHandler, DiscordRest } from "@arona/discord";
+import { DiscordWorkerClient } from "@arona/discord/worker";
 
 const clientLayer = Layer.merge(
   DiscordWorkerClient.layer({
@@ -277,7 +277,7 @@ Keep these constraints in mind:
 - Props must be JSON-serialisable when the store is durable.
 - The file store checks CAS before writing but is not a multi-writer
   transaction. Use a database when several processes share state.
-- The HTTP adapter mounts a fresh root per request and releases session roots
+- The HTTP host mounts a fresh root per request and releases session roots
   afterwards. It assumes one in-flight interaction per process; the store CAS
   prevents corruption, but add a per-session lease for concurrent handlers.
 - `MemoryStore.layer` loses sessions on a cold start. Behind HTTP, use a shared

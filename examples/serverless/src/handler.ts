@@ -1,5 +1,5 @@
 import { FileStore } from "@arona/core/node";
-import { Interactions, bot, layerHttp, transport } from "@arona/adapter-discord";
+import { Interactions, bot, layerHttp, transport } from "@arona/discord";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { Config, Effect, Layer } from "effect";
 import { counter } from "./counter.ts";

@@ -8,10 +8,10 @@ import { createStarlightTypeDocPlugin } from "starlight-typedoc";
 // stable URL (`/reference/<package>/...`) and a failure names the package.
 const packages = [
   { name: "@arona/core", dir: "core" },
-  { name: "@arona/adapter-discord", dir: "adapter-discord" },
-  { name: "@arona/adapter-slack", dir: "adapter-slack" },
-  { name: "@arona/platform-discord", dir: "platform-discord" },
-  { name: "@arona/platform-slack", dir: "platform-slack" },
+  { name: "@arona/discord", dir: "discord" },
+  { name: "@arona/slack", dir: "slack" },
+  { name: "@arona/transport-discord", dir: "transport-discord" },
+  { name: "@arona/transport-slack", dir: "transport-slack" },
   { name: "@arona/store-cloudflare", dir: "store-cloudflare" },
   { name: "@arona/store-sqlite", dir: "store-sqlite" },
   { name: "@arona/deploy-cloudflare", dir: "deploy-cloudflare" },

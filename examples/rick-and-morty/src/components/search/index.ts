@@ -1,5 +1,5 @@
 import { UiSchema } from "effect/ui";
-import { Fragment, component } from "@arona/adapter-discord";
+import { Fragment, component } from "@arona/discord";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { SearchCharacters, type PageMetadata } from "../../queries/characters";
