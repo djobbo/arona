@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
-import { describe, expect, it } from "vite-plus/test";
+import { NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node";
+import { Effect, FileSystem, Layer, Path } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { beforeAll, describe, expect, it } from "@effect/vitest";
 
 /**
  * Repo law as executable checks. Each block replaces prose that used to live in
@@ -9,29 +9,108 @@ import { describe, expect, it } from "vite-plus/test";
  * here, and the prose can stay short.
  */
 
-const root = resolve(import.meta.dirname, "..");
-const read = (path: string) => readFileSync(join(root, path), "utf8");
-const readJson = <A>(path: string): A => JSON.parse(read(path)) as A;
-const exists = (path: string) => existsSync(join(root, path));
+const textExtensions = new Set([
+  ".ts",
+  ".tsx",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".json",
+  ".yaml",
+  ".yml",
+  ".md",
+  ".mdx",
+  ".sql",
+  ".toml",
+  ".css",
+  ".example",
+  ".gitignore",
+]);
 
+interface Snapshot {
+  readonly files: ReadonlySet<string>;
+  readonly contents: ReadonlyMap<string, string>;
+  readonly directories: ReadonlyMap<string, ReadonlyArray<FileSystem.DirectoryEntry>>;
+}
+
+let snapshot: Snapshot;
+
+beforeAll(() =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const files = new Set<string>();
+    const contents = new Map<string, string>();
+    const directories = new Map<string, ReadonlyArray<FileSystem.DirectoryEntry>>();
+    const skipped = new Set(["node_modules", "dist", ".git", ".tmp", ".astro"]);
+
+    const load = (directory: string): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const entries = yield* fs
+          .readDirectoryEntries(directory)
+          .pipe(Effect.orElseSucceed(() => []));
+        directories.set(directory, entries);
+        for (const entry of entries) {
+          const absolute = `${directory}/${entry.name}`;
+          if (entry.type === "Directory") {
+            if (skipped.has(entry.name)) continue;
+            yield* load(absolute);
+            continue;
+          }
+          files.add(absolute);
+          const extension = entry.name.includes(".")
+            ? entry.name.slice(entry.name.lastIndexOf("."))
+            : "";
+          if (textExtensions.has(extension) || entry.name.startsWith(".env")) {
+            const content = yield* fs.readFileString(absolute).pipe(Effect.orElseSucceed(() => ""));
+            contents.set(absolute, content);
+          }
+        }
+      });
+
+    const path = yield* Path.Path;
+    const root = path.resolve(import.meta.dirname, "..");
+    yield* load(root);
+    return { files, contents, directories };
+  }).pipe(
+    Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+    Effect.tap((value) =>
+      Effect.sync(() => {
+        snapshot = value;
+      }),
+    ),
+  ),
+);
+
+const root = Effect.runSync(
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    return path.resolve(import.meta.dirname, "..");
+  }).pipe(Effect.provide(NodePath.layer)),
+);
+const absolute = (file: string) => `${root}/${file}`;
+const read = (file: string) => snapshot.contents.get(absolute(file)) ?? "";
+const readJson = <A>(file: string): A => JSON.parse(read(file)) as A;
+const exists = (file: string) =>
+  snapshot.files.has(absolute(file)) || snapshot.directories.has(absolute(file));
+const readdir = (directory: string) =>
+  (snapshot.directories.get(absolute(directory)) ?? []).map((entry) => entry.name);
+const path = { join: (...parts: string[]) => parts.join("/") };
 const skippedDirectories = new Set(["node_modules", "dist", "templates", ".tmp", ".astro"]);
 
-const walk = (path: string, accept: (file: string) => boolean): Array<string> => {
-  const absolute = join(root, path);
-  if (!existsSync(absolute)) return [];
-  return readdirSync(absolute, { withFileTypes: true }).flatMap((entry) => {
-    if (entry.isDirectory() && skippedDirectories.has(entry.name)) return [];
-    const child = join(path, entry.name);
-    if (entry.isDirectory()) return walk(child, accept);
+const walk = (directory: string, accept: (file: string) => boolean): Array<string> => {
+  if (!exists(directory)) return [];
+  return (snapshot.directories.get(absolute(directory)) ?? []).flatMap((entry) => {
+    if (entry.type === "Directory" && skippedDirectories.has(entry.name)) return [];
+    const child = `${directory}/${entry.name}`;
+    if (entry.type === "Directory") return walk(child, accept);
     return accept(child) ? [child] : [];
   });
 };
-
 const sourceFiles = (packagePath: string) =>
   walk(packagePath, (file) => /\.(ts|tsx)$/.test(file) && !/\.(test|spec)\.(ts|tsx)$/.test(file));
 
 const workspacePackages = () =>
-  ["packages", ...readdirSync(join(root, "packages")).map((name) => `packages/${name}`)]
+  ["packages", ...readdir("packages").map((name) => `packages/${name}`)]
     .filter((path) => exists(`${path}/package.json`))
     .map((path) => ({ path, manifest: readJson<PackageManifest>(`${path}/package.json`) }));
 
@@ -100,7 +179,7 @@ describe("toolchain contract", () => {
     expect(manifest.engines?.node).toMatch(/\^?\d+/);
 
     const forbidden = ["turbo", "turborepo", "tsrs", "lefthook", "@typeonce/effect-machine"];
-    const examples = readdirSync(join(root, "examples"))
+    const examples = readdir("examples")
       .map((name) => `examples/${name}/package.json`)
       .filter(exists);
     const manifests = [
@@ -225,13 +304,13 @@ describe("package boundary contract", () => {
     }
   });
 
-  it("keeps the Cloudflare recipe in the alchemy package", () => {
+  it("keeps the Cloudflare recipe in the deploy package", () => {
     for (const packagePath of [
       "packages",
-      ...readdirSync(join(root, "packages")).map((name) => `packages/${name}`),
+      ...readdir("packages").map((name) => `packages/${name}`),
     ]) {
       for (const file of sourceFiles(`${packagePath}/src`)) {
-        if (file.includes("platform-discord-alchemy")) continue;
+        if (file.includes("deploy-cloudflare")) continue;
         expect(
           read(file),
           `${file} must not import alchemy outside the recipe package`,
@@ -263,15 +342,15 @@ describe("package boundary contract", () => {
 });
 
 describe("source policy contract", () => {
-  const productionFiles = [
-    ...readdirSync(join(root, "packages")).flatMap((name) => sourceFiles(`packages/${name}/src`)),
-    ...readdirSync(join(root, "examples")).flatMap((name) => sourceFiles(`examples/${name}/src`)),
+  const productionFiles = () => [
+    ...readdir("packages").flatMap((name) => sourceFiles(`packages/${name}/src`)),
+    ...readdir("examples").flatMap((name) => sourceFiles(`examples/${name}/src`)),
   ];
 
   it("has no type escape hatches in production source", () => {
     const escape = /\bas (any|unknown|never)\b|as unknown as/;
     const suppression = /@ts-(ignore|expect-error)/;
-    for (const file of productionFiles) {
+    for (const file of productionFiles()) {
       const source = read(file);
       const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
       const match = escape.exec(code) ?? suppression.exec(source);
@@ -284,7 +363,7 @@ describe("source policy contract", () => {
   });
 
   it("has no hand-written tagged-union discriminants in production source", () => {
-    for (const file of productionFiles) {
+    for (const file of productionFiles()) {
       const source = read(file);
       expect(source, `${file} declares a _tag literal; use a native tagged union`).not.toMatch(
         /_tag\s*:\s*["']/,
@@ -296,7 +375,7 @@ describe("source policy contract", () => {
   });
 
   it("keeps production code Effect-native", () => {
-    for (const file of productionFiles) {
+    for (const file of productionFiles()) {
       const source = read(file);
       if (ignoredByDirective(source, "effect-native-apis-only")) continue;
       expect(source, `${file} uses async; compose with Effect`).not.toMatch(/(?<![\w.])async\b/);
@@ -306,7 +385,7 @@ describe("source policy contract", () => {
   });
 
   it("hosts every lifecycle through @xstate/effect and tests it", () => {
-    for (const file of walk("packages", (path) => /\.ts$/.test(path))) {
+    for (const file of walk("packages", (path) => path.endsWith(".ts"))) {
       const source = read(file);
       expect(source, `${file} must not bypass @xstate/effect with createActor`).not.toMatch(
         /\bcreateActor\(/,
@@ -314,7 +393,7 @@ describe("source policy contract", () => {
       expect(source, `${file} must not step a machine by hand`).not.toMatch(/\.toStep\(\)/);
       if (!source.includes("createMachine(")) continue;
       const directory = file.slice(0, file.lastIndexOf("/"));
-      const tested = walk(directory, (path) => /\.test\.ts$/.test(path)).some((test) => {
+      const tested = walk(directory, (path) => path.endsWith(".test.ts")).some((test) => {
         const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.ts$/, "");
         return read(test).includes(name) || read(test).includes("Machine");
       });
@@ -324,27 +403,23 @@ describe("source policy contract", () => {
 });
 
 describe("script contract", () => {
-  const scriptDirectories = [
-    "scripts",
-    "eval",
-    "specs",
-    ...readdirSync(join(root, "packages")).map((name) => `packages/${name}/scripts`),
-  ];
-  const scriptFiles = scriptDirectories
-    .flatMap((directory) => walk(directory, () => true))
-    .filter(
-      (file) =>
-        /\.(ts|tsx|js|mjs|cjs|sh|bash|py|rb|zsh)$/.test(file) && !/\.(test|spec)\.tsx?$/.test(file),
-    );
+  const scriptFiles = () =>
+    ["scripts", "eval", "specs", ...readdir("packages").map((name) => `packages/${name}/scripts`)]
+      .flatMap((directory) => walk(directory, () => true))
+      .filter(
+        (file) =>
+          /\.(ts|tsx|js|mjs|cjs|sh|bash|py|rb|zsh)$/.test(file) &&
+          !/\.(test|spec)\.tsx?$/.test(file),
+      );
 
   it("keeps repo scripts in TypeScript", () => {
-    for (const file of scriptFiles) {
+    for (const file of scriptFiles()) {
       expect(file, `${file} must be a TypeScript script`).toMatch(/\.tsx?$/);
     }
   });
 
   it("uses Effect modules instead of Node builtins in scripts", () => {
-    for (const file of scriptFiles) {
+    for (const file of scriptFiles()) {
       const source = read(file);
       if (ignoredByDirective(source, "effect-native-apis-only")) continue;
       const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
@@ -361,7 +436,7 @@ describe("script contract", () => {
   });
 
   it("keeps published bin files as thin Effect shims", () => {
-    const bins = readdirSync(join(root, "packages")).flatMap((name) =>
+    const bins = readdir("packages").flatMap((name) =>
       walk(`packages/${name}/bin`, (file) => file.endsWith(".js")),
     );
     for (const file of bins) {
@@ -378,20 +453,25 @@ describe("script contract", () => {
 });
 
 describe("repository hygiene contract", () => {
-  it("never tracks generated output, secrets, or local stores", () => {
-    const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" })
-      .split("\0")
-      .filter(Boolean);
-    const forbidden = tracked.filter(
-      (path) =>
-        /(^|\/)(dist|node_modules|\.tmp|\.agent_sources)\//.test(path) ||
-        (/(^|\/)\.env(\.|$)/.test(path) && !path.endsWith(".env.example")) ||
-        path.endsWith("traits.sqlite"),
-    );
-    expect(forbidden).toEqual([]);
-    const ignore = read(".gitignore");
-    for (const entry of ["dist", ".env", ".tmp"]) expect(ignore).toContain(entry);
-  });
+  it.effect("never tracks generated output, secrets, or local stores", () =>
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const tracked = (yield* spawner.string(
+        ChildProcess.make("git", ["ls-files", "-z"], { cwd: root }),
+      ))
+        .split("\0")
+        .filter(Boolean);
+      const forbidden = tracked.filter(
+        (path) =>
+          /(^|\/)(dist|node_modules|\.tmp|\.agent_sources)\//.test(path) ||
+          (/(^|\/)\.env(\.|$)/.test(path) && !path.endsWith(".env.example")) ||
+          path.endsWith("traits.sqlite"),
+      );
+      expect(forbidden).toEqual([]);
+      const ignore = read(".gitignore");
+      for (const entry of ["dist", ".env", ".tmp"]) expect(ignore).toContain(entry);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
 
 // A/B/C text ablations run the same code with different text; the budget test

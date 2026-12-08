@@ -1,51 +1,48 @@
-import type { SlackActionMiddlewareArgs, SlackEventMiddlewareArgs } from "@slack/bolt";
-import type { Duration, Effect } from "effect";
+import type { Effect } from "effect";
+import type { Duration } from "effect";
 import type { KnownBlock } from "@slack/types";
-import type { ChatPostMessageResponse, ChatUpdateResponse } from "@slack/web-api";
+import type { SlackApiResponse, SlackError } from "./transport";
+import type { SlackActionPayload } from "./transport";
 
-/** A Slack message event as received from Bolt. */
-export type SlackMessageEvent = SlackEventMiddlewareArgs<"message">["message"];
+export type { SlackActionPayload, SlackApiResponse };
+
+/** The Block Kit block type Arona serializes. */
+export type SlackBlock = KnownBlock;
 
 /** The part of a Slack message the renderer replies to. */
 export interface SlackMessageRef {
   readonly channel: string;
   readonly ts: string;
-  readonly thread_ts?: string;
+  readonly thread_ts?: string | undefined;
 }
-
-/** The payload a Slack button handler receives. */
-export type SlackActionPayload = SlackActionMiddlewareArgs;
-
-/** A Slack Block Kit block. */
-export type SlackBlock = KnownBlock;
 
 /** The subset of a Slack message the message lifecycle needs. */
 export interface SlackMessage {
   readonly channel: string;
   readonly ts: string;
-  readonly raw: ChatPostMessageResponse;
-}
-
-/** The minimal Web API surface the Slack target uses. */
-export interface SlackWebClientShape {
-  readonly chat: {
-    postMessage(request: SlackPostMessageRequest): Effect.Effect<ChatPostMessageResponse, unknown>;
-    update(request: SlackUpdateRequest): Effect.Effect<ChatUpdateResponse, unknown>;
-  };
+  readonly raw: SlackApiResponse;
 }
 
 export interface SlackPostMessageRequest {
   readonly channel: string;
-  readonly thread_ts?: string;
-  readonly blocks: KnownBlock[];
-  readonly text?: string;
+  readonly thread_ts?: string | undefined;
+  readonly blocks: ReadonlyArray<SlackBlock>;
+  readonly text?: string | undefined;
 }
 
 export interface SlackUpdateRequest {
   readonly channel: string;
   readonly ts: string;
-  readonly blocks: KnownBlock[];
-  readonly text?: string;
+  readonly blocks: ReadonlyArray<SlackBlock>;
+  readonly text?: string | undefined;
+}
+
+/** The minimal Web API surface the Slack target uses. */
+export interface SlackWebClientShape {
+  readonly chat: {
+    postMessage(request: SlackPostMessageRequest): Effect.Effect<SlackApiResponse, SlackError>;
+    update(request: SlackUpdateRequest): Effect.Effect<SlackApiResponse, SlackError>;
+  };
 }
 
 export interface MessageRenderOptions {

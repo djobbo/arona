@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { Telemetry, configFromEnv, layer, withSpan } from "./telemetry";
 
 class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
@@ -91,60 +91,56 @@ describe("configFromEnv", () => {
 });
 
 describe("telemetry layers", () => {
-  it("runs spans and effects when exporters are disabled", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const value = yield* withSpan(Effect.succeed(42), "test.operation", {
-          attributes: { "messaging.system": "test" },
-        });
-        expect(value).toBe(42);
-        yield* Telemetry.count("test.counter", 1, { result: "ok" });
-        yield* Telemetry.histogram("test.histogram", 5, { result: "ok" });
-      }).pipe(Effect.provide(layer({ enabled: false }))),
-    ));
+  it.effect("runs spans and effects when exporters are disabled", () =>
+    Effect.gen(function* () {
+      const value = yield* withSpan(Effect.succeed(42), "test.operation", {
+        attributes: { "messaging.system": "test" },
+      });
+      expect(value).toBe(42);
+      yield* Telemetry.count("test.counter", 1, { result: "ok" });
+      yield* Telemetry.histogram("test.histogram", 5, { result: "ok" });
+    }).pipe(Effect.provide(layer({ enabled: false }))),
+  );
 
-  it("propagates span failures", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const error = yield* Effect.flip(
-          withSpan(Effect.fail(new TestFailure({ message: "boom" })), "test.failure"),
-        );
-        expect(error.message).toBe("boom");
-      }),
-    ));
+  it.effect("propagates span failures", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        withSpan(Effect.fail(new TestFailure({ message: "boom" })), "test.failure"),
+      );
+      expect(error.message).toBe("boom");
+    }),
+  );
 
-  it("flushes when no exporter layer is present", () => Effect.runPromise(Telemetry.flush));
+  it.effect("flushes when no exporter layer is present", () => Telemetry.flush);
 
-  it("prints finished spans to the console", () => {
+  it.effect("prints finished spans to the console", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    return Effect.runPromise(
-      withSpan(
-        withSpan(Effect.succeed(1), "console.child", {
-          attributes: { "messaging.system": "test" },
+    return withSpan(
+      withSpan(Effect.succeed(1), "console.child", {
+        attributes: { "messaging.system": "test" },
+      }),
+      "console.parent",
+    ).pipe(
+      Effect.provide(
+        layer({
+          console: true,
+          traces: true,
+          metrics: false,
+          logs: false,
         }),
-        "console.parent",
-      ).pipe(
-        Effect.provide(
-          layer({
-            console: true,
-            traces: true,
-            metrics: false,
-            logs: false,
-          }),
-        ),
-        Effect.ensuring(
-          Effect.sync(() => {
-            const lines = log.mock.calls.map((call) => String(call[0]));
-            expect(
-              lines.some(
-                (line) => line.includes("console.child") && line.includes("messaging.system=test"),
-              ),
-            ).toBe(true);
-            expect(lines.some((line) => line.includes("console.parent"))).toBe(true);
-            expect(lines.some((line) => line.includes("  ✔ console.child"))).toBe(true);
-            log.mockRestore();
-          }),
-        ),
+      ),
+      Effect.ensuring(
+        Effect.sync(() => {
+          const lines = log.mock.calls.map((call) => String(call[0]));
+          expect(
+            lines.some(
+              (line) => line.includes("console.child") && line.includes("messaging.system=test"),
+            ),
+          ).toBe(true);
+          expect(lines.some((line) => line.includes("console.parent"))).toBe(true);
+          expect(lines.some((line) => line.includes("  ✔ console.child"))).toBe(true);
+          log.mockRestore();
+        }),
       ),
     );
   });

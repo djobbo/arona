@@ -27,11 +27,13 @@ The stack creates:
 
 - a D1 database (`src/resources.ts`) with the migrations from `packages/store-cloudflare/migrations`
 - a KV namespace (`src/resources.ts`) for optional caching
-- a Worker declared by `Worker` from `@arona/platform-discord-alchemy` in `src/worker.ts`
+- a Worker declared by `Worker` from `@arona/deploy-cloudflare` in `src/worker.ts`
 
-`Worker` binds D1/KV, constructs a `DiscordWorkerClient`
-at Worker start, and exposes the HTTP interaction fetch handler. There is no
-hand-written Worker module to keep in sync.
+`Worker` binds D1/KV and passes them to the `layer` callback. `src/worker.ts`
+builds the `DiscordWorkerClient` and the HTTP interactions handler on top of
+those resources, so there is no hand-written Worker module to keep in sync. The
+same deployment package serves Slack's HTTP client; only the layer and request
+handler change.
 
 After deploy, set the printed Worker URL (the `/` route) as the Discord
 application's Interactions Endpoint URL. Gateway and HTTP interactions are

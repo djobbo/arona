@@ -4,8 +4,8 @@ import type { Renderer } from "effect/ui";
 /**
  * A platform-neutral node in a rendered bot tree.
  *
- * Discord and Slack both use mutable trees that the renderer owns. Keeping the
- * shape here means both hosts share the same node semantics and the same
+ * Bot platforms use mutable trees that the renderer owns. Keeping the
+ * shape here means every host shares the same node semantics and the same
  * interaction bookkeeping.
  */
 export class BotNode {

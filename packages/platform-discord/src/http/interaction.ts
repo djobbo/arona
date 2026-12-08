@@ -1,12 +1,13 @@
 // fallow-ignore-file unused-class-member -- public REST interaction surface
-import * as Ix from "dfx/Helpers/interactions";
-import * as dfx from "dfx/types";
-import { MessageFlags } from "dfx/types";
+import * as Ix from "../transport/helpers";
+import * as dfx from "../transport/types";
+import { MessageFlags } from "../transport/types";
 import { Effect, Option, Predicate, Ref } from "effect";
 import type { InteractionsClientShape } from "../client/core";
 import { DiscordMessageError } from "../errors";
 import {
   DiscordInteractionKind,
+  type DiscordAttachment,
   type DiscordChannel,
   type DiscordInteraction,
   type DiscordInteractionKind as DiscordInteractionKindValue,
@@ -126,19 +127,21 @@ export class RestModalFields {
     return this.#field(customId)?.values ?? [];
   }
 
-  getSelectedUsers(customId: string, _required?: boolean): MapOf<unknown> {
+  #selected(customId: string, collection: string): MapOf<unknown> {
     const ids = this.#field(customId)?.values ?? [];
-    return mapOfIds(ids, this.#data.resolved?.["users"] as Record<string, unknown> | undefined);
+    return mapOfIds(ids, this.#data.resolved?.[collection] as Record<string, unknown> | undefined);
+  }
+
+  getSelectedUsers(customId: string, _required?: boolean): MapOf<unknown> {
+    return this.#selected(customId, "users");
   }
 
   getSelectedRoles(customId: string, _required?: boolean): MapOf<unknown> {
-    const ids = this.#field(customId)?.values ?? [];
-    return mapOfIds(ids, this.#data.resolved?.["roles"] as Record<string, unknown> | undefined);
+    return this.#selected(customId, "roles");
   }
 
   getSelectedChannels(customId: string, _required?: boolean): MapOf<unknown> {
-    const ids = this.#field(customId)?.values ?? [];
-    return mapOfIds(ids, this.#data.resolved?.["channels"] as Record<string, unknown> | undefined);
+    return this.#selected(customId, "channels");
   }
 
   getSelectedMentionables(customId: string): {
@@ -180,11 +183,7 @@ export class RestModalFields {
   }
 
   getUploadedFiles(customId: string, _required?: boolean): MapOf<unknown> {
-    const ids = this.#field(customId)?.values ?? [];
-    return mapOfIds(
-      ids,
-      this.#data.resolved?.["attachments"] as Record<string, unknown> | undefined,
-    );
+    return this.#selected(customId, "attachments");
   }
 }
 
@@ -246,12 +245,12 @@ export class RestOptions {
     return id === null ? null : (values?.[id] ?? { id });
   }
 
-  getUser(name: string): import("../model").DiscordUser | null {
-    return this.#resolvedValue(name, "users") as import("../model").DiscordUser | null;
+  getUser(name: string): DiscordUser | null {
+    return this.#resolvedValue(name, "users") as DiscordUser | null;
   }
 
-  getChannel(name: string): import("../model").DiscordChannel | null {
-    return this.#resolvedValue(name, "channels") as import("../model").DiscordChannel | null;
+  getChannel(name: string): DiscordChannel | null {
+    return this.#resolvedValue(name, "channels") as DiscordChannel | null;
   }
 
   getRole(name: string): unknown {
@@ -269,8 +268,8 @@ export class RestOptions {
     return { id };
   }
 
-  getAttachment(name: string): import("../model").DiscordAttachment | null {
-    return this.#resolvedValue(name, "attachments") as import("../model").DiscordAttachment | null;
+  getAttachment(name: string): DiscordAttachment | null {
+    return this.#resolvedValue(name, "attachments") as DiscordAttachment | null;
   }
 
   getSubcommand(_required?: boolean): string | null {

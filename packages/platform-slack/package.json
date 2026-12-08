@@ -1,7 +1,7 @@
 {
   "name": "@arona/platform-slack",
   "version": "0.0.3",
-  "description": "Slack platform host for Arona",
+  "description": "Slack Block Kit UI host for Arona",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -21,6 +21,30 @@
     "./testing": {
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js"
+    },
+    "./transport": {
+      "types": "./dist/transport.d.ts",
+      "import": "./dist/transport.js"
+    },
+    "./transport/types": {
+      "types": "./dist/transport-types.d.ts",
+      "import": "./dist/transport-types.js"
+    },
+    "./transport/web-api": {
+      "types": "./dist/transport-web-api.d.ts",
+      "import": "./dist/transport-web-api.js"
+    },
+    "./transport/socket-mode": {
+      "types": "./dist/transport-socket-mode.d.ts",
+      "import": "./dist/transport-socket-mode.js"
+    },
+    "./transport/http": {
+      "types": "./dist/transport-http.d.ts",
+      "import": "./dist/transport-http.js"
+    },
+    "./transport/testing": {
+      "types": "./dist/transport-testing.d.ts",
+      "import": "./dist/transport-testing.js"
     }
   },
   "scripts": {
@@ -32,13 +56,11 @@
   },
   "dependencies": {
     "@arona/core": "workspace:*",
-    "@slack/bolt": "catalog:",
     "@slack/types": "catalog:",
-    "@slack/web-api": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@types/express": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@types/node": "catalog:",
     "fast-check": "catalog:",
     "vite-plus": "catalog:"

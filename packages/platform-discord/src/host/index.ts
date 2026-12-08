@@ -46,6 +46,9 @@ const interactiveTags = new Set([
   "fileUpload",
 ]);
 
+/** Discord rejects a `custom_id` longer than 100 characters. */
+const MAX_CUSTOM_ID_LENGTH = 100;
+
 export interface DiscordHostOptions {
   /** Prefix for generated ids. Tests can pass a deterministic value. */
   readonly prefix?: string | undefined;
@@ -99,6 +102,7 @@ export class DiscordHost extends BaseBotHost {
       name: "discord",
       ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
       interactiveTags,
+      maxInteractionIdLength: MAX_CUSTOM_ID_LENGTH,
     });
     this.#onCommit = options.onCommit;
     this.#onCommitError = options.onCommitError;
@@ -316,27 +320,7 @@ export type DiscordHostLayerOptions = Omit<DiscordHostOptions, "onCommit" | "onC
 export function create(
   target: DiscordMessageTarget,
   options: DiscordHostLayerOptions,
-): DiscordHost {
-  return new DiscordHost({
-    ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
-    onCommit: (snapshot) => target.queue(snapshot),
-    onCommitError: (message) =>
-      target.fail(
-        messageTargetError(message, new Error(message), MessageErrorCode.send, MessageRepair.send),
-      ),
-  });
-}
-
-/** Creates a host for rendering one snapshot without a live target. */
-export function createCapture(wire: DiscordWire): DiscordHost {
-  return new DiscordHost({}, wire);
-}
-
-/** Creates a host for a specific wire; used by the Worker renderer. */
-export function createWithWire(
-  target: DiscordMessageTarget,
-  wire: DiscordWire,
-  options: DiscordHostLayerOptions = {},
+  wire: DiscordWire = nodeWire,
 ): DiscordHost {
   return new DiscordHost(
     {
@@ -355,3 +339,15 @@ export function createWithWire(
     wire,
   );
 }
+
+/** Creates a host for rendering one snapshot without a live target. */
+export function createCapture(wire: DiscordWire): DiscordHost {
+  return new DiscordHost({}, wire);
+}
+
+/** Creates a host for a specific wire; used by the Worker renderer. */
+export const createWithWire = (
+  target: DiscordMessageTarget,
+  wire: DiscordWire,
+  options: DiscordHostLayerOptions = {},
+): DiscordHost => create(target, options, wire);

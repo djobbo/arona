@@ -3,7 +3,7 @@ import type { Renderer, View } from "effect/ui";
 import { Duration, Effect, Latch } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { BotNode } from "../message/node";
-import { encodeInteractionId, MAX_INTERACTION_ID_LENGTH } from "../session";
+import { encodeInteractionId } from "../session";
 
 /** The session an Arona host stamps onto its generated interaction ids. */
 export interface HostSession {
@@ -12,12 +12,18 @@ export interface HostSession {
 }
 
 export interface BotHostOptions {
-  /** The vocabulary name this host renders, such as `discord` or `slack`. */
+  /** The vocabulary name this host renders. */
   readonly name: string;
   /** Prefix for generated ids. Tests can pass a deterministic value. */
   readonly prefix?: string;
   /** Tags that receive a generated interaction id when they are created. */
   readonly interactiveTags?: ReadonlySet<string>;
+  /**
+   * The platform's maximum interaction id length, when it has one.
+   *
+   * The limit lives in the platform package, not core: platforms may differ.
+   */
+  readonly maxInteractionIdLength?: number | undefined;
 }
 
 /**
@@ -31,11 +37,12 @@ export class BotHost implements Renderer.Host<BotNode> {
   readonly elements: ReadonlyArray<string>;
   readonly controlled: ReadonlySet<string> = new Set();
   readonly runsMounts = true;
-  /** The platform this host serializes for, such as `discord` or `slack`. */
+  /** The platform this host serializes for. */
   readonly platform: string;
 
   protected readonly prefix: string;
   readonly #interactiveTags: ReadonlySet<string>;
+  readonly #maxInteractionIdLength: number | undefined;
   #counter = 0;
   #session: HostSession | null = null;
   #commits = 0;
@@ -52,6 +59,7 @@ export class BotHost implements Renderer.Host<BotNode> {
     this.elements = [options.name];
     this.container = new BotNode("#root", `${this.prefix}-root`);
     this.#interactiveTags = options.interactiveTags ?? new Set();
+    this.#maxInteractionIdLength = options.maxInteractionIdLength;
   }
 
   protected nextId(): string {
@@ -92,8 +100,9 @@ export class BotHost implements Renderer.Host<BotNode> {
       const explicit = node.explicitCustomId;
       if (this.#session === null) {
         const customId = explicit ?? node.id;
-        if (customId.length > MAX_INTERACTION_ID_LENGTH) {
-          return `Interaction id for <${node.tag}> is ${customId.length} characters; the limit is ${MAX_INTERACTION_ID_LENGTH}`;
+        const limit = this.#maxInteractionIdLength;
+        if (limit !== undefined && customId.length > limit) {
+          return `Interaction id for <${node.tag}> is ${customId.length} characters; the limit is ${limit}`;
         }
         if (keys.has(customId)) {
           return `Duplicate interaction id "${customId}"`;
@@ -111,8 +120,9 @@ export class BotHost implements Renderer.Host<BotNode> {
       }
       keys.add(key);
       const customId = encodeInteractionId(this.#session.id, this.#session.version, key);
-      if (customId.length > MAX_INTERACTION_ID_LENGTH) {
-        return `Interaction id for <${node.tag}> is ${customId.length} characters; the limit is ${MAX_INTERACTION_ID_LENGTH}`;
+      const limit = this.#maxInteractionIdLength;
+      if (limit !== undefined && customId.length > limit) {
+        return `Interaction id for <${node.tag}> is ${customId.length} characters; the limit is ${limit}`;
       }
       node.customId = customId;
     }

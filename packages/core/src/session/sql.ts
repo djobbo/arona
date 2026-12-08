@@ -194,7 +194,7 @@ export const applySqlSessionSchema = (
 /**
  * The session store for a SQLite-compatible Effect SQL client.
  *
- * SQLite and D1 share the same compiler and placeholders, so both adapters get
+ * SQLite and D1 share the same compiler and placeholders, so both stores get
  * the same compare-and-swap, pagination and lease rules from this one
  * implementation.
  */

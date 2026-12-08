@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import type { InteractionsClientShape } from "../client/core";
 import { DiscordRestError, type DiscordRestShape } from "../rest";
 import {
@@ -90,63 +90,67 @@ describe("interaction acknowledgment", () => {
     expect(ModalStep.$is("Rejected")(blocked)).toBe(true);
   });
 
-  it("publishes one inline response when the same reply effect runs again", async () => {
-    const responses: DiscordInteractionResponse[] = [];
-    const calls: string[] = [];
-    const interaction = new RestInteraction({
-      raw: {
-        id: "interaction",
-        application_id: "app",
-        type: 2,
-        token: "token",
-        channel_id: "channel",
-      },
-      client: client,
-      rest: rest(calls),
-      mode: "inline",
-      respond: (response) =>
-        Effect.sync(() => {
-          responses.push(response);
-        }),
-    });
-    const reply = interaction.reply({ content: "hello" });
+  it.effect("publishes one inline response when the same reply effect runs again", () =>
+    Effect.gen(function* () {
+      const responses: DiscordInteractionResponse[] = [];
+      const calls: string[] = [];
+      const interaction = new RestInteraction({
+        raw: {
+          id: "interaction",
+          application_id: "app",
+          type: 2,
+          token: "token",
+          channel_id: "channel",
+        },
+        client: client,
+        rest: rest(calls),
+        mode: "inline",
+        respond: (response) =>
+          Effect.sync(() => {
+            responses.push(response);
+          }),
+      });
+      const reply = interaction.reply({ content: "hello" });
 
-    expect(interaction.replied).toBe(false);
-    expect(interaction.deferred).toBe(false);
+      expect(interaction.replied).toBe(false);
+      expect(interaction.deferred).toBe(false);
 
-    await Effect.runPromise(reply);
-    expect(interaction.replied).toBe(true);
-    expect(responses).toEqual([
-      { type: InteractionResponseType.channelMessage, data: { content: "hello" } },
-    ]);
+      yield* reply;
+      expect(interaction.replied).toBe(true);
+      expect(responses).toEqual([
+        { type: InteractionResponseType.channelMessage, data: { content: "hello" } },
+      ]);
 
-    await Effect.runPromise(Effect.all([reply, reply], { concurrency: "unbounded" }));
-    expect(responses).toHaveLength(1);
-    expect(calls).toEqual(["followUp", "followUp"]);
-  });
+      yield* Effect.all([reply, reply], { concurrency: "unbounded" });
+      expect(responses).toHaveLength(1);
+      expect(calls).toEqual(["followUp", "followUp"]);
+    }),
+  );
 
-  it("edits the original message when the handler already deferred", async () => {
-    const calls: string[] = [];
-    const interaction = new RestInteraction({
-      raw: {
-        id: "interaction",
-        application_id: "app",
-        type: 2,
-        token: "token",
-      },
-      client,
-      rest: rest(calls),
-      mode: "deferred",
-      initialResponseSent: true,
-      respond: () => Effect.die("deferred interactions do not buffer a body"),
-    });
+  it.effect("edits the original message when the handler already deferred", () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const interaction = new RestInteraction({
+        raw: {
+          id: "interaction",
+          application_id: "app",
+          type: 2,
+          token: "token",
+        },
+        client,
+        rest: rest(calls),
+        mode: "deferred",
+        initialResponseSent: true,
+        respond: () => Effect.die("deferred interactions do not buffer a body"),
+      });
 
-    expect(interaction.deferred).toBe(true);
-    expect(interaction.replied).toBe(false);
-    await Effect.runPromise(interaction.send({ content: "later" }));
-    expect(calls).toEqual(["editOriginal"]);
-    expect(interaction.replied).toBe(false);
-  });
+      expect(interaction.deferred).toBe(true);
+      expect(interaction.replied).toBe(false);
+      yield* interaction.send({ content: "later" });
+      expect(calls).toEqual(["editOriginal"]);
+      expect(interaction.replied).toBe(false);
+    }),
+  );
 });
 
 const client: InteractionsClientShape = {

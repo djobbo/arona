@@ -1,7 +1,7 @@
 import { BotNode } from "@arona/core";
 import type { KnownBlock } from "@slack/types";
 import fc from "fast-check";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { serializeBlocks } from "./index";
 
 /**

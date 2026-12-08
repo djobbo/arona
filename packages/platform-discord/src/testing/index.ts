@@ -103,7 +103,7 @@ export const findButtonCustomId = (payload: unknown): string => {
   return customId;
 };
 
-export type FakeButtonInteraction = import("../model").DiscordInteraction & {
+export type FakeButtonInteraction = DiscordInteraction & {
   readonly deferredUpdates: ReadonlyArray<unknown>;
   deferred: boolean;
 };

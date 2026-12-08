@@ -1,4 +1,4 @@
-import * as dfx from "dfx/types";
+import * as dfx from "./transport/types";
 import { Data, type DateTime, type Effect } from "effect";
 import type { DiscordMessageError } from "./errors";
 
@@ -37,6 +37,10 @@ export const Intent = {
 } as const;
 
 export type Intent = (typeof Intent)[keyof typeof Intent];
+
+/** Combines a bitfield or a list of intent bits into one bitfield. */
+export const intentsOf = (intents: number | ReadonlyArray<number>): number =>
+  typeof intents === "number" ? intents : intents.reduce((mask, bit) => mask | bit, 0);
 
 export interface DiscordUser {
   readonly id: Snowflake;
@@ -152,7 +156,7 @@ export interface DiscordInteraction {
   readonly client?: unknown;
   readonly commandName?: string | undefined;
   readonly customId?: string | undefined;
-  /** Present once the adapter has decoded the payload. */
+  /** Present once the client has decoded the payload. */
   readonly kind?: DiscordInteractionKind | undefined;
   readonly values: ReadonlyArray<string>;
   readonly users?: { firstKey(): string | undefined } | undefined;

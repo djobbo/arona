@@ -6,8 +6,6 @@ import { LEASE_FREE, LeaseState, type Lease } from "../state-machine";
 
 /** The prefix that marks an Arona interaction id. */
 export const INTERACTION_ID_PREFIX = "ar1";
-/** Discord rejects a `custom_id` longer than this. */
-export const MAX_INTERACTION_ID_LENGTH = 100;
 
 /** Where a resumed message lives on the platform. */
 export const SessionMessageRef = Schema.Struct({
@@ -297,7 +295,7 @@ export const makeSessionId = (): string =>
   SecureRandom.uuidV4Unsafe().replaceAll("-", "").slice(0, 16).toLowerCase();
 
 /**
- * Builds the id Arona sends as a Discord `custom_id`.
+ * Builds the id Arona sends to the platform for one interactive node.
  *
  * The session and version let a cold process find the record before it has
  * rendered anything. `key` stays the author's custom id, or `a<n>` for an

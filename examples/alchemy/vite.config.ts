@@ -1,31 +1,35 @@
-import path from "node:path";
 import { defineConfig } from "vite-plus";
 
-const root = path.resolve(__dirname, "../..");
+const root = new URL("../..", import.meta.url);
+const at = (file: string) => new URL(file, root).pathname;
 
 export default defineConfig({
   resolve: {
     alias: {
-      "@arona/platform-discord/worker": path.resolve(
-        root,
-        "packages/platform-discord/src/worker/index.ts",
+      "@arona/platform-discord/transport/types": at(
+        "packages/platform-discord/src/transport/types.ts",
       ),
-      "@arona/platform-discord/testing": path.resolve(
-        root,
-        "packages/platform-discord/src/testing/index.ts",
+      "@arona/platform-discord/transport/gateway": at(
+        "packages/platform-discord/src/transport/gateway.ts",
       ),
-      "@arona/platform-discord": path.resolve(root, "packages/platform-discord/src/index.ts"),
-      "@arona/store-cloudflare/migrations": path.resolve(
-        root,
-        "packages/store-cloudflare/src/migrations.ts",
+      "@arona/platform-discord/transport/rest": at(
+        "packages/platform-discord/src/transport/rest.ts",
       ),
-      "@arona/store-cloudflare": path.resolve(root, "packages/store-cloudflare/src/index.ts"),
-      "@arona/platform-discord-alchemy": path.resolve(
-        root,
-        "packages/platform-discord-alchemy/src/index.ts",
+      "@arona/platform-discord/transport/signature": at(
+        "packages/platform-discord/src/transport/signature.ts",
       ),
-      "@arona/core/node": path.resolve(root, "packages/core/src/session/node.ts"),
-      "@arona/core": path.resolve(root, "packages/core/src/index.ts"),
+      "@arona/platform-discord/transport/helpers": at(
+        "packages/platform-discord/src/transport/helpers.ts",
+      ),
+      "@arona/platform-discord/transport": at("packages/platform-discord/src/transport/index.ts"),
+      "@arona/platform-discord/worker": at("packages/platform-discord/src/worker/index.ts"),
+      "@arona/platform-discord/testing": at("packages/platform-discord/src/testing/index.ts"),
+      "@arona/platform-discord": at("packages/platform-discord/src/index.ts"),
+      "@arona/store-cloudflare/migrations": at("packages/store-cloudflare/src/migrations.ts"),
+      "@arona/store-cloudflare": at("packages/store-cloudflare/src/index.ts"),
+      "@arona/deploy-cloudflare": at("packages/deploy-cloudflare/src/index.ts"),
+      "@arona/core/node": at("packages/core/src/session/node.ts"),
+      "@arona/core": at("packages/core/src/index.ts"),
     },
   },
   test: {

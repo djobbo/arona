@@ -28,7 +28,7 @@ import type { DiscordInteraction, DiscordMessage } from "../model";
 import type { DiscordMessageRoot } from "../host/root";
 import { type DiscordMessageTarget, makeDiscordMessageTarget, MessageTarget } from "../host/target";
 import { BuildId } from "../build";
-import type { InteractionRef, MessageRenderOptions } from "../types";
+import type { InteractionRef, MessageRenderOptions, MessageSnapshot } from "../types";
 import type { DiscordWire } from "../wire";
 
 /** Rendering options shared by the gateway and Worker profiles. */
@@ -101,7 +101,7 @@ export const mountMessageWith = <
   return mountBotMessage<
     DiscordHost,
     DiscordMessage,
-    import("../types").MessageSnapshot,
+    MessageSnapshot,
     DiscordInteraction,
     Props,
     LayerR,
@@ -381,7 +381,7 @@ export const mountSessionMessageWith = <
     const { message, root } = yield* mountBotMessage<
       DiscordHost,
       DiscordMessage,
-      import("../types").MessageSnapshot,
+      MessageSnapshot,
       DiscordInteraction,
       Props,
       LayerR,
@@ -424,3 +424,45 @@ export const mountSessionMessageWith = <
     const stored = yield* Ref.get(cursor);
     return { message, root, session: stored } satisfies SessionMountResult;
   });
+
+/** Binds `mountMessageWith` to a wire, so each entry point only exposes the wire it uses. */
+export const mountMessageOn =
+  (wire: DiscordWire) =>
+  <
+    Name extends string,
+    Props,
+    Model,
+    Msg,
+    Events,
+    R,
+    V extends View.Elements,
+    LayerR = never,
+    LayerE = never,
+  >(
+    ref: InteractionRef,
+    component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
+    props: Props,
+    options: MountWireOptions<LayerR, LayerE> = {},
+  ) =>
+    mountMessageWith(wire, ref, component, props, options);
+
+/** Binds `mountSessionMessageWith` to a wire. */
+export const mountSessionMessageOn =
+  (wire: DiscordWire) =>
+  <
+    Name extends string,
+    Props,
+    Model,
+    Msg,
+    Events,
+    R,
+    V extends View.Elements,
+    LayerR = never,
+    LayerE = never,
+  >(
+    ref: InteractionRef,
+    component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
+    props: Props,
+    options: SessionMountOptions<LayerR, LayerE>,
+  ) =>
+    mountSessionMessageWith(wire, ref, component, props, options);

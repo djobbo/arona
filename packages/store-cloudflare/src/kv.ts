@@ -122,7 +122,7 @@ const readLease = (
   id: string,
 ): Effect.Effect<Lease | undefined, SessionStoreError> =>
   Effect.tryPromise({
-    try: async () => (await kv.get<Lease>(leaseKey(id), "json")) ?? undefined,
+    try: () => kv.get<Lease>(leaseKey(id), "json").then((lease) => lease ?? undefined),
     catch: (cause) => fail(`KV lease read failed for ${id}`, cause),
   });
 
@@ -230,10 +230,10 @@ export const make = (
 
   findByMessage: (messageId) =>
     Effect.tryPromise({
-      try: async () => {
-        const id = await kv.get<string>(messageKey(messageId), "text");
-        return Option.fromNullishOr(id ?? undefined);
-      },
+      try: () =>
+        kv
+          .get<string>(messageKey(messageId), "text")
+          .then((id) => Option.fromNullishOr(id ?? undefined)),
       catch: (cause) => fail(`KV message lookup failed for ${messageId}`, cause),
     }),
 

@@ -30,7 +30,9 @@ enables resumable messages automatically:
 ```ts
 import { DiscordGatewayClient } from "@arona/platform-discord";
 import * as SqliteStore from "@arona/store-sqlite";
+import { NodeSocket } from "@effect/platform-node";
 import { Layer } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 const clientLayer = DiscordGatewayClient.layer({
   token,
@@ -38,7 +40,10 @@ const clientLayer = DiscordGatewayClient.layer({
   intents,
   devGuildId,
   build,
-}).pipe(Layer.provide(SqliteStore.layer({ filename: ".arona/sessions.sqlite" })));
+}).pipe(
+  Layer.provide(SqliteStore.layer({ filename: ".arona/sessions.sqlite" })),
+  Layer.provide(Layer.merge(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer)),
+);
 ```
 
 The Rick and Morty example does this and reads the path from

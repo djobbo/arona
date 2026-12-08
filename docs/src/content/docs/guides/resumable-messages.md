@@ -127,6 +127,10 @@ it as "session is busy".
 
 ## Client setup
 
+The example omits the runtime layers; provide
+`NodeSocket.layerWebSocketConstructor` and `FetchHttpClient.layer` (or your
+runtime's equivalents) when you compose the client.
+
 ```ts
 const config = Effect.runSync(
   Config.all({
@@ -142,7 +146,10 @@ const clientLayer = DiscordGatewayClient.layer({
   intents: [Intent.Guilds],
   devGuildId: Option.none(),
   build: config.build,
-}).pipe(Layer.provide(SqliteStore.layer({ filename: "./.arona/sessions.sqlite" })));
+}).pipe(
+  Layer.provide(SqliteStore.layer({ filename: "./.arona/sessions.sqlite" })),
+  Layer.provide(Layer.merge(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer)),
+);
 
 // Inside your effect:
 const client = yield * DiscordGatewayClient;
@@ -270,7 +277,7 @@ Keep these constraints in mind:
 - Props must be JSON-serialisable when the store is durable.
 - The file store checks CAS before writing but is not a multi-writer
   transaction. Use a database when several processes share state.
-- The HTTP adapter mounts a fresh root per request and releases session roots
+- The HTTP host mounts a fresh root per request and releases session roots
   afterwards. It assumes one in-flight interaction per process; the store CAS
   prevents corruption, but add a per-session lease for concurrent handlers.
 - `MemoryStore.layer` loses sessions on a cold start. Behind HTTP, use a shared

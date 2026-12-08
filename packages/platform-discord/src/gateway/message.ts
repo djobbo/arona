@@ -1,4 +1,4 @@
-import { MessageFlags } from "dfx/types";
+import { MessageFlags } from "../transport/types";
 import { Effect, Option, Schema } from "effect";
 import { DiscordMessageError } from "../errors";
 import type { DiscordMember } from "../model";

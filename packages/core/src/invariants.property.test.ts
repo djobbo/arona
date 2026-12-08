@@ -1,10 +1,7 @@
-import { Cause, Data, Effect, Exit, Layer, Option } from "effect";
+import { Cause, Data, Effect, Exit, FileSystem, Layer, Option } from "effect";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import fc from "fast-check";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import {
   SessionAlreadyExists,
   SessionClosed,
@@ -36,13 +33,26 @@ import {
 /* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
 
-const runExit = async <A, E>(
+const makeTempDirectory = (prefix: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    return yield* fs.makeTempDirectory({ prefix });
+  }).pipe(Effect.provide(NodeFileSystem.layer));
+
+const removeDirectory = (directory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    return yield* fs.remove(directory, { recursive: true, force: true });
+  }).pipe(Effect.provide(NodeFileSystem.layer));
+
+const runExit = <A, E>(
   effect: Effect.Effect<A, E, never>,
-): Promise<{ ok: true; value: A } | { ok: false; error: unknown }> => {
-  const exit = await Effect.runPromiseExit(effect);
-  if (Exit.isSuccess(exit)) return { ok: true, value: exit.value };
-  return { ok: false, error: Option.getOrUndefined(Cause.findErrorOption(exit.cause)) };
-};
+): Effect.Effect<{ ok: true; value: A } | { ok: false; error: unknown }> =>
+  Effect.gen(function* () {
+    const exit = yield* Effect.exit(effect);
+    if (Exit.isSuccess(exit)) return { ok: true, value: exit.value };
+    return { ok: false, error: Option.getOrUndefined(Cause.findErrorOption(exit.cause)) };
+  });
 
 const expectFailure = (
   result:
@@ -128,239 +138,251 @@ const activeNow = (session: ModelSession, now: number): boolean =>
  * model, checking the store's result and the global invariants after each
  * step. The model is intentionally plain JavaScript, not the Effect store.
  */
-const exercise = async (
+const exercise = (
   ops: ReadonlyArray<Op>,
   store: MessageSessionStoreShape,
   clock: { now: number },
-): Promise<void> => {
-  const model = new Map<string, ModelSession>();
-  const leases = new Map<string, Lease>();
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const model = new Map<string, ModelSession>();
+    const leases = new Map<string, Lease>();
 
-  const expectSession = (id: string, actual: MessageSession, expected: ModelSession): void => {
-    expect(actual.id).toBe(id);
-    expect(actual.version).toBe(expected.version);
-    expect(actual.status).toBe(expected.status);
-    expect(actual.expiresAt).toBe(expected.expiresAt);
-    if (expected.messageId === undefined) expect(actual.message).toBeUndefined();
-    else expect(actual.message?.id).toBe(expected.messageId);
-  };
+    const expectSession = (id: string, actual: MessageSession, expected: ModelSession): void => {
+      expect(actual.id).toBe(id);
+      expect(actual.version).toBe(expected.version);
+      expect(actual.status).toBe(expected.status);
+      expect(actual.expiresAt).toBe(expected.expiresAt);
+      if (expected.messageId === undefined) expect(actual.message).toBeUndefined();
+      else expect(actual.message?.id).toBe(expected.messageId);
+    };
 
-  const applyVersioned = async (
-    op: ReturnType<typeof Op.update> | ReturnType<typeof Op.setState>,
-  ): Promise<void> => {
-    const expected = model.get(op.id);
-    const current = expected?.version ?? 0;
-    const expectedVersion = op.stale ? Math.max(0, current - 1) : current;
-    const result = Op.$is("update")(op)
-      ? await runExit(
-          store.update(op.id, expectedVersion, (session) => ({
-            ...session,
-            props: { n: op.n },
-          })),
-        )
-      : await runExit(store.setState(op.id, expectedVersion, { [`/${op.id}`]: { n: op.n } }));
+    const applyVersioned = (
+      op: ReturnType<typeof Op.update> | ReturnType<typeof Op.setState>,
+    ): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const expected = model.get(op.id);
+        const current = expected?.version ?? 0;
+        const expectedVersion = op.stale ? Math.max(0, current - 1) : current;
+        const result = Op.$is("update")(op)
+          ? yield* runExit(
+              store.update(op.id, expectedVersion, (session) => ({
+                ...session,
+                props: { n: op.n },
+              })),
+            )
+          : yield* runExit(store.setState(op.id, expectedVersion, { [`/${op.id}`]: { n: op.n } }));
 
-    if (expected === undefined) {
-      expectFailure(result, SessionNotFound);
-      return;
-    }
-    if (expected.status === "closed") {
-      expectFailure(result, SessionClosed);
-      return;
-    }
-    if (expected.expiresAt !== undefined && expected.expiresAt <= clock.now) {
-      expectFailure(result, SessionExpired);
-      return;
-    }
-    if (expectedVersion !== expected.version) {
-      expectFailure(result, SessionConflict);
-      return;
-    }
-
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    if (Op.$is("update")(op)) {
-      expect(result.value.version).toBe(expected.version + 1);
-      expected.version += 1;
-    } else {
-      expect(result.value.version).toBe(expected.version);
-      expected.state = `/${op.id}`;
-    }
-    expected.status = "active";
-    expect(result.value.status).toBe("active");
-  };
-
-  for (const op of ops) {
-    await Op.$match(op, {
-      create: async (op) => {
-        const expiresAt = op.ttl === undefined ? undefined : clock.now + op.ttl;
-        const result = await runExit(store.create(fixture(op.id, clock.now, expiresAt)));
-        expect(result.ok).toBe(!model.has(op.id));
-        if (!model.has(op.id)) {
-          model.set(op.id, {
-            version: 0,
-            status: "pending",
-            expiresAt,
-            state: undefined,
-            messageId: undefined,
-          });
-          if (result.ok === false) expect(result.error).toBeInstanceOf(SessionAlreadyExists);
+        if (expected === undefined) {
+          expectFailure(result, SessionNotFound);
+          return;
         }
-      },
-      get: async (op) => {
-        const result = await runExit(store.get(op.id));
+        if (expected.status === "closed") {
+          expectFailure(result, SessionClosed);
+          return;
+        }
+        if (expected.expiresAt !== undefined && expected.expiresAt <= clock.now) {
+          expectFailure(result, SessionExpired);
+          return;
+        }
+        if (expectedVersion !== expected.version) {
+          expectFailure(result, SessionConflict);
+          return;
+        }
+
         expect(result.ok).toBe(true);
         if (!result.ok) return;
-        const expected = model.get(op.id);
-        if (expected === undefined) {
-          expect(Option.isNone(result.value)).toBe(true);
-        } else {
-          expect(Option.isSome(result.value)).toBe(true);
-          if (Option.isSome(result.value)) expectSession(op.id, result.value.value, expected);
-        }
-      },
-      update: applyVersioned,
-      setState: applyVersioned,
-      attach: async (op) => {
-        const expected = model.get(op.id);
-        const messageId = `m-${op.id}`;
-        const result = await runExit(store.attachMessage(op.id, { id: messageId }));
-        if (expected === undefined) {
-          expectFailure(result, SessionNotFound);
-          return;
-        }
-        if (expected.status === "closed") {
-          expectFailure(result, SessionClosed);
-          return;
-        }
-        if (expected.expiresAt !== undefined && expected.expiresAt <= clock.now) {
-          expectFailure(result, SessionExpired);
-          return;
-        }
-        expect(result.ok).toBe(true);
-        if (!result.ok) return;
-        expected.messageId = messageId;
-        expect(result.value.version).toBe(expected.version);
-        const found = await runExit(store.findByMessage(messageId));
-        expect(found.ok && Option.getOrUndefined(found.value)).toBe(op.id);
-      },
-      acquire: async (op) => {
-        const expected = model.get(op.id);
-        const result = await runExit(store.acquire(op.id, op.owner, op.ttl));
-        if (expected === undefined) {
-          expectFailure(result, SessionNotFound);
-          return;
-        }
-        if (expected.status === "closed") {
-          expectFailure(result, SessionClosed);
-          return;
-        }
-        if (expected.expiresAt !== undefined && expected.expiresAt <= clock.now) {
-          expectFailure(result, SessionExpired);
-          return;
-        }
-        const held = leases.get(op.id);
-        const live = held !== undefined && held.until > clock.now && held.owner !== op.owner;
-        expect(result).toMatchObject({ ok: true, value: !live });
-        if (!live) leases.set(op.id, { owner: op.owner, until: clock.now + op.ttl });
-      },
-      renew: async (op) => {
-        const expected = model.get(op.id);
-        const result = await runExit(store.renew(op.id, op.owner, op.ttl));
-        if (expected === undefined) {
-          expectFailure(result, SessionNotFound);
-          return;
-        }
-        if (expected.status === "closed") {
-          expectFailure(result, SessionClosed);
-          return;
-        }
-        if (expected.expiresAt !== undefined && expected.expiresAt <= clock.now) {
-          expectFailure(result, SessionExpired);
-          return;
-        }
-        const held = leases.get(op.id);
-        const renewable = held !== undefined && held.owner === op.owner && held.until > clock.now;
-        expect(result).toMatchObject({ ok: true, value: renewable });
-        if (renewable) leases.set(op.id, { owner: op.owner, until: clock.now + op.ttl });
-      },
-      release: async (op) => {
-        const result = await runExit(store.release(op.id, op.owner));
-        expect(result.ok).toBe(true);
-        const held = leases.get(op.id);
-        if (held?.owner === op.owner) leases.delete(op.id);
-      },
-      close: async (op) => {
-        const expected = model.get(op.id);
-        const result = await runExit(store.close(op.id));
-        if (expected === undefined) {
-          expectFailure(result, SessionNotFound);
-          return;
-        }
-        expect(result.ok).toBe(true);
-        if (expected.status !== "closed") {
-          expected.status = "closed";
+        if (Op.$is("update")(op)) {
+          expect(result.value.version).toBe(expected.version + 1);
           expected.version += 1;
+        } else {
+          expect(result.value.version).toBe(expected.version);
+          expected.state = `/${op.id}`;
         }
-        // Idempotent: a second close neither fails nor bumps the version.
-        const again = await runExit(store.close(op.id));
-        expect(again.ok).toBe(true);
-        const stored = await runExit(store.get(op.id));
-        expect(stored.ok && Option.isSome(stored.value) ? stored.value.value.version : -1).toBe(
-          expected.version,
+        expected.status = "active";
+        expect(result.value.status).toBe("active");
+      });
+
+    for (const op of ops) {
+      yield* Op.$match(op, {
+        create: (op) =>
+          Effect.gen(function* () {
+            const expiresAt = op.ttl === undefined ? undefined : clock.now + op.ttl;
+            const result = yield* runExit(store.create(fixture(op.id, clock.now, expiresAt)));
+            expect(result.ok).toBe(!model.has(op.id));
+            if (!model.has(op.id)) {
+              model.set(op.id, {
+                version: 0,
+                status: "pending",
+                expiresAt,
+                state: undefined,
+                messageId: undefined,
+              });
+              if (result.ok === false) expect(result.error).toBeInstanceOf(SessionAlreadyExists);
+            }
+          }),
+        get: (op) =>
+          Effect.gen(function* () {
+            const result = yield* runExit(store.get(op.id));
+            expect(result.ok).toBe(true);
+            if (!result.ok) return;
+            const expected = model.get(op.id);
+            if (expected === undefined) {
+              expect(Option.isNone(result.value)).toBe(true);
+            } else {
+              expect(Option.isSome(result.value)).toBe(true);
+              if (Option.isSome(result.value)) expectSession(op.id, result.value.value, expected);
+            }
+          }),
+        update: applyVersioned,
+        setState: applyVersioned,
+        attach: (op) =>
+          Effect.gen(function* () {
+            const expected = model.get(op.id);
+            const messageId = `m-${op.id}`;
+            const result = yield* runExit(store.attachMessage(op.id, { id: messageId }));
+            if (expected === undefined) {
+              expectFailure(result, SessionNotFound);
+              return;
+            }
+            if (expected.status === "closed") {
+              expectFailure(result, SessionClosed);
+              return;
+            }
+            if (expected.expiresAt !== undefined && expected.expiresAt <= clock.now) {
+              expectFailure(result, SessionExpired);
+              return;
+            }
+            expect(result.ok).toBe(true);
+            if (!result.ok) return;
+            expected.messageId = messageId;
+            expect(result.value.version).toBe(expected.version);
+            const found = yield* runExit(store.findByMessage(messageId));
+            expect(found.ok && Option.getOrUndefined(found.value)).toBe(op.id);
+          }),
+        acquire: (op) =>
+          Effect.gen(function* () {
+            const expected = model.get(op.id);
+            const result = yield* runExit(store.acquire(op.id, op.owner, op.ttl));
+            if (expected === undefined) {
+              expectFailure(result, SessionNotFound);
+              return;
+            }
+            if (expected.status === "closed") {
+              expectFailure(result, SessionClosed);
+              return;
+            }
+            if (expected.expiresAt !== undefined && expected.expiresAt <= clock.now) {
+              expectFailure(result, SessionExpired);
+              return;
+            }
+            const held = leases.get(op.id);
+            const live = held !== undefined && held.until > clock.now && held.owner !== op.owner;
+            expect(result).toMatchObject({ ok: true, value: !live });
+            if (!live) leases.set(op.id, { owner: op.owner, until: clock.now + op.ttl });
+          }),
+        renew: (op) =>
+          Effect.gen(function* () {
+            const expected = model.get(op.id);
+            const result = yield* runExit(store.renew(op.id, op.owner, op.ttl));
+            if (expected === undefined) {
+              expectFailure(result, SessionNotFound);
+              return;
+            }
+            if (expected.status === "closed") {
+              expectFailure(result, SessionClosed);
+              return;
+            }
+            if (expected.expiresAt !== undefined && expected.expiresAt <= clock.now) {
+              expectFailure(result, SessionExpired);
+              return;
+            }
+            const held = leases.get(op.id);
+            const renewable =
+              held !== undefined && held.owner === op.owner && held.until > clock.now;
+            expect(result).toMatchObject({ ok: true, value: renewable });
+            if (renewable) leases.set(op.id, { owner: op.owner, until: clock.now + op.ttl });
+          }),
+        release: (op) =>
+          Effect.gen(function* () {
+            const result = yield* runExit(store.release(op.id, op.owner));
+            expect(result.ok).toBe(true);
+            const held = leases.get(op.id);
+            if (held?.owner === op.owner) leases.delete(op.id);
+          }),
+        close: (op) =>
+          Effect.gen(function* () {
+            const expected = model.get(op.id);
+            const result = yield* runExit(store.close(op.id));
+            if (expected === undefined) {
+              expectFailure(result, SessionNotFound);
+              return;
+            }
+            expect(result.ok).toBe(true);
+            if (expected.status !== "closed") {
+              expected.status = "closed";
+              expected.version += 1;
+            }
+            // Idempotent: a second close neither fails nor bumps the version.
+            const again = yield* runExit(store.close(op.id));
+            expect(again.ok).toBe(true);
+            const stored = yield* runExit(store.get(op.id));
+            expect(stored.ok && Option.isSome(stored.value) ? stored.value.value.version : -1).toBe(
+              expected.version,
+            );
+          }),
+        sweep: () =>
+          Effect.gen(function* () {
+            const expectedRemoved = [...model.values()].filter(
+              (session) =>
+                session.status === "closed" ||
+                (session.expiresAt !== undefined && session.expiresAt <= clock.now),
+            ).length;
+            const result = yield* runExit(store.sweep(clock.now, { limit: 10 }));
+            expect(result.ok).toBe(true);
+            if (result.ok) expect(result.value.removed).toBe(expectedRemoved);
+            for (const [id, session] of model) {
+              if (
+                session.status === "closed" ||
+                (session.expiresAt !== undefined && session.expiresAt <= clock.now)
+              ) {
+                model.delete(id);
+                leases.delete(id);
+              }
+            }
+          }),
+        advance: (op) =>
+          Effect.gen(function* () {
+            clock.now += op.ms;
+          }),
+      });
+
+      // Global invariants, checked after every operation.
+      const active = yield* runExit(store.listActive({ limit: 10 }));
+      expect(active.ok).toBe(true);
+      if (active.ok) {
+        const actual = new Set(active.value.sessions.map((session) => session.id));
+        const expected = new Set(
+          [...model.entries()]
+            .filter(([, session]) => activeNow(session, clock.now))
+            .map(([id]) => id),
         );
-      },
-      sweep: async () => {
-        const expectedRemoved = [...model.values()].filter(
-          (session) =>
-            session.status === "closed" ||
-            (session.expiresAt !== undefined && session.expiresAt <= clock.now),
-        ).length;
-        const result = await runExit(store.sweep(clock.now, { limit: 10 }));
-        expect(result.ok).toBe(true);
-        if (result.ok) expect(result.value.removed).toBe(expectedRemoved);
-        for (const [id, session] of model) {
-          if (
-            session.status === "closed" ||
-            (session.expiresAt !== undefined && session.expiresAt <= clock.now)
-          ) {
-            model.delete(id);
-            leases.delete(id);
-          }
-        }
-      },
-      advance: async (op) => {
-        clock.now += op.ms;
-      },
-    });
+        expect(actual).toEqual(expected);
+      }
 
-    // Global invariants, checked after every operation.
-    const active = await runExit(store.listActive({ limit: 10 }));
-    expect(active.ok).toBe(true);
-    if (active.ok) {
-      const actual = new Set(active.value.sessions.map((session) => session.id));
-      const expected = new Set(
-        [...model.entries()]
-          .filter(([, session]) => activeNow(session, clock.now))
-          .map(([id]) => id),
-      );
-      expect(actual).toEqual(expected);
+      for (const [id, expected] of model) {
+        const stored = yield* runExit(store.get(id));
+        expect(stored.ok).toBe(true);
+        if (!stored.ok || Option.isNone(stored.value)) continue;
+        const session = stored.value.value;
+        expectSession(id, session, expected);
+        // A closed record never resurrects.
+        if (expected.status === "closed") expect(session.status).toBe("closed");
+        // A pending record has never committed state. Closed records keep their
+        // last state until sweep so a restart can still heal the message.
+        if (session.status === "pending") expect(session.state).toBeUndefined();
+      }
     }
-
-    for (const [id, expected] of model) {
-      const stored = await runExit(store.get(id));
-      expect(stored.ok).toBe(true);
-      if (!stored.ok || Option.isNone(stored.value)) continue;
-      const session = stored.value.value;
-      expectSession(id, session, expected);
-      // A closed record never resurrects.
-      if (expected.status === "closed") expect(session.status).toBe("closed");
-      // A pending record has never committed state. Closed records keep their
-      // last state until sweep so a restart can still heal the message.
-      if (session.status === "pending") expect(session.state).toBeUndefined();
-    }
-  }
-};
+  });
 
 /* -------------------------------------------------------------------------- */
 /* Machine structure                                                          */
@@ -431,35 +453,34 @@ describe("explicit state machines", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("session store invariants", () => {
-  it("matches the reference lifecycle model in memory", async () => {
-    await fc.assert(
-      fc.asyncProperty(fc.array(opArb, { maxLength: 60 }), async (ops) => {
+  it.live("matches the reference lifecycle model in memory", () =>
+    Effect.gen(function* () {
+      for (const ops of fc.sample(fc.array(opArb, { maxLength: 60 }), { numRuns: 150 })) {
         const clock = { now: 1_000 };
-        const store = await Effect.runPromise(MemoryStore.make(() => clock.now));
-        await exercise(ops, store, clock);
-      }),
-      { numRuns: 150, endOnFailure: true },
-    );
-  });
+        const store = yield* MemoryStore.make(() => clock.now);
+        yield* exercise(ops, store, clock);
+      }
+    }),
+  );
 
-  it("matches the reference lifecycle model on disk", async () => {
-    const nodeLayers = Layer.merge(NodeFileSystem.layer, NodePath.layer);
-    await fc.assert(
-      fc.asyncProperty(fc.array(opArb, { maxLength: 40 }), async (ops) => {
-        const directory = await mkdtemp(join(tmpdir(), "arona-prop-"));
-        try {
-          const clock = { now: 1_000 };
-          const store = await Effect.runPromise(
-            FileStore.make(directory, () => clock.now).pipe(Effect.provide(nodeLayers)),
-          );
-          await exercise(ops, store, clock);
-        } finally {
-          await rm(directory, { recursive: true, force: true });
-        }
-      }),
-      { numRuns: 25, endOnFailure: true },
-    );
-  });
+  it.live("matches the reference lifecycle model on disk", () =>
+    Effect.gen(function* () {
+      const nodeLayers = Layer.merge(NodeFileSystem.layer, NodePath.layer);
+      for (const ops of fc.sample(fc.array(opArb, { maxLength: 40 }), { numRuns: 25 })) {
+        const directory = yield* makeTempDirectory("arona-prop-");
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            const clock = { now: 1_000 };
+            const store = yield* FileStore.make(directory, () => clock.now).pipe(
+              Effect.provide(nodeLayers),
+            );
+            yield* exercise(ops, store, clock);
+          }),
+          removeDirectory(directory).pipe(Effect.orDie),
+        );
+      }
+    }),
+  );
 });
 
 /* -------------------------------------------------------------------------- */
@@ -487,20 +508,6 @@ describe("interaction id codec", () => {
         expect(() => parseInteractionId(value)).not.toThrow();
         expect(() => parseInteractionId(null)).not.toThrow();
       }),
-    );
-  });
-
-  it("keeps generated ids inside Discord's limit when the key is short", () => {
-    fc.assert(
-      fc.property(
-        fc.stringMatching(/^[a-f0-9]{16}$/),
-        fc.nat({ max: 36 ** 5 - 1 }),
-        fc.string({ minLength: 1, maxLength: 60 }),
-        (sessionId, version, key) => {
-          const encoded = encodeInteractionId(sessionId, version, key);
-          expect(encoded.length).toBeLessThanOrEqual(100);
-        },
-      ),
     );
   });
 

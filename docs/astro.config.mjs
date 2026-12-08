@@ -12,10 +12,15 @@ const packages = [
   { name: "@arona/platform-slack", dir: "platform-slack" },
   { name: "@arona/store-cloudflare", dir: "store-cloudflare" },
   { name: "@arona/store-sqlite", dir: "store-sqlite" },
-  { name: "@arona/platform-discord-alchemy", dir: "platform-discord-alchemy" },
+  { name: "@arona/deploy-cloudflare", dir: "deploy-cloudflare" },
   { name: "@arona/devtools", dir: "devtools" },
   { name: "create-arona-app", dir: "create-arona-app" },
 ];
+
+const extraEntryPoints = {
+  "platform-discord": ["../packages/platform-discord/src/transport/index.ts"],
+  "platform-slack": ["../packages/platform-slack/src/transport/index.ts"],
+};
 
 const api = packages.map(({ name, dir }) => {
   const [plugin, sidebarGroup] = createStarlightTypeDocPlugin();
@@ -28,7 +33,7 @@ const api = packages.map(({ name, dir }) => {
             "../packages/create-arona-app/bin/create-arona-app.js",
             "../packages/create-arona-app/scripts/template-config.ts",
           ]
-        : [`../packages/${dir}/src/index.ts`],
+        : [`../packages/${dir}/src/index.ts`, ...(extraEntryPoints[dir] ?? [])],
       tsconfig: isCli ? "../packages/create-arona-app/tsconfig.json" : "./tsconfig.typedoc.json",
       output: `reference/${dir}`,
       // Each package exports a lot; keep the sidebar to one collapsed row per
@@ -81,6 +86,7 @@ export default defineConfig({
             { label: "Components", slug: "guides/components" },
             { label: "Sessions", slug: "guides/sessions" },
             { label: "Resumable messages", slug: "guides/resumable-messages" },
+            { label: "Transports and runtimes", slug: "guides/transports" },
             { label: "Cloudflare D1 and KV", slug: "guides/cloudflare" },
             { label: "SQLite", slug: "guides/sqlite" },
             { label: "Observability", slug: "guides/observability" },

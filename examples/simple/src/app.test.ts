@@ -6,7 +6,7 @@ import {
   findButtonCustomId,
 } from "@arona/platform-discord/testing";
 import { Effect, Predicate } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { App } from "./app";
 
 const textOf = (payload: unknown) => {
@@ -27,35 +27,33 @@ const textOf = (payload: unknown) => {
 };
 
 describe("simple example", () => {
-  it("counts, opens a modal, and stores the submitted value", async () => {
-    const channel = new FakeChannel();
-    const { root } = await Effect.runPromise(
-      mountMessage(channel.asRef(), App, {
+  it.effect("counts, opens a modal, and stores the submitted value", () =>
+    Effect.gen(function* () {
+      const channel = new FakeChannel();
+      const { root } = yield* mountMessage(channel.asRef(), App, {
         message: { content: "hello" },
-      }),
-    );
+      });
 
-    expect(textOf(channel.sent[0]).join("\n")).toContain("Original Message: `hello`");
+      expect(textOf(channel.sent[0]).join("\n")).toContain("Original Message: `hello`");
 
-    const firstCustomId = findButtonCustomId(channel.sent[0]);
-    await Effect.runPromise(root.interactionListener(fakeButtonInteraction(firstCustomId)));
-    expect(textOf(channel.edits[0]).join("\n")).toContain("Count `1`");
+      const firstCustomId = findButtonCustomId(channel.sent[0]);
+      yield* root.interactionListener(fakeButtonInteraction(firstCustomId));
+      expect(textOf(channel.edits[0]).join("\n")).toContain("Count `1`");
 
-    // The modal is not shown for a non-BaseInteraction fake; click the second
-    // rendered button by custom id instead.
-    const buttons = [...root.host.container.descendants()].filter((node) => node.tag === "button");
-    const openModalButton = buttons.at(-1);
-    expect(openModalButton?.customId).toBeDefined();
-    await Effect.runPromise(
-      root.interactionListener(fakeButtonInteraction(openModalButton!.customId!)),
-    );
+      // The modal is not shown for a non-BaseInteraction fake; click the second
+      // rendered button by custom id instead.
+      const buttons = [...root.host.container.descendants()].filter(
+        (node) => node.tag === "button",
+      );
+      const openModalButton = buttons.at(-1);
+      expect(openModalButton?.customId).toBeDefined();
+      yield* root.interactionListener(fakeButtonInteraction(openModalButton!.customId!));
 
-    const modal = [...root.host.container.descendants()].find((node) => node.tag === "modal");
-    expect(modal).toBeDefined();
-    if (!modal?.customId) return;
+      const modal = [...root.host.container.descendants()].find((node) => node.tag === "modal");
+      expect(modal).toBeDefined();
+      if (!modal?.customId) return;
 
-    await Effect.runPromise(
-      root.interactionListener(
+      yield* root.interactionListener(
         asDiscordInteraction({
           customId: modal.customId,
           replied: false,
@@ -74,10 +72,10 @@ describe("simple example", () => {
             getRadioGroup: () => "pro",
           },
         }),
-      ),
-    );
+      );
 
-    expect(textOf(channel.edits.at(-1)).join("\n")).toContain("Submitted: `submitted`");
-    await Effect.runPromise(root.close);
-  });
+      expect(textOf(channel.edits.at(-1)).join("\n")).toContain("Submitted: `submitted`");
+      yield* root.close;
+    }),
+  );
 });

@@ -1,14 +1,16 @@
 # @arona/platform-slack
 
-Slack Block Kit integration for Arona. It uses the same Effect UI renderer,
-message lifecycle, and host abstractions as `@arona/platform-discord`; only the Slack
-host, target, and Block Kit vocabulary are platform-specific.
+The Slack Block Kit UI layer for Arona. It uses the same Effect UI renderer,
+message lifecycle, and host abstractions as `@arona/platform-discord`; only the
+Slack host, target, and Block Kit vocabulary are platform-specific.
 
 ## Quick start
 
 ```ts
 import { AronaSlackClient, renderMessage } from "@arona/platform-slack";
-import { Config, Effect, Stream } from "effect";
+import { NodeSocket } from "@effect/platform-node";
+import { Config, Effect, Layer, Stream } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { App } from "./app";
 
 const config = Effect.runSync(
@@ -18,11 +20,10 @@ const config = Effect.runSync(
   }),
 );
 
-const clientLayer = AronaSlackClient.layer({
+const clientLayer = AronaSlackClient.layerSocketMode({
   token: config.token,
   appToken: config.appToken,
-  socketMode: true,
-});
+}).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(NodeSocket.layerWebSocketConstructor));
 
 yield *
   Effect.gen(function* () {
@@ -37,10 +38,69 @@ yield *
   }).pipe(Effect.provide(clientLayer));
 ```
 
+`token` is the bot token (`xoxb-`). `appToken` is the app-level token (`xapp-`)
+used by Socket Mode; the client connects when you run `client.start`.
+
 `AronaSlackClient` attaches itself to every incoming message as
-`SlackWebClient` and `MessageRootClient` services. The first
-render is posted as a thread reply by default; pass `replyInThread: false` to
-post in the channel instead.
+`SlackWebClient` and `MessageRootClient` services. The first render is posted as
+a thread reply by default; pass `replyInThread: false` to post in the channel
+instead.
+
+## Transport
+
+`@arona/platform-slack/transport` is the Effect-native Socket Mode and Web API
+transport. Neither Bolt nor `@slack/web-api` is a dependency.
+
+`@arona/platform-slack` consumes the `SlackTransport` service instead of constructing a
+runtime itself. Three layers are available:
+
+- `AronaSlackClient.layerFromTransport(options)` requires the
+  `PushTransport<SlackSocketTransport>` role you provide. Use it for a custom
+  transport, a test double, or a runtime that Arona does not ship an example
+  for.
+- `AronaSlackClient.layerSocketMode(options)` builds Socket Mode and requires
+  `HttpClient` plus a `WebSocketConstructor`. The caller chooses whether those
+  come from Node, Bun, Deno, or a Workers-compatible polyfill.
+- `AronaSlackHttpClient.layerHttp(options)` builds the HTTP receiver and
+  requires `HttpClient` plus `Mac`. Call `client.handler(request)` from a
+  Worker, Node server, or any framework; interactions flow through the same
+  root router as Socket Mode. Its injected role is
+  `RequestTransport<SlackHttpTransport>`.
+
+```ts
+const Socket = AronaSlackClient.layerSocketMode(options).pipe(
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provide(NodeSocket.layerWebSocketConstructor),
+);
+
+const Http = AronaSlackHttpClient.layerHttp(options).pipe(
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provide(NodeCrypto.layerMac),
+  // or: Layer.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)))
+);
+```
+
+The adapter adds Block Kit rendering, message roots, and button-action routing.
+`@arona/platform-slack/transport` also provides `createSlackHttpHandler` for a lower-level
+receiver when you do not need Arona's routing.
+
+## Client facade
+
+`AronaClient` is the shared service tag. It exposes the common fields of the
+Discord client facade: `mode` (`"socket"` or `"http"`), `capabilities`, `api`,
+`handleInteraction`, and `destroy`. Socket Mode adds `messages`, `interactions`
+and `start`; HTTP adds `handler`.
+
+```ts
+import { AronaClient } from "@arona/platform-slack";
+import { Effect } from "effect";
+
+const program = Effect.gen(function* () {
+  const client = yield* AronaClient;
+  yield* client.start;
+  // client.mode === "socket"
+});
+```
 
 ## Components
 

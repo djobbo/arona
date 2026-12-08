@@ -4,7 +4,8 @@
     "servers": {
       "traits": {
         "type": "local",
-        "command": ["pnpm", "exec", "traits"],
+        "command": ["node", "node_modules/traits/dist/main.js"],
+        "protocol": "legacy",
         "cwd": ".",
         "timeout": {
           "startup": 75000

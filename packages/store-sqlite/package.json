@@ -33,6 +33,7 @@
   },
   "dependencies": {
     "@arona/core": "workspace:*",
+    "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
     "effect": "catalog:"
   },

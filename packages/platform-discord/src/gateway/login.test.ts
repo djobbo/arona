@@ -1,9 +1,9 @@
 import { deriveMachineTable } from "@arona/core";
 import { createEffectActor, createEffectLogic, send, waitFor } from "@xstate/effect";
 import { Deferred, Effect, Queue } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import type { DiscordUser } from "../model";
-import { gatewayError } from "./connection";
+import { gatewayError } from "../transport";
 import { LoginOutcome, loginMachine, makeLoginMachine } from "./login";
 
 const user: DiscordUser = { id: "1", username: "arona" };
@@ -48,8 +48,8 @@ describe("gateway login lifecycle", () => {
 });
 
 describe("@xstate/effect login actor", () => {
-  it("moves connecting to ready when the connect actor succeeds", async () => {
-    const readyUser = await Effect.gen(function* () {
+  it.effect("moves connecting to ready when the connect actor succeeds", () =>
+    Effect.gen(function* () {
       const attempts = yield* Queue.unbounded<Deferred.Deferred<LoginOutcome>>();
       const outcome = yield* Deferred.make<LoginOutcome>();
       const actor = yield* createEffectActor(makeLoginMachine(connectFrom(attempts)));
@@ -63,13 +63,14 @@ describe("@xstate/effect login actor", () => {
         timeout: "1 second",
       });
       return ready.context.user;
-    }).pipe(Effect.scoped, Effect.runPromise);
+    }).pipe(
+      Effect.scoped,
+      Effect.tap((readyUser) => Effect.sync(() => expect(readyUser).toEqual(user))),
+    ),
+  );
 
-    expect(readyUser).toEqual(user);
-  });
-
-  it("retries after a failed attempt", async () => {
-    const readyUser = await Effect.gen(function* () {
+  it.effect("retries after a failed attempt", () =>
+    Effect.gen(function* () {
       const attempts = yield* Queue.unbounded<Deferred.Deferred<LoginOutcome>>();
       const first = yield* Deferred.make<LoginOutcome>();
       const second = yield* Deferred.make<LoginOutcome>();
@@ -93,13 +94,14 @@ describe("@xstate/effect login actor", () => {
         timeout: "1 second",
       });
       return ready.context.user;
-    }).pipe(Effect.scoped, Effect.runPromise);
+    }).pipe(
+      Effect.scoped,
+      Effect.tap((readyUser) => Effect.sync(() => expect(readyUser).toEqual(user))),
+    ),
+  );
 
-    expect(readyUser).toEqual(user);
-  });
-
-  it("stops a connecting login when destroyed", async () => {
-    const status = await Effect.gen(function* () {
+  it.effect("stops a connecting login when destroyed", () =>
+    Effect.gen(function* () {
       const attempts = yield* Queue.unbounded<Deferred.Deferred<LoginOutcome>>();
       const actor = yield* createEffectActor(makeLoginMachine(connectFrom(attempts)));
 
@@ -112,8 +114,9 @@ describe("@xstate/effect login actor", () => {
 
       yield* send(actor, { type: "login" });
       return actor.getSnapshot().value;
-    }).pipe(Effect.scoped, Effect.runPromise);
-
-    expect(status).toBe("destroyed");
-  });
+    }).pipe(
+      Effect.scoped,
+      Effect.tap((status) => Effect.sync(() => expect(status).toBe("destroyed"))),
+    ),
+  );
 });

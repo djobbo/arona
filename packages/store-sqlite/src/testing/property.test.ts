@@ -1,9 +1,14 @@
 /// <reference types="node" />
-import { MemoryStore, type MessageSession, type MessageSessionStoreShape } from "@arona/core";
-import { Cause, Data, Effect, Exit, Option, Scope } from "effect";
+import {
+  MemoryStore,
+  SessionStoreError,
+  type MessageSession,
+  type MessageSessionStoreShape,
+} from "@arona/core";
+import { Cause, Data, Effect, Exit, Option } from "effect";
 import type { SqlClient } from "effect/sql";
 import fc from "fast-check";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { migrate, open, make } from "../sqlite";
 
 /**
@@ -15,28 +20,27 @@ type Captured =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly errorName: string };
 
-const capture = async <A, E>(effect: Effect.Effect<A, E, never>): Promise<Captured> => {
-  const exit = await Effect.runPromiseExit(effect);
-  if (Exit.isSuccess(exit)) return { ok: true, value: exit.value };
-  const error = Cause.findErrorOption(exit.cause);
-  return {
-    ok: false,
-    errorName: Option.isSome(error) && error.value instanceof Error ? error.value.name : "Defect",
-  };
-};
+const capture = <A, E>(effect: Effect.Effect<A, E, never>): Effect.Effect<Captured> =>
+  Effect.gen(function* () {
+    const exit = yield* Effect.exit(effect);
+    if (Exit.isSuccess(exit)) return { ok: true, value: exit.value };
+    const error = Cause.findErrorOption(exit.cause);
+    return {
+      ok: false,
+      errorName: Option.isSome(error) && error.value instanceof Error ? error.value.name : "Defect",
+    };
+  });
 
-const withClient = async <A>(
+const withClient = <A, E>(
   filename: string,
-  run: (client: SqlClient.SqlClient) => Promise<A>,
-): Promise<A> => {
-  const scope = Scope.makeUnsafe();
-  const client = await Effect.runPromise(Effect.provideService(open(filename), Scope.Scope, scope));
-  try {
-    return await run(client);
-  } finally {
-    await Effect.runPromise(Scope.close(scope, Exit.void));
-  }
-};
+  run: (client: SqlClient.SqlClient) => Effect.Effect<A, E>,
+): Effect.Effect<A, E | SessionStoreError> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const client = yield* open(filename);
+      return yield* run(client);
+    }),
+  );
 
 const normSession = (session: MessageSession) => ({
   id: session.id,
@@ -155,46 +159,50 @@ const eventOf = (op: Op, now: number, store: MessageSessionStoreShape) =>
   });
 
 describe("sqlite store conformance", () => {
-  it("memory and SQLite agree for every operation sequence", async () => {
-    await fc.assert(
-      fc.asyncProperty(fc.array(opArb, { maxLength: 50 }), async (ops) => {
+  it.live("memory and SQLite agree for every operation sequence", () =>
+    Effect.gen(function* () {
+      for (const ops of fc.sample(fc.array(opArb, { maxLength: 50 }), { numRuns: 120 })) {
         const clock = { now: 1_000 };
-        const memoryStore = await Effect.runPromise(MemoryStore.make(() => clock.now));
-        await withClient(":memory:", async (client) => {
-          await Effect.runPromise(migrate(client));
-          const sqlite = make(client, () => clock.now);
-          const stores: ReadonlyArray<[string, MessageSessionStoreShape]> = [
-            ["memory", memoryStore],
-            ["sqlite", sqlite],
-          ];
+        const memoryStore = yield* MemoryStore.make(() => clock.now);
+        yield* withClient(":memory:", (client) =>
+          Effect.gen(function* () {
+            yield* migrate(client);
+            const sqlite = make(client, () => clock.now);
+            const stores: ReadonlyArray<[string, MessageSessionStoreShape]> = [
+              ["memory", memoryStore],
+              ["sqlite", sqlite],
+            ];
 
-          for (const op of ops) {
-            const results: Array<[string, Captured]> = [];
-            for (const [name, store] of stores) {
-              results.push([name, await capture(eventOf(op, clock.now, store))]);
+            for (const op of ops) {
+              const results: Array<[string, Captured]> = [];
+              for (const [name, store] of stores) {
+                results.push([name, yield* capture(eventOf(op, clock.now, store))]);
+              }
+              const [, baseline] = results[0]!;
+              for (const [name, result] of results.slice(1)) {
+                expect(
+                  result,
+                  `${name} diverged on ${JSON.stringify(op)}: ${JSON.stringify(baseline)}`,
+                ).toEqual(baseline);
+              }
+              if (Op.$is("advance")(op)) clock.now += op.ms;
             }
-            const [, baseline] = results[0]!;
-            for (const [name, result] of results.slice(1)) {
-              expect(
-                result,
-                `${name} diverged on ${JSON.stringify(op)}: ${JSON.stringify(baseline)}`,
-              ).toEqual(baseline);
-            }
-            if (Op.$is("advance")(op)) clock.now += op.ms;
-          }
 
-          for (const id of ["a", "b", "c"]) {
-            const results = await Promise.all(
-              stores.map(async ([name, store]) => [name, await capture(store.get(id))] as const),
-            );
-            const baseline = results[0]![1];
-            for (const [name, result] of results.slice(1)) {
-              expect(result, `${name} get(${id}) diverged`).toEqual(baseline);
+            for (const id of ["a", "b", "c"]) {
+              const results = yield* Effect.forEach(
+                stores,
+                ([name, store]) =>
+                  Effect.map(capture(store.get(id)), (result) => [name, result] as const),
+                { concurrency: 1 },
+              );
+              const baseline = results[0]![1];
+              for (const [name, result] of results.slice(1)) {
+                expect(result, `${name} get(${id}) diverged`).toEqual(baseline);
+              }
             }
-          }
-        });
-      }),
-      { numRuns: 120, endOnFailure: true },
-    );
-  });
+          }),
+        );
+      }
+    }),
+  );
 });

@@ -9,15 +9,29 @@ export * from "./components";
 export { component, Host } from "./vocabulary";
 export type { Elements, H } from "./vocabulary";
 
-export { AronaSlackClient, SlackClientError, SlackClientTimeout, SlackWebClient } from "./client";
-export { AronaSlackClient as SlackClient } from "./client";
-export type { AronaSlackClientOptions, AronaSlackClientShape } from "./client";
+export {
+  AronaSlackClient,
+  AronaSlackHttpClient,
+  AronaClient,
+  SlackClientError,
+  SlackClientTimeout,
+  SlackWebClient,
+} from "./client";
+export type {
+  AronaClientShape,
+  AronaSlackClientOptions,
+  AronaSlackHttpClientOptions,
+  AronaSlackHttpClientShape,
+  AronaSlackSocketClientShape,
+  SlackClientOptions,
+} from "./client";
 export * as Render from "./render";
 
 export { mountMessage, mountMessageScoped, renderMessage, SlackRenderError } from "./render";
 export type { MountMessageOptions } from "./render";
 
 export { SlackHost } from "./host";
+export { runtime } from "./runtime";
 export { MessageTarget } from "./host/target";
 export type { SlackMessageTarget } from "./host/target";
 export type { SlackMessageRoot } from "./host/root";

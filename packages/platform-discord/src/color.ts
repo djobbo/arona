@@ -1,5 +1,5 @@
 /** Named accent colors Discord components can use, plus any hex string. */
-export const accentColors = {
+const accentColors = {
   Red: 0xed4245,
   Green: 0x57f287,
   Blue: 0x3498db,

@@ -7,6 +7,9 @@ Arona ships fakes for both platforms. A test mounts a real component, dispatches
 a fake interaction, and asserts the edited payload. No token and no network are
 needed.
 
+Repository tests use `@effect/vitest`. Pure Effect tests use `it.effect`; tests
+that need real time, sockets, or the file system use `it.live`.
+
 ## Discord
 
 `@arona/platform-discord/testing` provides `FakeChannel`, payload finders, and
@@ -55,6 +58,10 @@ await Effect.runPromise(root.interactionListener(fakeAction(increment.action_id)
 `blocksOf` narrows a rendered message to its blocks. `fakeAction` returns the
 payload and records acknowledgements, so a test can assert that the action was
 acknowledged.
+
+`@arona/platform-slack/transport/testing` goes one layer down: it provides a fake
+WebSocket, so a test can drive the Socket Mode transport itself without a
+connection to Slack.
 
 ## Property and model tests
 

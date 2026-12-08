@@ -1,7 +1,6 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
 import {
   BotHost as BaseBotHost,
-  CodedErrorFields,
   MessageErrorCode,
   MessageRepair,
   messageTargetError,
@@ -9,7 +8,7 @@ import {
   TelemetrySpans,
   withSpan,
 } from "@arona/core";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { Renderer } from "effect/ui";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
@@ -19,17 +18,8 @@ import type { SlackActionPayload, SlackBlock } from "../types";
 import { Host } from "../vocabulary";
 
 const interactiveTags = new Set(["button"]);
-
-/** A Slack action could not be acknowledged. */
-export class SlackHostError extends Schema.TaggedError<
-  SlackHostError,
-  { readonly brand: unique symbol }
->()("SlackHostError", {
-  operation: Schema.String,
-  message: Schema.String,
-  cause: Schema.Defect(),
-  ...CodedErrorFields,
-}) {}
+/** Slack rejects an `action_id` longer than 255 characters. */
+const MAX_ACTION_ID_LENGTH = 255;
 
 export interface SlackHostOptions {
   /** Prefix for generated ids. Tests can pass a deterministic value. */
@@ -54,6 +44,7 @@ export class SlackHost extends BaseBotHost {
       name: "slack",
       ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
       interactiveTags,
+      maxInteractionIdLength: MAX_ACTION_ID_LENGTH,
     });
     this.#onCommit = options.onCommit;
     this.#onCommitError = options.onCommitError;
@@ -136,18 +127,7 @@ export class SlackHost extends BaseBotHost {
       const handler = node.handlers["click"];
       if (!handler || !node.dispatch) return false;
 
-      yield* Effect.tryPromise({
-        try: () => payload.ack(),
-        catch: (cause) =>
-          new SlackHostError({
-            operation: "ack",
-            message: "Slack action acknowledgement failed",
-            cause,
-            code: "slack/ack",
-            repair:
-              "Acknowledge within three seconds; retry the action or check the Bolt middleware.",
-          }),
-      });
+      yield* payload.ack;
       const before = this.commits;
       const handled = node.dispatch("click", handler, payload);
       if (!handled) return false;

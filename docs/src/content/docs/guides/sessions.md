@@ -54,8 +54,12 @@ them.
 `DiscordGatewayClient.layer` requires a `MessageSessionStore`:
 
 ```ts
+import { NodeSocket } from "@effect/platform-node";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+
 DiscordGatewayClient.layer(options).pipe(
   Layer.provide(SqliteStore.layer({ filename: "sessions.sqlite" })),
+  Layer.provide(Layer.merge(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer)),
 );
 ```
 

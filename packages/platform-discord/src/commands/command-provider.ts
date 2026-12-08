@@ -1,4 +1,3 @@
-import { type View } from "effect/ui";
 import { Predicate, Schema } from "effect";
 import type { DiscordInteraction } from "../model";
 import * as Discord from "../vocabulary";
@@ -41,8 +40,3 @@ export const CommandProvider = Discord.component({
   init: () => ({}),
   update: ($) => $.model,
 });
-
-/** Reads the shared interaction from a `CommandProvider`. */
-export const commandContext = (context: CommandProviderProps): CommandContext => context;
-
-export type CommandView<Msg> = View.WithTags<Msg, unknown, Discord.Elements>;

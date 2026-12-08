@@ -1,10 +1,22 @@
 import { MemoryStore, MessageSessionStore } from "@arona/core";
 import { BuildId } from "../client/core";
-import { createServer } from "node:http";
+import { NodeSocket } from "@effect/platform-node";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { Effect, Layer, Option, Redacted } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import type { MessageRootLike } from "../client/core";
-import { DiscordGatewayClient } from "./client";
+import { DiscordGatewayClient, type DiscordGatewayClientOptions } from "./client";
+import { AronaClient } from "../client/facade";
+import type { DiscordWorkerClientShape } from "../worker";
+
+type Assert<T extends true> = T;
+type _HttpClientHasNoMessages = Assert<
+  "messages" extends keyof DiscordWorkerClientShape ? false : true
+>;
+type _HttpClientHasNoStart = Assert<"start" extends keyof DiscordWorkerClientShape ? false : true>;
+type _HttpClientHasNoStop = Assert<"stop" extends keyof DiscordWorkerClientShape ? false : true>;
 const command = {
   name: "ping",
   json: { name: "ping", description: "Ping", type: 1 },
@@ -19,93 +31,102 @@ const options = {
   intents: [] as ReadonlyArray<number>,
 };
 
+const runtimeLayer = Layer.merge(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer);
+
+const ephemeralLayer = (overrides: Partial<DiscordGatewayClientOptions> = {}) =>
+  DiscordGatewayClient.layerEphemeral({ ...options, ...overrides }).pipe(
+    Layer.provide(runtimeLayer),
+  );
+
 describe("DiscordGatewayClient", () => {
-  it("exposes the configured commands", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const client = yield* DiscordGatewayClient;
+  it.effect("exposes the configured commands", () =>
+    Effect.gen(function* () {
+      const client = yield* DiscordGatewayClient;
+      const facade = yield* AronaClient;
 
-        expect(client.commands.map((entry) => entry.name)).toEqual(["ping", "pong"]);
+      expect(client.mode).toBe("gateway");
+      expect(facade.mode).toBe("gateway");
+      expect(facade).toBe(client);
+      expect(client.api).toBeDefined();
+      expect(client.capabilities.pushEvents).toBe(true);
+      expect(client.commands.map((entry) => entry.name)).toEqual(["ping", "pong"]);
 
-        yield* client.destroy;
-      }).pipe(
-        Effect.provide(
-          DiscordGatewayClient.layerEphemeral({
-            ...options,
-            commands: [
-              command,
-              {
-                ...command,
-                name: "pong",
-                json: { name: "pong", description: "Pong", type: 1 },
-              },
-            ],
-          }),
-        ),
-      ),
-    ));
-
-  it("uses the configured REST base for commands and lookups", async () => {
-    const server = createServer((request, response) => {
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(
-        JSON.stringify({
-          id: "guild-1",
-          name: request.url?.includes("/guilds/guild-1") ? "Configured Guild" : "other",
+      yield* client.destroy;
+    }).pipe(
+      Effect.provide(
+        ephemeralLayer({
+          commands: [
+            command,
+            {
+              ...command,
+              name: "pong",
+              json: { name: "pong", description: "Pong", type: 1 },
+            },
+          ],
         }),
-      );
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const address = server.address();
-    if (address === null || typeof address === "string") throw new Error("No test port");
+      ),
+    ),
+  );
 
-    try {
-      const guildName = await Effect.runPromise(
-        Effect.gen(function* () {
-          const client = yield* DiscordGatewayClient;
-          const guild = yield* client.rest.getGuild("guild-1");
-          yield* client.destroy;
-          return guild.name;
-        }).pipe(
-          Effect.provide(
-            DiscordGatewayClient.layerEphemeral({
-              ...options,
-              apiBase: `http://127.0.0.1:${address.port}`,
+  it.effect("uses the configured REST base for commands and lookups", () => {
+    const requests: string[] = [];
+    const client = HttpClient.make((request) => {
+      requests.push(request.url);
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response(
+            JSON.stringify({
+              id: "guild-1",
+              name: request.url.includes("/guilds/guild-1") ? "Configured Guild" : "other",
             }),
+            { status: 200, headers: { "content-type": "application/json" } },
           ),
         ),
       );
+    });
 
-      expect(guildName).toBe("Configured Guild");
-    } finally {
-      await new Promise<void>((resolve, reject) => {
-        server.close((error) => (error === undefined ? resolve() : reject(error)));
-      });
-    }
+    return Effect.gen(function* () {
+      const gateway = yield* DiscordGatewayClient;
+      const guild = yield* gateway.api.getGuild("guild-1");
+      yield* gateway.destroy;
+      expect(guild.name).toBe("Configured Guild");
+      expect(requests[0]).toContain("http://discord.test/guilds/guild-1");
+    }).pipe(
+      Effect.provide(
+        DiscordGatewayClient.layerEphemeral({ ...options, apiBase: "http://discord.test" }).pipe(
+          Layer.provide(
+            Layer.merge(
+              NodeSocket.layerWebSocketConstructor,
+              Layer.succeed(HttpClient.HttpClient, client),
+            ),
+          ),
+        ),
+      ),
+    );
   });
 
-  it("tracks and removes message roots", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const client = yield* DiscordGatewayClient;
-        const root = {
-          uuid: "root-1",
-          close: Effect.void,
-          interactionListener: () => Effect.void,
-        } satisfies MessageRootLike;
+  it.effect("tracks and removes message roots", () =>
+    Effect.gen(function* () {
+      const client = yield* DiscordGatewayClient;
+      const root = {
+        uuid: "root-1",
+        close: Effect.void,
+        interactionListener: () => Effect.void,
+      } satisfies MessageRootLike;
 
-        client.addRoot(root);
-        client.removeInteractionListener("root-1");
-        expect(client.addRoot).toBeDefined();
-        yield* client.destroy;
-      }).pipe(Effect.provide(DiscordGatewayClient.layerEphemeral(options))),
-    ));
+      client.addRoot(root);
+      client.removeInteractionListener("root-1");
+      expect(client.addRoot).toBeDefined();
+      yield* client.destroy;
+    }).pipe(Effect.provide(ephemeralLayer())),
+  );
 
-  it("takes the session store from the context when no option is given", async () => {
-    const store = await Effect.runPromise(MemoryStore.make());
+  it.effect("takes the session store from the context when no option is given", () =>
+    Effect.gen(function* () {
+      const store = yield* MemoryStore.make();
 
-    await Effect.runPromise(
-      Effect.gen(function* () {
+      yield* Effect.gen(function* () {
         const client = yield* DiscordGatewayClient;
         expect(client.sessions).toBe(store);
         yield* client.destroy;
@@ -113,41 +134,41 @@ describe("DiscordGatewayClient", () => {
         Effect.provide(
           DiscordGatewayClient.layer(options).pipe(
             Layer.provide(Layer.succeed(MessageSessionStore, store)),
+            Layer.provide(runtimeLayer),
           ),
         ),
-      ),
-    );
-  });
+      );
+    }),
+  );
 
-  it("reads the build id from context", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const client = yield* DiscordGatewayClient;
-        expect(client.build).toBe("build-1");
-        yield* client.destroy;
-      }).pipe(
-        Effect.provide(
-          DiscordGatewayClient.layerEphemeral({ ...options, build: undefined }).pipe(
-            Layer.provide(Layer.succeed(BuildId, Option.some("build-1"))),
-          ),
+  it.effect("reads the build id from context", () =>
+    Effect.gen(function* () {
+      const client = yield* DiscordGatewayClient;
+      expect(client.build).toBe("build-1");
+      yield* client.destroy;
+    }).pipe(
+      Effect.provide(
+        DiscordGatewayClient.layerEphemeral({ ...options, build: undefined }).pipe(
+          Layer.provide(Layer.succeed(BuildId, Option.some("build-1"))),
+          Layer.provide(runtimeLayer),
         ),
       ),
-    ));
+    ),
+  );
 
-  it("starts without a session store when the context has none", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const client = yield* DiscordGatewayClient;
-        expect(client.sessions).toBeUndefined();
-        yield* client.destroy;
-      }).pipe(Effect.provide(DiscordGatewayClient.layerEphemeral(options))),
-    ));
+  it.effect("starts without a session store when the context has none", () =>
+    Effect.gen(function* () {
+      const client = yield* DiscordGatewayClient;
+      expect(client.sessions).toBeUndefined();
+      yield* client.destroy;
+    }).pipe(Effect.provide(ephemeralLayer())),
+  );
 
-  it("closes message roots when the layer scope ends", async () => {
-    let closed = false;
+  it.effect("closes message roots when the layer scope ends", () =>
+    Effect.gen(function* () {
+      let closed = false;
 
-    await Effect.runPromise(
-      Effect.gen(function* () {
+      yield* Effect.gen(function* () {
         const client = yield* DiscordGatewayClient;
         client.addRoot({
           uuid: "root-scope",
@@ -156,9 +177,9 @@ describe("DiscordGatewayClient", () => {
           }),
           interactionListener: () => Effect.void,
         } satisfies MessageRootLike);
-      }).pipe(Effect.scoped, Effect.provide(DiscordGatewayClient.layerEphemeral(options))),
-    );
+      }).pipe(Effect.scoped, Effect.provide(ephemeralLayer()));
 
-    expect(closed).toBe(true);
-  });
+      expect(closed).toBe(true);
+    }),
+  );
 });

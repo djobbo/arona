@@ -88,30 +88,17 @@ export interface SlashCommandChannelOptionOptions extends SlashCommandOptionOpti
   readonly channelTypes?: ReadonlyArray<number> | undefined;
 }
 
-export interface SlashCommandBooleanOptionOptions extends SlashCommandOptionOptions {
+/** Options shared by options that only differ by whether they are required. */
+export type SlashCommandFlagOptionOptions = SlashCommandOptionOptions & {
   /** Whether Discord requires this option. Defaults to false. */
   readonly required?: boolean | undefined;
-}
+};
 
-export interface SlashCommandUserOptionOptions extends SlashCommandOptionOptions {
-  /** Whether Discord requires this option. Defaults to false. */
-  readonly required?: boolean | undefined;
-}
-
-export interface SlashCommandRoleOptionOptions extends SlashCommandOptionOptions {
-  /** Whether Discord requires this option. Defaults to false. */
-  readonly required?: boolean | undefined;
-}
-
-export interface SlashCommandMentionableOptionOptions extends SlashCommandOptionOptions {
-  /** Whether Discord requires this option. Defaults to false. */
-  readonly required?: boolean | undefined;
-}
-
-export interface SlashCommandAttachmentOptionOptions extends SlashCommandOptionOptions {
-  /** Whether Discord requires this option. Defaults to false. */
-  readonly required?: boolean | undefined;
-}
+export type SlashCommandBooleanOptionOptions = SlashCommandFlagOptionOptions;
+export type SlashCommandUserOptionOptions = SlashCommandFlagOptionOptions;
+export type SlashCommandRoleOptionOptions = SlashCommandFlagOptionOptions;
+export type SlashCommandMentionableOptionOptions = SlashCommandFlagOptionOptions;
+export type SlashCommandAttachmentOptionOptions = SlashCommandFlagOptionOptions;
 
 const baseOptionData = (options: SlashCommandOptionOptions): OptionData => ({
   description: options.description,
@@ -141,25 +128,39 @@ type OptionalOptions<Options extends { required?: boolean | undefined }> = Optio
   readonly required?: false | undefined;
 };
 
+const stringData = (options: SlashCommandStringOptionOptions): OptionData => ({
+  ...(options.minLength === undefined ? {} : { min_length: options.minLength }),
+  ...(options.maxLength === undefined ? {} : { max_length: options.maxLength }),
+  ...(options.autocomplete === undefined ? {} : { autocomplete: options.autocomplete }),
+  ...(options.choices === undefined ? {} : { choices: options.choices }),
+});
+
+const numericData = (options: SlashCommandNumberOptionOptions): OptionData => ({
+  ...(options.minValue === undefined ? {} : { min_value: options.minValue }),
+  ...(options.maxValue === undefined ? {} : { max_value: options.maxValue }),
+  ...(options.autocomplete === undefined ? {} : { autocomplete: options.autocomplete }),
+  ...(options.choices === undefined ? {} : { choices: options.choices }),
+});
+
+const optionOf = <S extends Schema.Codec<unknown>>(
+  schema: S,
+  type: ApplicationCommandOptionType,
+  options: SlashCommandFlagOptionOptions,
+  data: OptionData = {},
+): Schema.Codec<unknown> =>
+  annotateOption(schema, {
+    type,
+    required: options.required ?? false,
+    data: { ...baseOptionData(options), ...data },
+  });
+
 export function string(options: RequiredOptions<SlashCommandStringOptionOptions>): Schema.String;
 export function string(
   options: OptionalOptions<SlashCommandStringOptionOptions>,
 ): Schema.optional<Schema.String>;
 export function string(options: SlashCommandStringOptionOptions): Schema.Codec<unknown>;
 export function string(options: SlashCommandStringOptionOptions): Schema.Codec<unknown> {
-  const { required = false } = options;
-  const metadata: SlashCommandOptionMetadata = {
-    type: ApplicationCommandOptionType.String,
-    required,
-    data: {
-      ...baseOptionData(options),
-      ...(options.minLength === undefined ? {} : { min_length: options.minLength }),
-      ...(options.maxLength === undefined ? {} : { max_length: options.maxLength }),
-      ...(options.autocomplete === undefined ? {} : { autocomplete: options.autocomplete }),
-      ...(options.choices === undefined ? {} : { choices: options.choices }),
-    },
-  };
-  return annotateOption(Schema.String, metadata);
+  return optionOf(Schema.String, ApplicationCommandOptionType.String, options, stringData(options));
 }
 
 export function integer(options: RequiredOptions<SlashCommandNumberOptionOptions>): Schema.Int;
@@ -168,19 +169,7 @@ export function integer(
 ): Schema.optional<Schema.Int>;
 export function integer(options: SlashCommandNumberOptionOptions): Schema.Codec<unknown>;
 export function integer(options: SlashCommandNumberOptionOptions): Schema.Codec<unknown> {
-  const { required = false } = options;
-  const metadata: SlashCommandOptionMetadata = {
-    type: ApplicationCommandOptionType.Integer,
-    required,
-    data: {
-      ...baseOptionData(options),
-      ...(options.minValue === undefined ? {} : { min_value: options.minValue }),
-      ...(options.maxValue === undefined ? {} : { max_value: options.maxValue }),
-      ...(options.autocomplete === undefined ? {} : { autocomplete: options.autocomplete }),
-      ...(options.choices === undefined ? {} : { choices: options.choices }),
-    },
-  };
-  return annotateOption(Schema.Int, metadata);
+  return optionOf(Schema.Int, ApplicationCommandOptionType.Integer, options, numericData(options));
 }
 
 export function number(options: RequiredOptions<SlashCommandNumberOptionOptions>): Schema.Finite;
@@ -189,19 +178,12 @@ export function number(
 ): Schema.optional<Schema.Finite>;
 export function number(options: SlashCommandNumberOptionOptions): Schema.Codec<unknown>;
 export function number(options: SlashCommandNumberOptionOptions): Schema.Codec<unknown> {
-  const { required = false } = options;
-  const metadata: SlashCommandOptionMetadata = {
-    type: ApplicationCommandOptionType.Number,
-    required,
-    data: {
-      ...baseOptionData(options),
-      ...(options.minValue === undefined ? {} : { min_value: options.minValue }),
-      ...(options.maxValue === undefined ? {} : { max_value: options.maxValue }),
-      ...(options.autocomplete === undefined ? {} : { autocomplete: options.autocomplete }),
-      ...(options.choices === undefined ? {} : { choices: options.choices }),
-    },
-  };
-  return annotateOption(Schema.Finite, metadata);
+  return optionOf(
+    Schema.Finite,
+    ApplicationCommandOptionType.Number,
+    options,
+    numericData(options),
+  );
 }
 
 export function boolean(options: RequiredOptions<SlashCommandBooleanOptionOptions>): Schema.Boolean;
@@ -210,13 +192,7 @@ export function boolean(
 ): Schema.optional<Schema.Boolean>;
 export function boolean(options: SlashCommandBooleanOptionOptions): Schema.Codec<unknown>;
 export function boolean(options: SlashCommandBooleanOptionOptions): Schema.Codec<unknown> {
-  const { required = false } = options;
-  const metadata: SlashCommandOptionMetadata = {
-    type: ApplicationCommandOptionType.Boolean,
-    required,
-    data: baseOptionData(options),
-  };
-  return annotateOption(Schema.Boolean, metadata);
+  return optionOf(Schema.Boolean, ApplicationCommandOptionType.Boolean, options);
 }
 
 const isDiscordUser = (value: unknown): value is DiscordUser =>
@@ -242,12 +218,7 @@ export function user(
 ): Schema.optional<typeof DiscordUserOption>;
 export function user(options: SlashCommandUserOptionOptions): Schema.Codec<unknown>;
 export function user(options: SlashCommandUserOptionOptions): Schema.Codec<unknown> {
-  const { required = false } = options;
-  return annotateOption(DiscordUserOption, {
-    type: ApplicationCommandOptionType.User,
-    required,
-    data: baseOptionData(options),
-  });
+  return optionOf(DiscordUserOption, ApplicationCommandOptionType.User, options);
 }
 
 export function channel(
@@ -258,14 +229,8 @@ export function channel(
 ): Schema.optional<typeof DiscordChannelOption>;
 export function channel(options: SlashCommandChannelOptionOptions): Schema.Codec<unknown>;
 export function channel(options: SlashCommandChannelOptionOptions): Schema.Codec<unknown> {
-  const { required = false } = options;
-  return annotateOption(DiscordChannelOption, {
-    type: ApplicationCommandOptionType.Channel,
-    required,
-    data: {
-      ...baseOptionData(options),
-      ...(options.channelTypes === undefined ? {} : { channel_types: options.channelTypes }),
-    },
+  return optionOf(DiscordChannelOption, ApplicationCommandOptionType.Channel, options, {
+    ...(options.channelTypes === undefined ? {} : { channel_types: options.channelTypes }),
   });
 }
 
@@ -275,12 +240,7 @@ export function role(
 ): Schema.optional<Schema.Unknown>;
 export function role(options: SlashCommandRoleOptionOptions): Schema.Codec<unknown>;
 export function role(options: SlashCommandRoleOptionOptions): Schema.Codec<unknown> {
-  const { required = false } = options;
-  return annotateOption(Schema.Unknown, {
-    type: ApplicationCommandOptionType.Role,
-    required,
-    data: baseOptionData(options),
-  });
+  return optionOf(Schema.Unknown, ApplicationCommandOptionType.Role, options);
 }
 
 export function mentionable(
@@ -291,12 +251,7 @@ export function mentionable(
 ): Schema.optional<Schema.Unknown>;
 export function mentionable(options: SlashCommandMentionableOptionOptions): Schema.Codec<unknown>;
 export function mentionable(options: SlashCommandMentionableOptionOptions): Schema.Codec<unknown> {
-  const { required = false } = options;
-  return annotateOption(Schema.Unknown, {
-    type: ApplicationCommandOptionType.Mentionable,
-    required,
-    data: baseOptionData(options),
-  });
+  return optionOf(Schema.Unknown, ApplicationCommandOptionType.Mentionable, options);
 }
 
 export function attachment(
@@ -307,12 +262,7 @@ export function attachment(
 ): Schema.optional<typeof DiscordAttachmentOption>;
 export function attachment(options: SlashCommandAttachmentOptionOptions): Schema.Codec<unknown>;
 export function attachment(options: SlashCommandAttachmentOptionOptions): Schema.Codec<unknown> {
-  const { required = false } = options;
-  return annotateOption(DiscordAttachmentOption, {
-    type: ApplicationCommandOptionType.Attachment,
-    required,
-    data: baseOptionData(options),
-  });
+  return optionOf(DiscordAttachmentOption, ApplicationCommandOptionType.Attachment, options);
 }
 
 type OptionReader = (options: DiscordCommandOptions, name: string) => unknown;

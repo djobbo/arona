@@ -1,7 +1,7 @@
 import { MemoryStore, MessageSessionStore } from "@arona/core";
 import { Command, UiSchema } from "effect/ui";
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 import { ActionRow, Button, Container, Text } from "../components";
 import { makeDiscordClient } from "../client/core";
 import { RestOptions } from "../http";
@@ -72,16 +72,13 @@ describe("reload command helpers", () => {
     ]);
   });
 
-  it("does not fetch a guild name without a dev guild", async () => {
-    await expect(
-      Effect.runPromise(
-        Effect.gen(function* () {
-          const rest = yield* DiscordRest;
-          return yield* fetchGuildName({ devGuildId: Option.none(), rest });
-        }).pipe(Effect.provide(DiscordRest.layerFetch({ token: Redacted.make("t") }))),
-      ),
-    ).resolves.toBeUndefined();
-  });
+  it.effect("does not fetch a guild name without a dev guild", () =>
+    Effect.gen(function* () {
+      const rest = yield* DiscordRest;
+      const name = yield* fetchGuildName({ devGuildId: Option.none(), rest });
+      expect(name).toBeUndefined();
+    }).pipe(Effect.provide(DiscordRest.layerFetch({ token: Redacted.make("t") }))),
+  );
 });
 
 describe("SlashCommand", () => {
@@ -137,81 +134,81 @@ describe("SlashCommand", () => {
     expect(params).toEqual({ query: "Rick", limit: 5 });
   });
 
-  it("renders the component with the command params as props", async () => {
-    const CommandView = Discord.component({
-      name: "CommandView",
-      props: Schema.Struct({ name: Schema.String }),
-      model: Schema.Struct({}),
-      message: Schema.Never,
-    }).make({
-      init: () => ({}),
-      update: ($) => $.model,
-      view: (h) => Text(h, `Hello ${h.props.name}`),
-    });
+  it.effect("renders the component with the command params as props", () =>
+    Effect.gen(function* () {
+      const CommandView = Discord.component({
+        name: "CommandView",
+        props: Schema.Struct({ name: Schema.String }),
+        model: Schema.Struct({}),
+        message: Schema.Never,
+      }).make({
+        init: () => ({}),
+        update: ($) => $.model,
+        view: (h) => Text(h, `Hello ${h.props.name}`),
+      });
 
-    const command = SlashCommand.make("hello", {
-      description: "Say hello",
-      options: {
-        name: SlashCommand.string({ description: "Who to greet", required: true }),
-      },
-      component: CommandView,
-    });
+      const command = SlashCommand.make("hello", {
+        description: "Say hello",
+        options: {
+          name: SlashCommand.string({ description: "Who to greet", required: true }),
+        },
+        component: CommandView,
+      });
 
-    const channel = new FakeChannel();
-    const client = makeDiscordClient();
-    const interaction = {
-      commandName: "hello",
-      isChatInputCommand: () => true,
-      client,
-      options: new RestOptions({
-        options: [{ name: "name", type: ApplicationCommandOptionType.String, value: "world" }],
-      }),
-      send: (payload: unknown) => channel.send(payload),
-    };
+      const channel = new FakeChannel();
+      const client = makeDiscordClient();
+      const interaction = {
+        commandName: "hello",
+        isChatInputCommand: () => true,
+        client,
+        options: new RestOptions({
+          options: [{ name: "name", type: ApplicationCommandOptionType.String, value: "world" }],
+        }),
+        send: (payload: unknown) => channel.send(payload),
+      };
 
-    await Effect.runPromise(command.handler(asDiscordInteraction(interaction), client));
+      yield* command.handler(asDiscordInteraction(interaction), client);
 
-    expect(command.name).toBe("hello");
-    expect(command.json).toMatchObject({ name: "hello" });
-    const text = findComponent(channel.sent[0], (component) => component.type === 10);
-    expect(text?.content).toBe("Hello world");
-    await Effect.runPromise(client.closeRoots);
-  });
+      expect(command.name).toBe("hello");
+      expect(command.json).toMatchObject({ name: "hello" });
+      const text = findComponent(channel.sent[0], (component) => component.type === 10);
+      expect(text?.content).toBe("Hello world");
+      yield* client.closeRoots;
+    }),
+  );
 
-  it("creates a resumable session when the client has a store", async () => {
-    const store = await Effect.runPromise(
-      MessageSessionStore.pipe(Effect.provide(MemoryStore.layer())),
-    );
+  it.effect("creates a resumable session when the client has a store", () =>
+    Effect.gen(function* () {
+      const store = yield* MessageSessionStore.pipe(Effect.provide(MemoryStore.layer()));
 
-    const CommandView = Discord.component({
-      name: "SessionCommandView",
-      props: Schema.Struct({ name: Schema.String }),
-      model: Schema.Struct({}),
-      message: Schema.Never,
-    }).make({
-      init: () => ({}),
-      update: ($) => $.model,
-      view: (h) => Text(h, `Hello ${h.props.name}`),
-    });
+      const CommandView = Discord.component({
+        name: "SessionCommandView",
+        props: Schema.Struct({ name: Schema.String }),
+        model: Schema.Struct({}),
+        message: Schema.Never,
+      }).make({
+        init: () => ({}),
+        update: ($) => $.model,
+        view: (h) => Text(h, `Hello ${h.props.name}`),
+      });
 
-    const command = SlashCommand.make("hello", {
-      description: "Say hello",
-      options: {
-        name: SlashCommand.string({ description: "Who to greet", required: true }),
-      },
-      component: CommandView,
-    });
-    const client = makeDiscordClient(
-      {
-        commands: [command],
-        build: Option.none(),
-      },
-      store,
-    );
+      const command = SlashCommand.make("hello", {
+        description: "Say hello",
+        options: {
+          name: SlashCommand.string({ description: "Who to greet", required: true }),
+        },
+        component: CommandView,
+      });
+      const client = makeDiscordClient(
+        {
+          commands: [command],
+          build: Option.none(),
+        },
+        store,
+      );
 
-    const channel = new FakeChannel();
-    await Effect.runPromise(
-      command.handler(
+      const channel = new FakeChannel();
+      yield* command.handler(
         asDiscordInteraction({
           commandName: "hello",
           isChatInputCommand: () => true,
@@ -222,56 +219,54 @@ describe("SlashCommand", () => {
           send: (payload: unknown) => channel.send(payload),
         }),
         client,
-      ),
-    );
+      );
 
-    const active = (await Effect.runPromise(store.listActive({ limit: 10 }))).sessions;
-    expect(active).toHaveLength(1);
-    expect(active[0]?.component).toBe("hello");
-    expect(active[0]?.props).toEqual({ params: { name: "world" } });
-    expect(active[0]?.state).toBeDefined();
-    await Effect.runPromise(client.closeRoots);
-  });
+      const active = (yield* store.listActive({ limit: 10 })).sessions;
+      expect(active).toHaveLength(1);
+      expect(active[0]?.component).toBe("hello");
+      expect(active[0]?.props).toEqual({ params: { name: "world" } });
+      expect(active[0]?.state).toBeDefined();
+      yield* client.closeRoots;
+    }),
+  );
 
-  it("resumes a command message after the client restarts", async () => {
-    const store = await Effect.runPromise(
-      MessageSessionStore.pipe(Effect.provide(MemoryStore.layer())),
-    );
+  it.effect("resumes a command message after the client restarts", () =>
+    Effect.gen(function* () {
+      const store = yield* MessageSessionStore.pipe(Effect.provide(MemoryStore.layer()));
 
-    const Clicked = UiSchema.TaggedEnum({ Clicked: {} });
-    const View = Discord.component({
-      name: "RestartCommandView",
-      props: Schema.Struct({}),
-      model: Schema.Struct({ count: Schema.Finite }),
-      message: Clicked,
-    }).make({
-      init: () => ({ count: 0 }),
-      update: { Clicked: ($) => $.evolve({ count: (count) => count + 1 }) },
-      view: (h, model) =>
-        Container(h, {
-          children: [
-            Text(h, `# Count: ${model.count}`),
-            ActionRow(h, {
-              children: [
-                Button(h, { style: "Primary", onClick: Clicked.Clicked(), children: ["+"] }),
-              ],
-            }),
-          ],
-        }),
-    });
+      const Clicked = UiSchema.TaggedEnum({ Clicked: {} });
+      const View = Discord.component({
+        name: "RestartCommandView",
+        props: Schema.Struct({}),
+        model: Schema.Struct({ count: Schema.Finite }),
+        message: Clicked,
+      }).make({
+        init: () => ({ count: 0 }),
+        update: { Clicked: ($) => $.evolve({ count: (count) => count + 1 }) },
+        view: (h, model) =>
+          Container(h, {
+            children: [
+              Text(h, `# Count: ${model.count}`),
+              ActionRow(h, {
+                children: [
+                  Button(h, { style: "Primary", onClick: Clicked.Clicked(), children: ["+"] }),
+                ],
+              }),
+            ],
+          }),
+      });
 
-    const command = SlashCommand.make("counter", {
-      description: "Count",
-      component: View,
-    });
+      const command = SlashCommand.make("counter", {
+        description: "Count",
+        component: View,
+      });
 
-    const makeClient = () =>
-      makeDiscordClient({ commands: [command], build: Option.none() }, store);
+      const makeClient = () =>
+        makeDiscordClient({ commands: [command], build: Option.none() }, store);
 
-    const first = makeClient();
-    const channel = new FakeChannel();
-    await Effect.runPromise(
-      command.handler(
+      const first = makeClient();
+      const channel = new FakeChannel();
+      yield* command.handler(
         asDiscordInteraction({
           commandName: "counter",
           isChatInputCommand: () => true,
@@ -280,113 +275,111 @@ describe("SlashCommand", () => {
           send: (payload: unknown) => channel.send(payload),
         }),
         first,
-      ),
-    );
-    const customId = findButtonCustomId(channel.sent[0]);
-    await Effect.runPromise(first.closeRoots);
-
-    const second = makeClient();
-    const edits: unknown[] = [];
-    const message = {
-      id: "message",
-      channelId: "channel",
-      edit: (payload: unknown) =>
-        Effect.sync(() => {
-          edits.push(payload);
-          return message;
-        }),
-    };
-    const interaction = {
-      customId,
-      client: second,
-      message,
-      replied: false,
-      deferred: false,
-      isChatInputCommand: () => false,
-      isButton: () => true,
-      isAnySelectMenu: () => false,
-      isModalSubmit: () => false,
-      isAutocomplete: () => false,
-      isRepliable: () => true,
-      reply: () => Effect.undefined,
-      deferUpdate: Effect.sync(() => {
-        interaction.deferred = true;
-      }),
-    };
-
-    await Effect.runPromise(second.handleInteraction(asDiscordInteraction(interaction)));
-
-    const text = findComponent(edits[0], (component) => component.type === 10);
-    expect(text?.content).toBe("# Count: 1");
-    await Effect.runPromise(second.closeRoots);
-  });
-
-  it("provides the command layer when a session resumes", async () => {
-    const store = await Effect.runPromise(
-      MessageSessionStore.pipe(Effect.provide(MemoryStore.layer())),
-    );
-
-    class Greeting extends Context.Service<Greeting, { readonly value: string }>()(
-      "commands.test/Greeting",
-    ) {}
-
-    const Message = UiSchema.TaggedEnum({
-      Clicked: {},
-      Loaded: { value: Schema.String },
-    });
-
-    class LoadGreeting extends Command.Service<LoadGreeting>()("commands.test/LoadGreeting", {
-      args: {},
-      success: Message,
-      error: Schema.Never,
-    }) {
-      static readonly layer = this.toLayer(
-        Effect.gen(function* () {
-          const greeting = yield* Greeting;
-          return () => Effect.succeed(Message.Loaded({ value: greeting.value }));
-        }),
       );
-    }
+      const customId = findButtonCustomId(channel.sent[0]);
+      yield* first.closeRoots;
 
-    const View = Discord.component({
-      name: "LayerResumeView",
-      props: Schema.Struct({}),
-      model: Schema.Struct({ value: Schema.String }),
-      message: Message,
-    }).make({
-      init: () => ({ value: "pending" }),
-      update: {
-        Clicked: ($) => $.run(LoadGreeting.make({})),
-        Loaded: ($, message) => $.set({ value: message.value }),
-      },
-      view: (h, model) =>
-        Container(h, {
-          children: [
-            Text(h, model.value),
-            ActionRow(h, {
-              children: [
-                Button(h, { style: "Primary", onClick: Message.Clicked(), children: ["load"] }),
-              ],
-            }),
-          ],
+      const second = makeClient();
+      const edits: unknown[] = [];
+      const message = {
+        id: "message",
+        channelId: "channel",
+        edit: (payload: unknown) =>
+          Effect.sync(() => {
+            edits.push(payload);
+            return message;
+          }),
+      };
+      const interaction = {
+        customId,
+        client: second,
+        message,
+        replied: false,
+        deferred: false,
+        isChatInputCommand: () => false,
+        isButton: () => true,
+        isAnySelectMenu: () => false,
+        isModalSubmit: () => false,
+        isAutocomplete: () => false,
+        isRepliable: () => true,
+        reply: () => Effect.undefined,
+        deferUpdate: Effect.sync(() => {
+          interaction.deferred = true;
         }),
-    });
+      };
 
-    const command = SlashCommand.provide(
-      SlashCommand.make("label", {
-        description: "Load a label",
-        component: View,
-      }),
-      LoadGreeting.layer.pipe(Layer.provide(Layer.succeed(Greeting, { value: "hello" }))),
-    );
+      yield* second.handleInteraction(asDiscordInteraction(interaction));
 
-    const makeClient = () =>
-      makeDiscordClient({ commands: [command], build: Option.none() }, store);
+      const text = findComponent(edits[0], (component) => component.type === 10);
+      expect(text?.content).toBe("# Count: 1");
+      yield* second.closeRoots;
+    }),
+  );
 
-    const first = makeClient();
-    const channel = new FakeChannel();
-    await Effect.runPromise(
-      command.handler(
+  it.live("provides the command layer when a session resumes", () =>
+    Effect.gen(function* () {
+      const store = yield* MessageSessionStore.pipe(Effect.provide(MemoryStore.layer()));
+
+      class Greeting extends Context.Service<Greeting, { readonly value: string }>()(
+        "commands.test/Greeting",
+      ) {}
+
+      const Message = UiSchema.TaggedEnum({
+        Clicked: {},
+        Loaded: { value: Schema.String },
+      });
+
+      class LoadGreeting extends Command.Service<LoadGreeting>()("commands.test/LoadGreeting", {
+        args: {},
+        success: Message,
+        error: Schema.Never,
+      }) {
+        static readonly layer = this.toLayer(
+          Effect.gen(function* () {
+            const greeting = yield* Greeting;
+            return () => Effect.succeed(Message.Loaded({ value: greeting.value }));
+          }),
+        );
+      }
+
+      const View = Discord.component({
+        name: "LayerResumeView",
+        props: Schema.Struct({}),
+        model: Schema.Struct({ value: Schema.String }),
+        message: Message,
+      }).make({
+        init: () => ({ value: "pending" }),
+        update: {
+          Clicked: ($) => $.run(LoadGreeting.make({})),
+          Loaded: ($, message) => $.set({ value: message.value }),
+        },
+        view: (h, model) =>
+          Container(h, {
+            children: [
+              Text(h, model.value),
+              ActionRow(h, {
+                children: [
+                  Button(h, { style: "Primary", onClick: Message.Clicked(), children: ["load"] }),
+                ],
+              }),
+            ],
+          }),
+      });
+
+      const command = SlashCommand.provide(
+        SlashCommand.make("label", {
+          description: "Load a label",
+          component: View,
+        }),
+        LoadGreeting.layer.pipe(Layer.provide(Layer.succeed(Greeting, { value: "hello" }))),
+      );
+
+      const makeClient = () =>
+        makeDiscordClient({ commands: [command], build: Option.none() }, store);
+
+      const first = makeClient();
+      const channel = new FakeChannel();
+      yield* command.handler(
         asDiscordInteraction({
           commandName: "label",
           isChatInputCommand: () => true,
@@ -395,45 +388,45 @@ describe("SlashCommand", () => {
           send: (payload: unknown) => channel.send(payload),
         }),
         first,
-      ),
-    );
-    const customId = findButtonCustomId(channel.sent[0]);
-    await Effect.runPromise(first.closeRoots);
+      );
+      const customId = findButtonCustomId(channel.sent[0]);
+      yield* first.closeRoots;
 
-    const second = makeClient();
-    const edits: unknown[] = [];
-    const message = {
-      id: "message",
-      channelId: "channel",
-      edit: (payload: unknown) =>
-        Effect.sync(() => {
-          edits.push(payload);
-          return message;
+      const second = makeClient();
+      const edits: unknown[] = [];
+      const message = {
+        id: "message",
+        channelId: "channel",
+        edit: (payload: unknown) =>
+          Effect.sync(() => {
+            edits.push(payload);
+            return message;
+          }),
+      };
+      const interaction = {
+        customId,
+        client: second,
+        message,
+        replied: false,
+        deferred: false,
+        isChatInputCommand: () => false,
+        isButton: () => true,
+        isAnySelectMenu: () => false,
+        isModalSubmit: () => false,
+        isAutocomplete: () => false,
+        isRepliable: () => true,
+        reply: () => Effect.undefined,
+        deferUpdate: Effect.sync(() => {
+          interaction.deferred = true;
         }),
-    };
-    const interaction = {
-      customId,
-      client: second,
-      message,
-      replied: false,
-      deferred: false,
-      isChatInputCommand: () => false,
-      isButton: () => true,
-      isAnySelectMenu: () => false,
-      isModalSubmit: () => false,
-      isAutocomplete: () => false,
-      isRepliable: () => true,
-      reply: () => Effect.undefined,
-      deferUpdate: Effect.sync(() => {
-        interaction.deferred = true;
-      }),
-    };
+      };
 
-    await Effect.runPromise(second.handleInteraction(asDiscordInteraction(interaction)));
-    await Effect.runPromise(Effect.sleep("20 millis"));
+      yield* second.handleInteraction(asDiscordInteraction(interaction));
+      yield* Effect.sleep("20 millis");
 
-    const text = findComponent(edits.at(-1), (component) => component.type === 10);
-    expect(text?.content).toBe("hello");
-    await Effect.runPromise(second.closeRoots);
-  });
+      const text = findComponent(edits.at(-1), (component) => component.type === 10);
+      expect(text?.content).toBe("hello");
+      yield* second.closeRoots;
+    }),
+  );
 });

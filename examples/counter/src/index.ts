@@ -1,14 +1,6 @@
 import { UiSchema } from "effect/ui";
 import * as Discord from "@arona/platform-discord";
-import {
-  ActionRow,
-  Button,
-  Container,
-  DiscordGatewayClient,
-  Intent,
-  SlashCommand,
-  Text,
-} from "@arona/platform-discord";
+import { ActionRow, Button, Container, Intent, SlashCommand, Text } from "@arona/platform-discord";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Schema } from "effect";
 
@@ -44,6 +36,12 @@ const counter = SlashCommand.make("counter", {
   component: Counter,
 });
 
+const counterBot = Discord.bot({
+  name: "counter",
+  commands: [counter],
+  intents: [Intent.Guilds],
+});
+
 const program = Effect.gen(function* () {
   const config = yield* Config.all({
     token: Config.Redacted("DISCORD_APP_TOKEN"),
@@ -51,22 +49,15 @@ const program = Effect.gen(function* () {
     devGuildId: Config.option(Config.String("DISCORD_DEV_GUILD_ID")),
   });
 
-  return yield* Effect.gen(function* () {
-    const client = yield* DiscordGatewayClient;
-    const user = yield* client.login;
-    yield* Effect.log(`Logged in as ${user.username}`);
-    return yield* Effect.never;
-  }).pipe(
-    Effect.provide(
-      DiscordGatewayClient.layerEphemeral({
-        token: config.token,
-        clientId: config.clientId,
-        devGuildId: config.devGuildId,
-        intents: [Intent.Guilds],
-        commands: [counter],
-      }),
-    ),
-  );
+  return yield* Discord.program(counterBot, {
+    transport: Discord.transport.gateway({
+      token: config.token,
+      intents: [Intent.Guilds],
+    }),
+    runtime: Discord.runtime.node,
+    clientId: config.clientId,
+    devGuildId: config.devGuildId,
+  });
 });
 
 NodeRuntime.runMain(program);

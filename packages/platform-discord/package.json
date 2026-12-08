@@ -1,7 +1,7 @@
 {
   "name": "@arona/platform-discord",
   "version": "0.0.3",
-  "description": "Discord platform host for Arona",
+  "description": "Discord Components V2 UI host for Arona",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -29,6 +29,30 @@
     "./gateway": {
       "types": "./dist/gateway.d.ts",
       "import": "./dist/gateway.js"
+    },
+    "./transport": {
+      "types": "./dist/transport.d.ts",
+      "import": "./dist/transport.js"
+    },
+    "./transport/types": {
+      "types": "./dist/transport-types.d.ts",
+      "import": "./dist/transport-types.js"
+    },
+    "./transport/gateway": {
+      "types": "./dist/transport-gateway.d.ts",
+      "import": "./dist/transport-gateway.js"
+    },
+    "./transport/rest": {
+      "types": "./dist/transport-rest.d.ts",
+      "import": "./dist/transport-rest.js"
+    },
+    "./transport/signature": {
+      "types": "./dist/transport-signature.d.ts",
+      "import": "./dist/transport-signature.js"
+    },
+    "./transport/helpers": {
+      "types": "./dist/transport-helpers.d.ts",
+      "import": "./dist/transport-helpers.js"
     }
   },
   "scripts": {
@@ -40,7 +64,6 @@
   },
   "dependencies": {
     "@arona/core": "workspace:*",
-    "@effect/platform-node": "catalog:",
     "@resvg/resvg-js": "catalog:",
     "@xstate/effect": "catalog:",
     "dfx": "catalog:",
@@ -48,6 +71,7 @@
     "xstate": "catalog:"
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@types/node": "catalog:",
     "fast-check": "catalog:",
     "vite-plus": "catalog:"

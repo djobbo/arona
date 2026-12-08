@@ -39,6 +39,28 @@ Each platform package provides a host and a vocabulary:
 - `@arona/platform-discord` renders Discord Components V2.
 - `@arona/platform-slack` renders Slack Block Kit.
 
+The `@arona/transport-*` packages are the transports underneath: they own the
+wire types and the connection to Discord or Slack, not the UI vocabulary.
+
+Both platform packages provide the same `AronaClient` service tag. `client.mode` is
+`"gateway"`, `"socket"`, or `"http"`, and `client.capabilities` is a literal
+record for that mode. Push clients expose `messages` and `start`; HTTP clients
+do not, so the gap is a compile-time error rather than an empty stream. Both
+transport packages expose a swappable transport service (`DiscordTransport` and
+`SlackTransport`) with push and HTTP variants, and `requireCapability` from
+`@arona/core` turns a dynamic feature check into a typed
+`TransportUnsupportedError`.
+
+Hosts consume transport roles instead of constructing runtimes.
+`AronaSlackClient` builds from the injected
+`PushTransport<SlackSocketTransport>` role; `layerSocketMode` and `layerHttp`
+are conveniences that require the runtime pieces they use (`HttpClient`, a
+`WebSocketConstructor`, or `Mac`). `DiscordGatewayClient` requires an
+`HttpClient` and a `WebSocketConstructor` from the host runtime. Node, Bun,
+Deno, Workers and tests therefore provide the same host with different
+runtime layers, and a new platform such as Telegram or WhatsApp only has to
+provide `PushTransport` or `RequestTransport` with its own shape.
+
 `@arona/core` owns the renderer, the message lifecycle, sessions, and telemetry.
 Platform packages only add their host, target, vocabulary, and components.
 
