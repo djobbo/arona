@@ -133,7 +133,7 @@ export type SlackTransportShape = SlackSocketTransport | SlackHttpTransport;
  * Narrow on `mode` before using `events`, `messages`, `interactions` or `start`.
  */
 export class SlackTransport extends Context.Service<SlackTransport, SlackTransportShape>()(
-  "@arona/transport-slack/SlackTransport",
+  "@arona/platform-slack/transport/SlackTransport",
 ) {
   /** Builds Socket Mode plus the bot-token Web API. */
   static readonly layerSocketMode = (

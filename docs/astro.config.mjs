@@ -10,14 +10,17 @@ const packages = [
   { name: "@arona/core", dir: "core" },
   { name: "@arona/platform-discord", dir: "platform-discord" },
   { name: "@arona/platform-slack", dir: "platform-slack" },
-  { name: "@arona/transport-discord", dir: "transport-discord" },
-  { name: "@arona/transport-slack", dir: "transport-slack" },
   { name: "@arona/store-cloudflare", dir: "store-cloudflare" },
   { name: "@arona/store-sqlite", dir: "store-sqlite" },
   { name: "@arona/deploy-cloudflare", dir: "deploy-cloudflare" },
   { name: "@arona/devtools", dir: "devtools" },
   { name: "create-arona-app", dir: "create-arona-app" },
 ];
+
+const extraEntryPoints = {
+  "platform-discord": ["../packages/platform-discord/src/transport/index.ts"],
+  "platform-slack": ["../packages/platform-slack/src/transport/index.ts"],
+};
 
 const api = packages.map(({ name, dir }) => {
   const [plugin, sidebarGroup] = createStarlightTypeDocPlugin();
@@ -30,7 +33,7 @@ const api = packages.map(({ name, dir }) => {
             "../packages/create-arona-app/bin/create-arona-app.js",
             "../packages/create-arona-app/scripts/template-config.ts",
           ]
-        : [`../packages/${dir}/src/index.ts`],
+        : [`../packages/${dir}/src/index.ts`, ...(extraEntryPoints[dir] ?? [])],
       tsconfig: isCli ? "../packages/create-arona-app/tsconfig.json" : "./tsconfig.typedoc.json",
       output: `reference/${dir}`,
       // Each package exports a lot; keep the sidebar to one collapsed row per

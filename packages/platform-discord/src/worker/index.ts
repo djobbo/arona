@@ -37,13 +37,13 @@ import type { ImplementedSlashCommand } from "../commands/slash-command";
 import type { DiscordBot, DiscordBotOptions } from "../bot";
 import { clientOptionsOf } from "../bot";
 import type { DiscordInteraction } from "../model";
-import type { HttpTransport } from "../transport";
+import type { HttpTransport } from "../transports";
 import { createInteractionsHandler, type DiscordInteractionsHandlerOptions } from "../http";
 import {
   DiscordTransport,
   discordTransportCapabilities,
   type DiscordHttpCapabilities,
-} from "@arona/transport-discord";
+} from "../transport";
 import { DiscordRest } from "../rest";
 import { jsonWire } from "../wire/json";
 
@@ -285,8 +285,8 @@ export const worker = <Commands extends readonly ImplementedSlashCommand[], R, E
 
 export { bot } from "../bot";
 export type { DiscordBot, DiscordBotConfig, DiscordBotManifest } from "../bot";
-export { gateway, http, transport } from "../transport";
-export type { GatewayTransport, HttpTransport, Transport } from "../transport";
+export { gateway, http, transport } from "../transports";
+export type { GatewayTransport, HttpTransport, Transport } from "../transports";
 
 export { AronaClient } from "../client/facade";
 export type { AronaClientShape } from "../client/facade";

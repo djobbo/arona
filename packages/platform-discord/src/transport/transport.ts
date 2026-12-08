@@ -103,7 +103,7 @@ export type DiscordTransportShape = DiscordGatewayTransport | DiscordHttpTranspo
  * gateway-only features a compile-time error on the HTTP variant.
  */
 export class DiscordTransport extends Context.Service<DiscordTransport, DiscordTransportShape>()(
-  "@arona/transport-discord/DiscordTransport",
+  "@arona/platform-discord/transport/DiscordTransport",
 ) {
   private static readonly gatewayLayer = (
     options: DiscordGatewayTransportOptions,

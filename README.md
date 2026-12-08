@@ -22,8 +22,8 @@ pure update, and edits the message in place.
 
 Package names follow one rule: the app-facing package is `platform-<platform>`
 (`@arona/platform-discord`, `@arona/platform-slack`); every supporting package
-is `<capability>-<target>` (`transport-discord`, `store-sqlite`,
-`deploy-cloudflare`).
+is `<capability>-<target>` (`store-sqlite`, `deploy-cloudflare`). The wire for a
+platform is a subpath, `platform-<platform>/transport`.
 
 Guides and the generated API reference live at <https://djobbo.github.io/arona/>.
 
@@ -161,14 +161,12 @@ layer, while `layerGateway` / `layerHttp` expose the concrete client class.
 
 - `@arona/core`: renderer tree, message lifecycle, sessions, telemetry, and the
   Vite plugin.
-- `@arona/platform-discord`: Components V2 vocabulary, commands, renderer, and
-  gateway/Worker clients.
-- `@arona/transport-discord`: thin Effect-native dfx transport (REST, gateway,
-  signature).
-- `@arona/platform-slack`: Block Kit vocabulary, renderer, and Socket Mode or
-  HTTP host.
-- `@arona/transport-slack`: Effect-native Slack transport (Socket Mode, Web API,
-  HTTP verification), no Bolt.
+- `@arona/platform-discord`: Components V2 vocabulary, commands, renderer,
+  gateway/Worker clients, and the thin Effect-native dfx transport under
+  `@arona/platform-discord/transport`.
+- `@arona/platform-slack`: Block Kit vocabulary, renderer, Socket Mode/HTTP
+  host, and the Effect-native Slack transport under
+  `@arona/platform-slack/transport`.
 - `@arona/store-sqlite`: durable Node session store.
 - `@arona/store-cloudflare`: D1 and KV session stores.
 - `@arona/deploy-cloudflare`: Cloudflare Worker deployment recipe for Alchemy,

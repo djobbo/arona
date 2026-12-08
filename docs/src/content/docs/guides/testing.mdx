@@ -59,7 +59,7 @@ await Effect.runPromise(root.interactionListener(fakeAction(increment.action_id)
 payload and records acknowledgements, so a test can assert that the action was
 acknowledged.
 
-`@arona/transport-slack/testing` goes one layer down: it provides a fake
+`@arona/platform-slack/transport/testing` goes one layer down: it provides a fake
 WebSocket, so a test can drive the Socket Mode transport itself without a
 connection to Slack.
 

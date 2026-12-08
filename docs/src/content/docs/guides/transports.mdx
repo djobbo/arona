@@ -70,7 +70,7 @@ can provide it directly:
 ```ts
 import { PushTransport } from "@arona/core";
 import { AronaSlackClient } from "@arona/platform-slack";
-import type { SlackSocketTransport } from "@arona/transport-slack";
+import type { SlackSocketTransport } from "@arona/platform-slack/transport";
 import { Layer } from "effect";
 
 const client = AronaSlackClient.layerFromTransport().pipe(

@@ -21,6 +21,30 @@
     "./testing": {
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js"
+    },
+    "./transport": {
+      "types": "./dist/transport.d.ts",
+      "import": "./dist/transport.js"
+    },
+    "./transport/types": {
+      "types": "./dist/transport-types.d.ts",
+      "import": "./dist/transport-types.js"
+    },
+    "./transport/web-api": {
+      "types": "./dist/transport-web-api.d.ts",
+      "import": "./dist/transport-web-api.js"
+    },
+    "./transport/socket-mode": {
+      "types": "./dist/transport-socket-mode.d.ts",
+      "import": "./dist/transport-socket-mode.js"
+    },
+    "./transport/http": {
+      "types": "./dist/transport-http.d.ts",
+      "import": "./dist/transport-http.js"
+    },
+    "./transport/testing": {
+      "types": "./dist/transport-testing.d.ts",
+      "import": "./dist/transport-testing.js"
     }
   },
   "scripts": {
@@ -32,7 +56,6 @@
   },
   "dependencies": {
     "@arona/core": "workspace:*",
-    "@arona/transport-slack": "workspace:*",
     "@slack/types": "catalog:",
     "effect": "catalog:"
   },

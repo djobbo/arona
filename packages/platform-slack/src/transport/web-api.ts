@@ -8,7 +8,7 @@ import type { SlackApiResponse, SlackPostMessageRequest, SlackUpdateRequest } fr
 
 /** How long one Slack Web API call may wait. */
 export const SlackTimeout = Context.Reference<Duration.Duration>(
-  "@arona/transport-slack/SlackTimeout",
+  "@arona/platform-slack/transport/SlackTimeout",
   { defaultValue: () => Duration.seconds(30) },
 );
 
@@ -215,7 +215,7 @@ export const layerFetch = (options: SlackApiOptions): Layer.Layer<SlackWebApi> =
 
 /** A Web API client as an Effect service. */
 export class SlackWebApi extends Context.Service<SlackWebApi, SlackWebApiShape>()(
-  "@arona/transport-slack/SlackWebApi",
+  "@arona/platform-slack/transport/SlackWebApi",
 ) {
   static readonly layer = layer;
   static readonly layerFetch = layerFetch;

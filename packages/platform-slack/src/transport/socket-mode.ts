@@ -177,7 +177,7 @@ const errorOf = (cause: Cause.Cause<SlackError>): SlackError => {
  * subscribers and a later `start` builds fresh buses.
  */
 export class SocketModeClient extends Context.Service<SocketModeClient, SocketModeClientShape>()(
-  "@arona/transport-slack/SocketModeClient",
+  "@arona/platform-slack/transport/SocketModeClient",
 ) {
   static readonly layer = (
     options: SocketModeOptions,

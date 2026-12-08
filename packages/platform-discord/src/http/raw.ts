@@ -1,4 +1,4 @@
-import * as dfx from "@arona/transport-discord/types";
+import * as dfx from "../transport/types";
 import { Option, Schema } from "effect";
 
 /** Discord interaction callback types used by the HTTP adapter. */

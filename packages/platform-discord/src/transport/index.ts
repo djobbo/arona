@@ -5,7 +5,7 @@
  * the Gateway connection, signature verification and the Discord wire types.
  * `@arona/platform-discord` adds the Components V2 renderer, commands and
  * message lifecycle on top. Import the full dfx type surface from
- * `@arona/transport-discord/types` when you need it.
+ * `@arona/platform-discord/transport/types` when you need it.
  */
 
 export * from "./gateway";

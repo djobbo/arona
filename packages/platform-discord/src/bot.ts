@@ -1,4 +1,4 @@
-import { discordTransportCapabilities } from "@arona/transport-discord";
+import { discordTransportCapabilities } from "./transport";
 import type { Option } from "effect";
 import type { ImplementedSlashCommand, SlashCommandJson } from "./commands/slash-command";
 import { Intent, intentsOf } from "./model";

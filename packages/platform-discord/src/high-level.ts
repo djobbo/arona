@@ -7,9 +7,9 @@ import { clientOptionsOf } from "./bot";
 import { type DiscordSharedServices } from "./client/core";
 import type { ImplementedSlashCommand } from "./commands/slash-command";
 import { DiscordGatewayClient, type DiscordGatewayClientShape } from "./gateway/client";
-import { gatewayError, type GatewayError } from "@arona/transport-discord";
+import { gatewayError, type GatewayError } from "./transport";
 import { DiscordWorkerClient } from "./worker";
-import type { GatewayTransport, HttpTransport } from "./transport";
+import type { GatewayTransport, HttpTransport } from "./transports";
 
 /** Services a gateway runtime exposes. */
 export type DiscordGatewayServices = DiscordGatewayClient | DiscordSharedServices;

@@ -17,7 +17,7 @@ import type {
 } from "../model";
 import { EMPTY_STRING } from "../constants";
 import type { DiscordMessageError } from "../errors";
-import { MessageFlags } from "@arona/transport-discord/types";
+import { MessageFlags } from "../transport/types";
 import type { InteractionRef, MessageRenderOptions, MessageSnapshot } from "../types";
 
 const MESSAGE_FLAGS = MessageFlags.IsComponentsV2;

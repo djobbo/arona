@@ -4,7 +4,7 @@ import {
   type DiscordGatewayTransport,
   type DiscordGatewayTransportOptions,
   type DiscordRestOptions,
-} from "@arona/transport-discord";
+} from "./transport";
 import type { Layer } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { intentsOf } from "./model";

@@ -1,4 +1,4 @@
-import * as dfx from "@arona/transport-discord/types";
+import * as dfx from "./transport/types";
 import { Data, type DateTime, type Effect } from "effect";
 import type { DiscordMessageError } from "./errors";
 

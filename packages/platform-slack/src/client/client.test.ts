@@ -6,8 +6,8 @@ import {
   slackTransportCapabilities,
   type SlackSocketTransport,
   type SlackWebApiShape,
-} from "@arona/transport-slack";
-import { makeFakeWebSocketConstructor } from "@arona/transport-slack/testing";
+} from "../transport";
+import { makeFakeWebSocketConstructor } from "../transport/testing";
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "@effect/vitest";
 import {

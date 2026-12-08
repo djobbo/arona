@@ -1,1 +1,1 @@
-export * from "@arona/transport-discord/gateway";
+export * from "../transport/gateway";

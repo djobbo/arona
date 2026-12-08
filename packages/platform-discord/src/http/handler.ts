@@ -1,5 +1,5 @@
-import * as dfx from "@arona/transport-discord/types";
-import { MessageFlags } from "@arona/transport-discord/types";
+import * as dfx from "../transport/types";
+import { MessageFlags } from "../transport/types";
 import {
   Bytes,
   Cause,
@@ -24,7 +24,7 @@ import {
   type DiscordInteractionResponse,
   type RawDiscordInteraction,
 } from "./raw";
-import { verifyDiscordSignature } from "@arona/transport-discord/signature";
+import { verifyDiscordSignature } from "../transport/signature";
 
 const EPHEMERAL_FLAG = MessageFlags.Ephemeral;
 

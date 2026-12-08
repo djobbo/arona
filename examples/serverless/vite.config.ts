@@ -6,14 +6,24 @@ const at = (file: string) => new URL(file, root).pathname;
 export default defineConfig({
   resolve: {
     alias: {
+      "@arona/platform-discord/transport/types": at(
+        "packages/platform-discord/src/transport/types.ts",
+      ),
+      "@arona/platform-discord/transport/gateway": at(
+        "packages/platform-discord/src/transport/gateway.ts",
+      ),
+      "@arona/platform-discord/transport/rest": at(
+        "packages/platform-discord/src/transport/rest.ts",
+      ),
+      "@arona/platform-discord/transport/signature": at(
+        "packages/platform-discord/src/transport/signature.ts",
+      ),
+      "@arona/platform-discord/transport/helpers": at(
+        "packages/platform-discord/src/transport/helpers.ts",
+      ),
+      "@arona/platform-discord/transport": at("packages/platform-discord/src/transport/index.ts"),
       "@arona/platform-discord/testing": at("packages/platform-discord/src/testing/index.ts"),
       "@arona/platform-discord": at("packages/platform-discord/src/index.ts"),
-      "@arona/transport-discord/types": at("packages/transport-discord/src/types.ts"),
-      "@arona/transport-discord/gateway": at("packages/transport-discord/src/gateway.ts"),
-      "@arona/transport-discord/rest": at("packages/transport-discord/src/rest.ts"),
-      "@arona/transport-discord/signature": at("packages/transport-discord/src/signature.ts"),
-      "@arona/transport-discord/helpers": at("packages/transport-discord/src/helpers.ts"),
-      "@arona/transport-discord": at("packages/transport-discord/src/index.ts"),
       "@arona/core": at("packages/core/src/index.ts"),
     },
   },

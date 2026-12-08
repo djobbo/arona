@@ -33,22 +33,36 @@
       "@arona/platform-discord/testing": ["./packages/platform-discord/src/testing/index.ts"],
       "@arona/platform-discord/worker": ["./packages/platform-discord/src/worker/index.ts"],
       "@arona/platform-discord/gateway": ["./packages/platform-discord/src/gateway/index.ts"],
-      "@arona/transport-discord": ["./packages/transport-discord/src/index.ts"],
-      "@arona/transport-discord/types": ["./packages/transport-discord/src/types.ts"],
-      "@arona/transport-discord/gateway": ["./packages/transport-discord/src/gateway.ts"],
-      "@arona/transport-discord/rest": ["./packages/transport-discord/src/rest.ts"],
-      "@arona/transport-discord/signature": ["./packages/transport-discord/src/signature.ts"],
-      "@arona/transport-discord/helpers": ["./packages/transport-discord/src/helpers.ts"],
-      "@arona/transport-discord/transport": ["./packages/transport-discord/src/transport.ts"],
+      "@arona/platform-discord/transport": ["./packages/platform-discord/src/transport/index.ts"],
+      "@arona/platform-discord/transport/types": [
+        "./packages/platform-discord/src/transport/types.ts"
+      ],
+      "@arona/platform-discord/transport/gateway": [
+        "./packages/platform-discord/src/transport/gateway.ts"
+      ],
+      "@arona/platform-discord/transport/rest": [
+        "./packages/platform-discord/src/transport/rest.ts"
+      ],
+      "@arona/platform-discord/transport/signature": [
+        "./packages/platform-discord/src/transport/signature.ts"
+      ],
+      "@arona/platform-discord/transport/helpers": [
+        "./packages/platform-discord/src/transport/helpers.ts"
+      ],
       "@arona/platform-slack": ["./packages/platform-slack/src/index.ts"],
       "@arona/platform-slack/testing": ["./packages/platform-slack/src/testing/index.ts"],
-      "@arona/transport-slack": ["./packages/transport-slack/src/index.ts"],
-      "@arona/transport-slack/types": ["./packages/transport-slack/src/types.ts"],
-      "@arona/transport-slack/web-api": ["./packages/transport-slack/src/web-api.ts"],
-      "@arona/transport-slack/socket-mode": ["./packages/transport-slack/src/socket-mode.ts"],
-      "@arona/transport-slack/http": ["./packages/transport-slack/src/http.ts"],
-      "@arona/transport-slack/transport": ["./packages/transport-slack/src/transport.ts"],
-      "@arona/transport-slack/testing": ["./packages/transport-slack/src/testing.ts"]
+      "@arona/platform-slack/transport": ["./packages/platform-slack/src/transport/index.ts"],
+      "@arona/platform-slack/transport/types": ["./packages/platform-slack/src/transport/types.ts"],
+      "@arona/platform-slack/transport/web-api": [
+        "./packages/platform-slack/src/transport/web-api.ts"
+      ],
+      "@arona/platform-slack/transport/socket-mode": [
+        "./packages/platform-slack/src/transport/socket-mode.ts"
+      ],
+      "@arona/platform-slack/transport/http": ["./packages/platform-slack/src/transport/http.ts"],
+      "@arona/platform-slack/transport/testing": [
+        "./packages/platform-slack/src/transport/testing.ts"
+      ]
     },
     "plugins": [
       {

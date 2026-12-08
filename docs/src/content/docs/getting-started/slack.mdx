@@ -10,7 +10,7 @@ import appExample from "../../../../../examples/slack/src/app.ts?raw";
 A Slack bot is an app, two tokens, and a Socket Mode connection. Arona renders
 the same components as Blocks.
 
-The Slack connection is Effect-native and lives in `@arona/transport-slack`: it
+The Slack connection is Effect-native and lives in `@arona/platform-slack/transport`: it
 owns Socket Mode, the Web API client, and the HTTP verification helpers. You
 normally import only `@arona/platform-slack`, which exposes the UI host and
 re-exports the client, so the transport stays an implementation detail.

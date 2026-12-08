@@ -11,12 +11,12 @@ import {
 import { createEffectActor, createEffectLogic, send, waitFor } from "@xstate/effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Socket from "effect/socket/Socket";
-import * as Discord from "@arona/transport-discord/types";
+import * as Discord from "../transport/types";
 import {
   discordTransportCapabilities,
   type DiscordGatewayCapabilities,
   type DiscordGatewayTransport,
-} from "@arona/transport-discord";
+} from "../transport";
 import {
   Context,
   Data,
@@ -46,12 +46,7 @@ import {
   type DiscordSharedServices,
   makeDiscordClient,
 } from "../client/core";
-import {
-  GatewayError,
-  GatewayService,
-  gatewayError,
-  type GatewayDispatch,
-} from "@arona/transport-discord";
+import { GatewayError, GatewayService, gatewayError, type GatewayDispatch } from "../transport";
 import { AronaClient } from "../client/facade";
 import { LoginOutcome, makeLoginMachine } from "./login";
 import { GatewayMessage } from "./message";

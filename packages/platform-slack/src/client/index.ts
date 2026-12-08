@@ -27,7 +27,7 @@ import {
   type SlackSocketTransport,
   type SlackSocketTransportOptions,
   type SlackWebApiShape,
-} from "@arona/transport-slack";
+} from "../transport";
 import { Cause, Context, Effect, Layer, Ref, Schema, Stream } from "effect";
 import type * as Mac from "effect/crypto/Mac";
 import type * as HttpClient from "effect/http/HttpClient";

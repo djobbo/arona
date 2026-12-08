@@ -3,7 +3,7 @@ import { setupEffect, type EffectActorLogic } from "@xstate/effect";
 import { Data, Match } from "effect";
 import { createMachine, types } from "xstate";
 import type { DiscordUser } from "../model";
-import type { GatewayError } from "@arona/transport-discord";
+import type { GatewayError } from "../transport";
 
 /** The observable phases of one gateway login. */
 export type LoginStatus = "idle" | "connecting" | "ready" | "failed" | "destroyed";

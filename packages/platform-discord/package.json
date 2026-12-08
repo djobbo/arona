@@ -29,6 +29,30 @@
     "./gateway": {
       "types": "./dist/gateway.d.ts",
       "import": "./dist/gateway.js"
+    },
+    "./transport": {
+      "types": "./dist/transport.d.ts",
+      "import": "./dist/transport.js"
+    },
+    "./transport/types": {
+      "types": "./dist/transport-types.d.ts",
+      "import": "./dist/transport-types.js"
+    },
+    "./transport/gateway": {
+      "types": "./dist/transport-gateway.d.ts",
+      "import": "./dist/transport-gateway.js"
+    },
+    "./transport/rest": {
+      "types": "./dist/transport-rest.d.ts",
+      "import": "./dist/transport-rest.js"
+    },
+    "./transport/signature": {
+      "types": "./dist/transport-signature.d.ts",
+      "import": "./dist/transport-signature.js"
+    },
+    "./transport/helpers": {
+      "types": "./dist/transport-helpers.d.ts",
+      "import": "./dist/transport-helpers.js"
     }
   },
   "scripts": {
@@ -40,9 +64,9 @@
   },
   "dependencies": {
     "@arona/core": "workspace:*",
-    "@arona/transport-discord": "workspace:*",
     "@resvg/resvg-js": "catalog:",
     "@xstate/effect": "catalog:",
+    "dfx": "catalog:",
     "effect": "catalog:",
     "xstate": "catalog:"
   },

@@ -289,14 +289,14 @@ describe("package boundary contract", () => {
   it("keeps core free of platform, store, and provider imports", () => {
     const core = readJson<PackageManifest>("packages/core/package.json");
     for (const name of Object.keys(core.dependencies ?? {})) {
-      expect(name, "@arona/core must not depend on transport/store packages").not.toMatch(
-        /^@arona\/(transport|store)-/,
+      expect(name, "@arona/core must not depend on platform/store packages").not.toMatch(
+        /^@arona\/(platform|store)-/,
       );
     }
     for (const file of sourceFiles("packages/core/src")) {
       const source = read(file);
-      expect(source, `${file} must not import a transport/store package`).not.toMatch(
-        /from\s+["']@arona\/(transport|store)-/,
+      expect(source, `${file} must not import a platform/store package`).not.toMatch(
+        /from\s+["']@arona\/(platform|store)-/,
       );
       expect(source, `${file} must not import a provider SDK`).not.toMatch(
         /from\s+["'](dfx|@slack\/|discord\.js|@alchemy)/,

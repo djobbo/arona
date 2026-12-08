@@ -1,8 +1,8 @@
 import type { Effect } from "effect";
 import type { Duration } from "effect";
 import type { KnownBlock } from "@slack/types";
-import type { SlackApiResponse, SlackError } from "@arona/transport-slack";
-import type { SlackActionPayload } from "@arona/transport-slack";
+import type { SlackApiResponse, SlackError } from "./transport";
+import type { SlackActionPayload } from "./transport";
 
 export type { SlackActionPayload, SlackApiResponse };
 

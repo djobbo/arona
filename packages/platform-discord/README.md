@@ -4,8 +4,8 @@ The Discord Components V2 UI layer for
 [`effect/ui`](https://github.com/Effect-TS/effect/tree/main/packages/ui).
 
 `@arona/platform-discord` owns the view vocabulary, the host, slash commands, and the message
-lifecycle. The Discord transport itself lives in
-[`@arona/transport-discord`](../transport-discord), which wraps dfx.
+lifecycle. The Discord transport itself lives at
+`@arona/platform-discord/transport`, which wraps dfx.
 
 ```ts
 import * as Discord from "@arona/platform-discord";
@@ -36,10 +36,10 @@ export const Counter = Discord.component({
 
 ## Transport
 
-`@arona/transport-discord` owns the REST client, the Gateway connection,
+`@arona/platform-discord/transport` owns the REST client, the Gateway connection,
 signature verification, and the raw Discord wire types. dfx remains the
 underlying Gateway and REST implementation, but it only depends on
-`@arona/transport-discord`'s services. That boundary keeps dfx out of the
+`@arona/platform-discord/transport`'s services. That boundary keeps dfx out of the
 package's dependency graph.
 
 The adapter ships two application profiles over one shared core:
@@ -64,7 +64,7 @@ const client = DiscordGatewayClient.layerEphemeral(options).pipe(
 ``` Import `@arona/platform-discord` from Node, or
 `@arona/platform-discord/worker` from a Worker so the bundle does not include the
 gateway client or Resvg. `@arona/platform-discord/gateway` re-exports
-`GatewayService` from `@arona/transport-discord` for a custom transport.
+`GatewayService` from `@arona/platform-discord/transport` for a custom transport.
 `@arona/platform-discord/testing` exposes `FakeChannel`, payload finders, and
 interaction fakes.
 
@@ -99,7 +99,7 @@ The Node and Worker entries share one application surface:
 - `component` and the `H` view-helper type, for defining a component
 - Components V2 view helpers (`Container`, `Text`, `Section`, `Button`, string/user/role/mentionable/channel selects, `Modal`, `Label`, `TextInput`, `Checkbox`, `CheckboxGroup`, `RadioGroup`, `FileUpload`, ...)
 - `SlashCommand.make` and the option helpers on `SlashCommand` (`string`, `integer`, ...)
-- `CommandProvider`, `DiscordRest` (re-exported from `@arona/transport-discord`), `createInteractionsHandler`, and `registerWorkerCommands`
+- `CommandProvider`, `DiscordRest` (re-exported from `@arona/platform-discord/transport`), `createInteractionsHandler`, and `registerWorkerCommands`
 - `Intent`, `AccentColor`, and the interaction and message types those helpers use
 
 The Node entry adds `DiscordGatewayClient`, `DiscordHost.layer`,

@@ -1,4 +1,4 @@
-import { MessageFlags } from "@arona/transport-discord/types";
+import { MessageFlags } from "../transport/types";
 import { Effect, Option, Schema } from "effect";
 import { DiscordMessageError } from "../errors";
 import type { DiscordMember } from "../model";

@@ -192,8 +192,8 @@ export default Worker("SlackApi", {
 - `jsonWire` — plain Components V2 JSON, no Node-only rendering.
 
 The dfx transport itself (REST client, gateway, signature verification, and wire
-types) comes from `@arona/transport-discord`. The Worker entry exposes the UI
-half; `@arona/transport-discord` supplies the connection.
+types) comes from `@arona/platform-discord/transport`. The Worker entry exposes the UI
+half; `@arona/platform-discord/transport` supplies the connection.
 
 The Node/gateway entry (`@arona/platform-discord`) uses the same JSON wire plus Resvg
 for local file and Canvas uploads. Choose the entry per runtime; do not import
@@ -273,7 +273,7 @@ export default {
 ## dfx
 
 [`dfx`](https://github.com/tim-smart/dfx) is an Effect-native Discord SDK
-generated from Discord's OpenAPI model. `@arona/transport-discord` is the thin
+generated from Discord's OpenAPI model. `@arona/platform-discord/transport` is the thin
 wrapper Arona builds on it, so you can use the transport directly or through a
 host. Arona uses dfx for both transports:
 

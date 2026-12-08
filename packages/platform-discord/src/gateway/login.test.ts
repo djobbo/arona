@@ -3,7 +3,7 @@ import { createEffectActor, createEffectLogic, send, waitFor } from "@xstate/eff
 import { Deferred, Effect, Queue } from "effect";
 import { describe, expect, it } from "@effect/vitest";
 import type { DiscordUser } from "../model";
-import { gatewayError } from "@arona/transport-discord";
+import { gatewayError } from "../transport";
 import { LoginOutcome, loginMachine, makeLoginMachine } from "./login";
 
 const user: DiscordUser = { id: "1", username: "arona" };

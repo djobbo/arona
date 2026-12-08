@@ -4,7 +4,7 @@ import {
   discordTransportCapabilities,
   type DiscordGatewayTransport,
   type DiscordHttpTransport,
-} from "@arona/transport-discord";
+} from "./transport";
 import { UiSchema } from "effect/ui";
 import { Context, Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
 import { describe, expect, it } from "@effect/vitest";

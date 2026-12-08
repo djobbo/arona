@@ -48,8 +48,8 @@ instead.
 
 ## Transport
 
-[`@arona/transport-slack`](../transport-slack) is the Effect-native Socket Mode
-and Web API transport. Neither Bolt nor `@slack/web-api` is a dependency.
+`@arona/platform-slack/transport` is the Effect-native Socket Mode and Web API
+transport. Neither Bolt nor `@slack/web-api` is a dependency.
 
 `@arona/platform-slack` consumes the `SlackTransport` service instead of constructing a
 runtime itself. Three layers are available:
@@ -81,7 +81,7 @@ const Http = AronaSlackHttpClient.layerHttp(options).pipe(
 ```
 
 The adapter adds Block Kit rendering, message roots, and button-action routing.
-`@arona/transport-slack` also provides `createSlackHttpHandler` for a lower-level
+`@arona/platform-slack/transport` also provides `createSlackHttpHandler` for a lower-level
 receiver when you do not need Arona's routing.
 
 ## Client facade

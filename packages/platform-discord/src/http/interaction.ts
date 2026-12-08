@@ -1,7 +1,7 @@
 // fallow-ignore-file unused-class-member -- public REST interaction surface
-import * as Ix from "@arona/transport-discord/helpers";
-import * as dfx from "@arona/transport-discord/types";
-import { MessageFlags } from "@arona/transport-discord/types";
+import * as Ix from "../transport/helpers";
+import * as dfx from "../transport/types";
+import { MessageFlags } from "../transport/types";
 import { Effect, Option, Predicate, Ref } from "effect";
 import type { InteractionsClientShape } from "../client/core";
 import { DiscordMessageError } from "../errors";
