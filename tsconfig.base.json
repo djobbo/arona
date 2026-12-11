@@ -28,6 +28,7 @@
       "@arona/store-cloudflare/migrations": ["./packages/store-cloudflare/src/migrations.ts"],
       "@arona/store-sqlite": ["./packages/store-sqlite/src/index.ts"],
       "@arona/store-sqlite/migrations": ["./packages/store-sqlite/src/migrations.ts"],
+      "@arona/tenancy": ["./packages/tenancy/src/index.ts"],
       "@arona/deploy-cloudflare": ["./packages/deploy-cloudflare/src/index.ts"],
       "@arona/platform-discord": ["./packages/platform-discord/src/index.ts"],
       "@arona/platform-discord/testing": ["./packages/platform-discord/src/testing/index.ts"],
