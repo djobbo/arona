@@ -1,20 +1,12 @@
 import { Effect, Layer } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import {
-  CloudApi,
-} from "./api";
+import { CloudApi } from "./api";
 import { CurrentPrincipal, layer as bearerAuthLayer } from "./auth";
 import { ControlPlane } from "./control-plane";
-import {
-  type AppId,
-  type EnvironmentId,
-  type ProjectId,
-} from "./domain";
+import { type AppId, type EnvironmentId, type ProjectId } from "./domain";
 import { unauthorized, type Unauthorized } from "./errors";
 
-const guardProject = (
-  projectId: ProjectId,
-): Effect.Effect<void, Unauthorized, CurrentPrincipal> =>
+const guardProject = (projectId: ProjectId): Effect.Effect<void, Unauthorized, CurrentPrincipal> =>
   Effect.gen(function* () {
     const principal = yield* CurrentPrincipal;
     if (principal.projectId !== projectId) {

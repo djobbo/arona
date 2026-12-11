@@ -38,10 +38,7 @@ const totals = (overrides: Partial<UsageTotals> = {}): UsageTotals => ({
   ...overrides,
 });
 
-const setup = (
-  plane: ControlPlane["Service"],
-  plan: "free" | "team" | "enterprise" = "free",
-) =>
+const setup = (plane: ControlPlane["Service"], plan: "free" | "team" | "enterprise" = "free") =>
   Effect.gen(function* () {
     const project = yield* plane.createProject({
       name: "Acme",
@@ -263,35 +260,18 @@ describe("billing preview", () => {
     [Schema.Int, Schema.Int],
     ([left, right]) => {
       const base = totals();
-      const forward = addUsage(
-        addUsage(base, "interactions", left, 1),
-        "traces",
-        right,
-        1,
-      );
-      const backward = addUsage(
-        addUsage(base, "traces", right, 1),
-        "interactions",
-        left,
-        1,
-      );
-      return (
-        forward.interactions === backward.interactions &&
-        forward.traces === backward.traces
-      );
+      const forward = addUsage(addUsage(base, "interactions", left, 1), "traces", right, 1);
+      const backward = addUsage(addUsage(base, "traces", right, 1), "interactions", left, 1);
+      return forward.interactions === backward.interactions && forward.traces === backward.traces;
     },
   );
 
-  it.prop(
-    "overage is monotonic in usage",
-    [Schema.Int, Schema.Int],
-    ([left, right]) => {
-      const allowance = planFor("team").allowances.monthlyActiveSessions;
-      const low = Math.min(left, right);
-      const high = Math.max(left, right);
-      return overageUnits(allowance, high) >= overageUnits(allowance, low);
-    },
-  );
+  it.prop("overage is monotonic in usage", [Schema.Int, Schema.Int], ([left, right]) => {
+    const allowance = planFor("team").allowances.monthlyActiveSessions;
+    const low = Math.min(left, right);
+    const high = Math.max(left, right);
+    return overageUnits(allowance, high) >= overageUnits(allowance, low);
+  });
 
   it.effect("returns a preview without a payment provider", () =>
     Effect.gen(function* () {

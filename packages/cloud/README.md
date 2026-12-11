@@ -17,14 +17,14 @@ concerns should not leak into the bot runtime or into a provider SDK.
 
 `@arona/cloud` is the boundary:
 
-| Concern | Self-host | Arona Cloud |
-| --- | --- | --- |
-| Bot process, interactions, rendering | `@arona/core` + platform | same packages |
-| Session store | `@arona/store-sqlite` / `@arona/store-cloudflare` | same packages, managed per tenant |
-| Deploy | `@arona/deploy-cloudflare` in your account | control plane records deployments per environment |
-| Projects, apps, environments | one app in one account | schema-backed records and quotas |
-| Domains and secrets | your DNS and secret manager | references only; values stay in the provider |
-| Usage and billing | none | metered usage, plan limits, invoice previews |
+| Concern                              | Self-host                                         | Arona Cloud                                       |
+| ------------------------------------ | ------------------------------------------------- | ------------------------------------------------- |
+| Bot process, interactions, rendering | `@arona/core` + platform                          | same packages                                     |
+| Session store                        | `@arona/store-sqlite` / `@arona/store-cloudflare` | same packages, managed per tenant                 |
+| Deploy                               | `@arona/deploy-cloudflare` in your account        | control plane records deployments per environment |
+| Projects, apps, environments         | one app in one account                            | schema-backed records and quotas                  |
+| Domains and secrets                  | your DNS and secret manager                       | references only; values stay in the provider      |
+| Usage and billing                    | none                                              | metered usage, plan limits, invoice previews      |
 
 Nothing in this package provisions infrastructure. It records intent and
 policy; a host binds the effects to its own deploy runner, DNS, secret manager,
@@ -45,12 +45,7 @@ driver.
 
 ```ts
 import { Effect, Layer } from "effect";
-import {
-  ControlPlane,
-  MemoryStore,
-  Slug,
-  controlPlaneLayer,
-} from "@arona/cloud";
+import { ControlPlane, MemoryStore, Slug, controlPlaneLayer } from "@arona/cloud";
 
 const program = Effect.gen(function* () {
   const plane = yield* ControlPlane;
@@ -96,9 +91,7 @@ const program = Effect.gen(function* () {
 });
 
 await Effect.runPromise(
-  program.pipe(
-    Effect.provide(controlPlaneLayer.pipe(Layer.provide(MemoryStore.layer))),
-  ),
+  program.pipe(Effect.provide(controlPlaneLayer.pipe(Layer.provide(MemoryStore.layer)))),
 );
 ```
 
@@ -157,32 +150,30 @@ const Routes = apiRoutes.pipe(
   Layer.provide(bearerAuthLayer.pipe(Layer.provide(Verifier))),
 );
 
-const Server = HttpRouter.serve(Routes).pipe(
-  Layer.provide(HttpServer.layerServices),
-);
+const Server = HttpRouter.serve(Routes).pipe(Layer.provide(HttpServer.layerServices));
 ```
 
 Routes:
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/v1/projects/:projectId` | read a project |
-| `POST` | `/v1/projects/:projectId/apps` | create an app |
-| `GET` | `/v1/projects/:projectId/apps` | list apps |
-| `POST` | `/v1/apps/:appId/environments` | create an environment |
-| `GET` | `/v1/apps/:appId/environments` | list environments |
-| `POST` | `/v1/environments/:environmentId/deployments` | deploy a manifest |
-| `POST` | `/v1/environments/:environmentId/rollback` | roll back to the current deployment's predecessor, or an explicit id |
-| `GET` | `/v1/environments/:environmentId/deployments` | list deployments (newest first, bounded) |
-| `POST` | `/v1/apps/:appId/usage` | record usage |
-| `GET` | `/v1/apps/:appId/usage` | read app or environment totals |
-| `GET` | `/v1/apps/:appId/usage/records` | list retained usage records (newest first, bounded) |
-| `GET` | `/v1/apps/:appId/invoice` | preview an invoice |
-| `POST` | `/v1/projects/:projectId/secrets` | add a secret reference |
-| `GET` | `/v1/projects/:projectId/secrets` | list redacted secret references |
-| `POST` | `/v1/environments/:environmentId/domains` | attach a hostname |
-| `GET` | `/v1/environments/:environmentId/domains` | list hostnames |
-| `GET` | `/health` | liveness |
+| Method | Path                                          | Purpose                                                              |
+| ------ | --------------------------------------------- | -------------------------------------------------------------------- |
+| `GET`  | `/v1/projects/:projectId`                     | read a project                                                       |
+| `POST` | `/v1/projects/:projectId/apps`                | create an app                                                        |
+| `GET`  | `/v1/projects/:projectId/apps`                | list apps                                                            |
+| `POST` | `/v1/apps/:appId/environments`                | create an environment                                                |
+| `GET`  | `/v1/apps/:appId/environments`                | list environments                                                    |
+| `POST` | `/v1/environments/:environmentId/deployments` | deploy a manifest                                                    |
+| `POST` | `/v1/environments/:environmentId/rollback`    | roll back to the current deployment's predecessor, or an explicit id |
+| `GET`  | `/v1/environments/:environmentId/deployments` | list deployments (newest first, bounded)                             |
+| `POST` | `/v1/apps/:appId/usage`                       | record usage                                                         |
+| `GET`  | `/v1/apps/:appId/usage`                       | read app or environment totals                                       |
+| `GET`  | `/v1/apps/:appId/usage/records`               | list retained usage records (newest first, bounded)                  |
+| `GET`  | `/v1/apps/:appId/invoice`                     | preview an invoice                                                   |
+| `POST` | `/v1/projects/:projectId/secrets`             | add a secret reference                                               |
+| `GET`  | `/v1/projects/:projectId/secrets`             | list redacted secret references                                      |
+| `POST` | `/v1/environments/:environmentId/domains`     | attach a hostname                                                    |
+| `GET`  | `/v1/environments/:environmentId/domains`     | list hostnames                                                       |
+| `GET`  | `/health`                                     | liveness                                                             |
 
 Every project-scoped handler compares the resolved project with the
 `CurrentPrincipal`. A key for one tenant cannot read or write another tenant's
@@ -196,7 +187,7 @@ apps, environments, deployments, usage, or secrets.
 `ApiKeyVerifier` is a `Context.Service` with one method:
 
 ```ts
-verify: (credential: Redacted.Redacted<string>) => Effect.Effect<Principal, Unauthorized>
+verify: (credential: Redacted.Redacted<string>) => Effect.Effect<Principal, Unauthorized>;
 ```
 
 Bind it to a key table, a JWT issuer, or an internal session service. The

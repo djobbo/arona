@@ -27,14 +27,7 @@ import {
   type UsageTotals,
 } from "./domain";
 import { type CloudError, cloudValidation, planLimitExceeded } from "./errors";
-import {
-  PlanCheck,
-  InvoicePreview,
-  planCheck,
-  planFor,
-  previewInvoice,
-  usageLabel,
-} from "./plan";
+import { PlanCheck, InvoicePreview, planCheck, planFor, previewInvoice, usageLabel } from "./plan";
 import { CloudStore, type ListDeploymentsInput } from "./store";
 
 export interface UsageTotalsInput {
@@ -72,43 +65,28 @@ export interface UsageRecordsInput {
 export class ControlPlane extends Context.Service<
   ControlPlane,
   {
-    readonly createProject: (
-      input: CreateProjectInput,
-    ) => Effect.Effect<Project, CloudError>;
+    readonly createProject: (input: CreateProjectInput) => Effect.Effect<Project, CloudError>;
     readonly getProject: (id: ProjectId) => Effect.Effect<Project, CloudError>;
-    readonly updatePlan: (
-      projectId: ProjectId,
-      plan: PlanId,
-    ) => Effect.Effect<Project, CloudError>;
+    readonly updatePlan: (projectId: ProjectId, plan: PlanId) => Effect.Effect<Project, CloudError>;
 
     readonly createApp: (input: CreateAppInput) => Effect.Effect<App, CloudError>;
     readonly getApp: (id: AppId) => Effect.Effect<App, CloudError>;
-    readonly listApps: (
-      projectId: ProjectId,
-    ) => Effect.Effect<ReadonlyArray<App>, CloudError>;
+    readonly listApps: (projectId: ProjectId) => Effect.Effect<ReadonlyArray<App>, CloudError>;
     readonly createEnvironment: (
       input: CreateEnvironmentInput,
     ) => Effect.Effect<Environment, CloudError>;
-    readonly getEnvironment: (
-      id: EnvironmentId,
-    ) => Effect.Effect<Environment, CloudError>;
+    readonly getEnvironment: (id: EnvironmentId) => Effect.Effect<Environment, CloudError>;
     readonly listEnvironments: (
       appId: AppId,
     ) => Effect.Effect<ReadonlyArray<Environment>, CloudError>;
 
-    readonly deploy: (
-      input: DeployInput,
-    ) => Effect.Effect<Deployment, CloudError>;
-    readonly rollback: (
-      input: RollbackInput,
-    ) => Effect.Effect<Deployment, CloudError>;
+    readonly deploy: (input: DeployInput) => Effect.Effect<Deployment, CloudError>;
+    readonly rollback: (input: RollbackInput) => Effect.Effect<Deployment, CloudError>;
     readonly listDeployments: (
       input: ListDeploymentsInput,
     ) => Effect.Effect<ReadonlyArray<Deployment>, CloudError>;
 
-    readonly addDomain: (
-      input: CreateDomainInput,
-    ) => Effect.Effect<Domain, CloudError>;
+    readonly addDomain: (input: CreateDomainInput) => Effect.Effect<Domain, CloudError>;
     readonly listDomains: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<ReadonlyArray<Domain>, CloudError>;
@@ -121,16 +99,10 @@ export class ControlPlane extends Context.Service<
       projectId: ProjectId,
     ) => Effect.Effect<ReadonlyArray<SecretRefView>, CloudError>;
 
-    readonly checkPlanLimit: (
-      input: CheckPlanLimitInput,
-    ) => Effect.Effect<PlanCheck, CloudError>;
+    readonly checkPlanLimit: (input: CheckPlanLimitInput) => Effect.Effect<PlanCheck, CloudError>;
     /** Records usage after enforcing the plan's hard cap. */
-    readonly recordUsage: (
-      input: RecordUsageInput,
-    ) => Effect.Effect<UsageTotals, CloudError>;
-    readonly usageTotals: (
-      input: UsageTotalsInput,
-    ) => Effect.Effect<UsageTotals, CloudError>;
+    readonly recordUsage: (input: RecordUsageInput) => Effect.Effect<UsageTotals, CloudError>;
+    readonly usageTotals: (input: UsageTotalsInput) => Effect.Effect<UsageTotals, CloudError>;
     readonly usageRecords: (
       input: UsageRecordsInput,
     ) => Effect.Effect<ReadonlyArray<UsageRecord>, CloudError>;
@@ -193,9 +165,7 @@ const controlPlane = Effect.fnUntraced(function* (): Effect.fn.Return<
     return yield* store.listApps(projectId);
   });
 
-  const getApp = Effect.fnUntraced(function* (
-    id: AppId,
-  ): Effect.fn.Return<App, CloudError> {
+  const getApp = Effect.fnUntraced(function* (id: AppId): Effect.fn.Return<App, CloudError> {
     return yield* store.getApp(id);
   });
 
@@ -282,10 +252,7 @@ const controlPlane = Effect.fnUntraced(function* (): Effect.fn.Return<
     input: CheckPlanLimitInput,
   ): Effect.fn.Return<PlanCheck, CloudError> {
     if (input.quantity <= 0) {
-      return yield* cloudValidation(
-        "Usage quantity must be a positive integer",
-        "quantity",
-      );
+      return yield* cloudValidation("Usage quantity must be a positive integer", "quantity");
     }
     const period = input.period ?? currentUsagePeriod();
     const app = yield* store.getApp(input.appId);
@@ -322,9 +289,7 @@ const controlPlane = Effect.fnUntraced(function* (): Effect.fn.Return<
     return yield* store.usageTotals({
       appId: input.appId,
       period: input.period ?? currentUsagePeriod(),
-      ...(input.environmentId === undefined
-        ? {}
-        : { environmentId: input.environmentId }),
+      ...(input.environmentId === undefined ? {} : { environmentId: input.environmentId }),
     });
   });
 
@@ -334,9 +299,7 @@ const controlPlane = Effect.fnUntraced(function* (): Effect.fn.Return<
     return yield* store.listUsageRecords({
       appId: input.appId,
       period: input.period ?? currentUsagePeriod(),
-      ...(input.environmentId === undefined
-        ? {}
-        : { environmentId: input.environmentId }),
+      ...(input.environmentId === undefined ? {} : { environmentId: input.environmentId }),
       ...(input.limit === undefined ? {} : { limit: input.limit }),
     });
   });

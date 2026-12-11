@@ -20,17 +20,9 @@ import {
   UsageTotals,
 } from "./domain";
 import { CloudErrorSchemas } from "./errors";
-import {
-  InvoicePreview,
-  PlanCheck,
-} from "./plan";
+import { InvoicePreview, PlanCheck } from "./plan";
 import { BearerAuth } from "./auth";
-import {
-  HttpApi,
-  HttpApiEndpoint,
-  HttpApiGroup,
-  OpenApi,
-} from "effect/http-api";
+import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
 
 const CreateAppPayload = Schema.Struct({
   name: Schema.NonEmptyString,
@@ -127,36 +119,24 @@ export class ControlApi extends HttpApiGroup.make("control")
       success: Schema.Array(Environment),
       error: errors,
     }),
-    HttpApiEndpoint.post(
-      "deploy",
-      "/environments/:environmentId/deployments",
-      {
-        params: { environmentId: EnvironmentId },
-        payload: DeployPayload,
-        success: Deployment,
-        error: errors,
-      },
-    ),
-    HttpApiEndpoint.post(
-      "rollback",
-      "/environments/:environmentId/rollback",
-      {
-        params: { environmentId: EnvironmentId },
-        payload: RollbackPayload,
-        success: Deployment,
-        error: errors,
-      },
-    ),
-    HttpApiEndpoint.get(
-      "listDeployments",
-      "/environments/:environmentId/deployments",
-      {
-        params: { environmentId: EnvironmentId },
-        query: DeploymentQuery,
-        success: Schema.Array(Deployment),
-        error: errors,
-      },
-    ),
+    HttpApiEndpoint.post("deploy", "/environments/:environmentId/deployments", {
+      params: { environmentId: EnvironmentId },
+      payload: DeployPayload,
+      success: Deployment,
+      error: errors,
+    }),
+    HttpApiEndpoint.post("rollback", "/environments/:environmentId/rollback", {
+      params: { environmentId: EnvironmentId },
+      payload: RollbackPayload,
+      success: Deployment,
+      error: errors,
+    }),
+    HttpApiEndpoint.get("listDeployments", "/environments/:environmentId/deployments", {
+      params: { environmentId: EnvironmentId },
+      query: DeploymentQuery,
+      success: Schema.Array(Deployment),
+      error: errors,
+    }),
     HttpApiEndpoint.post("recordUsage", "/apps/:appId/usage", {
       params: { appId: AppId },
       payload: RecordUsagePayload,
@@ -192,25 +172,17 @@ export class ControlApi extends HttpApiGroup.make("control")
       success: Schema.Array(SecretRefView),
       error: errors,
     }),
-    HttpApiEndpoint.post(
-      "addDomain",
-      "/environments/:environmentId/domains",
-      {
-        params: { environmentId: EnvironmentId },
-        payload: CreateDomainPayload,
-        success: Domain,
-        error: errors,
-      },
-    ),
-    HttpApiEndpoint.get(
-      "listDomains",
-      "/environments/:environmentId/domains",
-      {
-        params: { environmentId: EnvironmentId },
-        success: Schema.Array(Domain),
-        error: errors,
-      },
-    ),
+    HttpApiEndpoint.post("addDomain", "/environments/:environmentId/domains", {
+      params: { environmentId: EnvironmentId },
+      payload: CreateDomainPayload,
+      success: Domain,
+      error: errors,
+    }),
+    HttpApiEndpoint.get("listDomains", "/environments/:environmentId/domains", {
+      params: { environmentId: EnvironmentId },
+      success: Schema.Array(Domain),
+      error: errors,
+    }),
   )
   .prefix("/v1")
   .middleware(BearerAuth)

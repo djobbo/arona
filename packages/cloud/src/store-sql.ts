@@ -46,11 +46,7 @@ import {
   type UsageRecord,
   type UsageTotals,
 } from "./domain";
-import {
-  cloudConflict,
-  cloudNotFound,
-  cloudStoreError,
-} from "./errors";
+import { cloudConflict, cloudNotFound, cloudStoreError } from "./errors";
 import {
   CloudStore,
   DEFAULT_DEPLOYMENT_LIMIT,
@@ -161,16 +157,12 @@ const SCHEMA = [
     ON ${TABLES.usageRecords} (app_id, period, environment_id, recorded_at)`,
 ];
 
-export const migrate = (
-  client: SqlClient.SqlClient,
-): Effect.Effect<void, StoreError> =>
+export const migrate = (client: SqlClient.SqlClient): Effect.Effect<void, StoreError> =>
   Effect.gen(function* () {
     for (const statement of SCHEMA) {
       yield* client.unsafe(statement);
     }
-  }).pipe(
-    Effect.mapError((cause) => cloudStoreError("Cloud schema migration failed", cause)),
-  );
+  }).pipe(Effect.mapError((cause) => cloudStoreError("Cloud schema migration failed", cause)));
 
 const ProjectRow = Schema.Struct({
   id: ProjectId,
@@ -247,11 +239,7 @@ const UsageRecordRow = Schema.Struct({
   id: UsageRecordId,
   app_id: AppId,
   environment_id: Schema.NullOr(EnvironmentId),
-  metric: Schema.Literals([
-    "monthlyActiveSessions",
-    "interactions",
-    "traces",
-  ]),
+  metric: Schema.Literals(["monthlyActiveSessions", "interactions", "traces"]),
   quantity: Schema.Int,
   period: UsagePeriod,
   recorded_at: Schema.Finite,
@@ -273,8 +261,7 @@ const guard = <A>(
 ): Effect.Effect<A, StoreError> =>
   effect.pipe(
     Effect.catchIf(
-      (cause): cause is SqlError.SqlError =>
-        cause instanceof SqlError.SqlError,
+      (cause): cause is SqlError.SqlError => cause instanceof SqlError.SqlError,
       (cause) => Effect.fail(cloudStoreError(`${label} failed`, cause)),
     ),
   );
@@ -301,14 +288,10 @@ const environmentFrom = (row: EnvironmentRow): Environment => ({
   appId: row.app_id,
   name: row.name,
   createdAt: row.created_at,
-  ...(row.current_deployment_id === null
-    ? {}
-    : { currentDeploymentId: row.current_deployment_id }),
+  ...(row.current_deployment_id === null ? {} : { currentDeploymentId: row.current_deployment_id }),
 });
 
-const deploymentFrom = (
-  row: DeploymentRow,
-): Effect.Effect<Deployment, StoreError> =>
+const deploymentFrom = (row: DeploymentRow): Effect.Effect<Deployment, StoreError> =>
   Effect.gen(function* () {
     const manifest = yield* decode(
       Schema.fromJsonString(DeploymentManifest),
@@ -364,9 +347,7 @@ const totalsFrom = (row: UsageRow): UsageTotals => ({
   interactions: row.interactions,
   traces: row.traces,
   updatedAt: row.updated_at,
-  ...(row.environment_id === ""
-    ? {}
-    : { environmentId: EnvironmentId.make(row.environment_id) }),
+  ...(row.environment_id === "" ? {} : { environmentId: EnvironmentId.make(row.environment_id) }),
 });
 
 const usageRecordLimit = (limit: number | undefined): number => {
@@ -393,9 +374,7 @@ const metricColumn = (metric: UsageMetric) => {
   }
 };
 
-const sqlStore = (
-  sql: SqlClient.SqlClient,
-): Effect.Effect<CloudStore["Service"]> =>
+const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]> =>
   Effect.gen(function* () {
     yield* Effect.void;
     const createProject = Effect.fnUntraced(function* (
@@ -517,9 +496,7 @@ const sqlStore = (
       return app;
     });
 
-    const getApp = Effect.fnUntraced(function* (
-      id: AppId,
-    ): Effect.fn.Return<App, StoreError> {
+    const getApp = Effect.fnUntraced(function* (id: AppId): Effect.fn.Return<App, StoreError> {
       const rows = yield* guard(
         sql<AppRow>`
           SELECT id, project_id, name, slug, created_at
@@ -617,9 +594,7 @@ const sqlStore = (
         "list environments",
       );
       return yield* Effect.forEach(rows, (row) =>
-        decode(EnvironmentRow, row, "environment").pipe(
-          Effect.map(environmentFrom),
-        ),
+        decode(EnvironmentRow, row, "environment").pipe(Effect.map(environmentFrom)),
       );
     });
 
@@ -650,9 +625,7 @@ const sqlStore = (
               manifest: input.manifest,
               status: "active",
               createdAt: now,
-              ...(previousId === undefined
-                ? {}
-                : { previousDeploymentId: previousId }),
+              ...(previousId === undefined ? {} : { previousDeploymentId: previousId }),
             };
             if (previousId !== undefined) {
               yield* sql`
@@ -803,9 +776,7 @@ const sqlStore = (
         "list deployments",
       );
       return yield* Effect.forEach(rows, (row) =>
-        decode(DeploymentRow, row, "deployment").pipe(
-          Effect.flatMap(deploymentFrom),
-        ),
+        decode(DeploymentRow, row, "deployment").pipe(Effect.flatMap(deploymentFrom)),
       );
     });
 
@@ -880,9 +851,7 @@ const sqlStore = (
         provider: input.provider,
         locator: input.locator,
         createdAt: now,
-        ...(input.environmentId === undefined
-          ? {}
-          : { environmentId: input.environmentId }),
+        ...(input.environmentId === undefined ? {} : { environmentId: input.environmentId }),
       };
       yield* guard(
         sql.withTransaction(
@@ -1131,9 +1100,7 @@ const sqlStore = (
               "list usage records",
             );
       return yield* Effect.forEach(rows, (row) =>
-        decode(UsageRecordRow, row, "usage record").pipe(
-          Effect.map(usageRecordFrom),
-        ),
+        decode(UsageRecordRow, row, "usage record").pipe(Effect.map(usageRecordFrom)),
       );
     });
 
@@ -1171,9 +1138,11 @@ export const make = sqlStore;
  * default. Swap the client layer for SQLite, D1, or Postgres; nothing in this
  * store imports a driver.
  */
-export const layer = (options: {
-  readonly migrate?: boolean | undefined;
-} = {}): Layer.Layer<CloudStore, StoreError, SqlClient.SqlClient> =>
+export const layer = (
+  options: {
+    readonly migrate?: boolean | undefined;
+  } = {},
+): Layer.Layer<CloudStore, StoreError, SqlClient.SqlClient> =>
   Layer.effect(
     CloudStore,
     Effect.gen(function* () {

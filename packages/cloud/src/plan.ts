@@ -1,11 +1,5 @@
 import { Schema } from "effect";
-import {
-  AppId,
-  PlanId,
-  UsageMetric,
-  UsagePeriod,
-  type UsageTotals,
-} from "./domain";
+import { AppId, PlanId, UsageMetric, UsagePeriod, type UsageTotals } from "./domain";
 
 /**
  * Plan catalog and billing math.
@@ -158,7 +152,11 @@ export const InvoicePreview = Schema.Struct({
 });
 export type InvoicePreview = typeof InvoicePreview.Type;
 
-export const invoiceLine = (allowance: MetricAllowance, used: number, metric: UsageMetric): InvoiceLine => ({
+export const invoiceLine = (
+  allowance: MetricAllowance,
+  used: number,
+  metric: UsageMetric,
+): InvoiceLine => ({
   metric,
   included: allowance.included,
   used,
@@ -176,7 +174,11 @@ export const previewInvoice = (
 ): InvoicePreview => {
   const plan = planFor(planId);
   const lines = [
-    invoiceLine(plan.allowances.monthlyActiveSessions, totals.monthlyActiveSessions, "monthlyActiveSessions"),
+    invoiceLine(
+      plan.allowances.monthlyActiveSessions,
+      totals.monthlyActiveSessions,
+      "monthlyActiveSessions",
+    ),
     invoiceLine(plan.allowances.interactions, totals.interactions, "interactions"),
     invoiceLine(plan.allowances.traces, totals.traces, "traces"),
   ];
@@ -186,8 +188,7 @@ export const previewInvoice = (
     plan: planId,
     basePriceCents: plan.basePriceCents,
     lines,
-    totalCents:
-      plan.basePriceCents + lines.reduce((sum, line) => sum + line.overageCents, 0),
+    totalCents: plan.basePriceCents + lines.reduce((sum, line) => sum + line.overageCents, 0),
   };
 };
 
@@ -209,8 +210,7 @@ export const planCheck = (
 ): PlanCheck => {
   const allowance = allowanceFor(planFor(planId), metric);
   return {
-    allowed:
-      allowance.hardCap === null || current + requested <= allowance.hardCap,
+    allowed: allowance.hardCap === null || current + requested <= allowance.hardCap,
     plan: planId,
     metric,
     limit: allowance.hardCap,

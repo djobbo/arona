@@ -23,19 +23,10 @@ import type {
   UsageRecord,
   UsageTotals,
 } from "./domain";
-import type {
-  CloudConflict,
-  CloudNotFound,
-  CloudStoreError,
-  CloudValidation,
-} from "./errors";
+import type { CloudConflict, CloudNotFound, CloudStoreError, CloudValidation } from "./errors";
 
 /** Errors a store records without consulting a plan. */
-export type StoreError =
-  | CloudNotFound
-  | CloudConflict
-  | CloudValidation
-  | CloudStoreError;
+export type StoreError = CloudNotFound | CloudConflict | CloudValidation | CloudStoreError;
 
 export interface ListDeploymentsInput {
   readonly environmentId: EnvironmentId;
@@ -68,14 +59,9 @@ export interface UsageRecordsQuery {
 export class CloudStore extends Context.Service<
   CloudStore,
   {
-    readonly createProject: (
-      input: CreateProjectInput,
-    ) => Effect.Effect<Project, StoreError>;
+    readonly createProject: (input: CreateProjectInput) => Effect.Effect<Project, StoreError>;
     readonly getProject: (id: ProjectId) => Effect.Effect<Project, StoreError>;
-    readonly updatePlan: (
-      projectId: ProjectId,
-      plan: PlanId,
-    ) => Effect.Effect<Project, StoreError>;
+    readonly updatePlan: (projectId: ProjectId, plan: PlanId) => Effect.Effect<Project, StoreError>;
 
     readonly createApp: (input: CreateAppInput) => Effect.Effect<App, StoreError>;
     readonly getApp: (id: AppId) => Effect.Effect<App, StoreError>;
@@ -84,20 +70,14 @@ export class CloudStore extends Context.Service<
     readonly createEnvironment: (
       input: CreateEnvironmentInput,
     ) => Effect.Effect<Environment, StoreError>;
-    readonly getEnvironment: (
-      id: EnvironmentId,
-    ) => Effect.Effect<Environment, StoreError>;
+    readonly getEnvironment: (id: EnvironmentId) => Effect.Effect<Environment, StoreError>;
     readonly listEnvironments: (
       appId: AppId,
     ) => Effect.Effect<ReadonlyArray<Environment>, StoreError>;
 
     readonly deploy: (input: DeployInput) => Effect.Effect<Deployment, StoreError>;
-    readonly rollback: (
-      input: RollbackInput,
-    ) => Effect.Effect<Deployment, StoreError>;
-    readonly getDeployment: (
-      id: DeploymentId,
-    ) => Effect.Effect<Deployment, StoreError>;
+    readonly rollback: (input: RollbackInput) => Effect.Effect<Deployment, StoreError>;
+    readonly getDeployment: (id: DeploymentId) => Effect.Effect<Deployment, StoreError>;
     readonly listDeployments: (
       input: ListDeploymentsInput,
     ) => Effect.Effect<ReadonlyArray<Deployment>, StoreError>;
@@ -107,20 +87,14 @@ export class CloudStore extends Context.Service<
       environmentId: EnvironmentId,
     ) => Effect.Effect<ReadonlyArray<Domain>, StoreError>;
 
-    readonly addSecretRef: (
-      input: CreateSecretRefInput,
-    ) => Effect.Effect<SecretRef, StoreError>;
+    readonly addSecretRef: (input: CreateSecretRefInput) => Effect.Effect<SecretRef, StoreError>;
     readonly listSecretRefs: (
       projectId: ProjectId,
     ) => Effect.Effect<ReadonlyArray<SecretRef>, StoreError>;
 
     /** Adds usage to the app and, when supplied, environment aggregates. */
-    readonly recordUsage: (
-      input: RecordUsageInput,
-    ) => Effect.Effect<UsageTotals, StoreError>;
-    readonly usageTotals: (
-      query: UsageTotalsQuery,
-    ) => Effect.Effect<UsageTotals, StoreError>;
+    readonly recordUsage: (input: RecordUsageInput) => Effect.Effect<UsageTotals, StoreError>;
+    readonly usageTotals: (query: UsageTotalsQuery) => Effect.Effect<UsageTotals, StoreError>;
     readonly listUsageRecords: (
       query: UsageRecordsQuery,
     ) => Effect.Effect<ReadonlyArray<UsageRecord>, StoreError>;

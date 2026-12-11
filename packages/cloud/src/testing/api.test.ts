@@ -27,9 +27,7 @@ const tokenFree = "test-token-free";
 const fixture = Effect.runSync(
   Effect.gen(function* () {
     const store = yield* MemoryStore.make();
-    const plane = yield* makeControlPlane().pipe(
-      Effect.provideService(CloudStore, store),
-    );
+    const plane = yield* makeControlPlane().pipe(Effect.provideService(CloudStore, store));
     const project = yield* plane.createProject({
       name: "Acme",
       slug: Slug.make("acme"),
@@ -88,16 +86,8 @@ const VerifierLayer = fakeApiKeyVerifierLayer([
   },
 ]);
 const AuthLayer = bearerAuthLayer.pipe(Layer.provide(VerifierLayer));
-const HandlerLayer = apiHandlers.pipe(
-  Layer.provide(PlaneLayer),
-  Layer.provide(AuthLayer),
-);
-const TestLayer = Layer.mergeAll(
-  PlaneLayer,
-  AuthLayer,
-  HandlerLayer,
-  HttpServer.layerServices,
-);
+const HandlerLayer = apiHandlers.pipe(Layer.provide(PlaneLayer), Layer.provide(AuthLayer));
+const TestLayer = Layer.mergeAll(PlaneLayer, AuthLayer, HandlerLayer, HttpServer.layerServices);
 
 const makeClient = HttpApiTest.groups(CloudApi, ["control"]);
 
@@ -127,9 +117,7 @@ layer(TestLayer)("control plane HTTP API", (it) => {
       const error = yield* client.control
         .getProject({
           params: {
-            projectId: ProjectId.make(
-              "prj_00000000-0000-0000-0000-000000000000",
-            ),
+            projectId: ProjectId.make("prj_00000000-0000-0000-0000-000000000000"),
           },
         })
         .pipe(Effect.flip);
@@ -258,8 +246,6 @@ it("exports an OpenAPI document for the typed routes", () => {
   const document = openApi();
   assert.isTrue(Object.keys(document.paths).includes("/v1/projects/{projectId}"));
   assert.isTrue(
-    Object.keys(document.paths).includes(
-      "/v1/environments/{environmentId}/deployments",
-    ),
+    Object.keys(document.paths).includes("/v1/environments/{environmentId}/deployments"),
   );
 });

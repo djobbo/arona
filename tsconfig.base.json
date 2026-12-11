@@ -80,6 +80,7 @@
       "@arona/testing/slack": ["./packages/testing/src/slack.ts"],
       "@arona/testing/generators": ["./packages/testing/src/generators.ts"],
       "@arona/testing/contract": ["./packages/testing/src/contract.ts"],
+      "@arona/cloud": ["./packages/cloud/src/index.ts"],
       "@arona/deploy-cloudflare": ["./packages/deploy-cloudflare/src/index.ts"],
       "@arona/platform-discord": ["./packages/platform-discord/src/index.ts"],
       "@arona/platform-discord/testing": ["./packages/platform-discord/src/testing/index.ts"],

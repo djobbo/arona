@@ -1,12 +1,4 @@
-import {
-  Context,
-  Effect,
-  HashMap,
-  Layer,
-  Option,
-  Redacted,
-  Schema,
-} from "effect";
+import { Context, Effect, HashMap, Layer, Option, Redacted, Schema } from "effect";
 import { HttpClientRequest } from "effect/http";
 import { HttpApiMiddleware, HttpApiSecurity } from "effect/http-api";
 import { ProjectId, type ProjectId as ProjectIdType } from "./domain";
@@ -21,10 +13,9 @@ export const Principal = Schema.Struct({
 export type Principal = typeof Principal.Type;
 
 /** The principal for the current request, provided by {@link BearerAuth}. */
-export class CurrentPrincipal extends Context.Service<
-  CurrentPrincipal,
-  Principal
->()("arona/cloud/CurrentPrincipal") {}
+export class CurrentPrincipal extends Context.Service<CurrentPrincipal, Principal>()(
+  "arona/cloud/CurrentPrincipal",
+) {}
 
 /**
  * A pluggable bearer-token verifier.
@@ -49,12 +40,8 @@ export interface FakeApiKey {
 }
 
 /** A deterministic verifier for tests and local demos. */
-export const layerFake = (
-  keys: ReadonlyArray<FakeApiKey>,
-): Layer.Layer<ApiKeyVerifier> => {
-  const keysByToken = HashMap.fromIterable(
-    keys.map((key) => [key.token, key.principal] as const),
-  );
+export const layerFake = (keys: ReadonlyArray<FakeApiKey>): Layer.Layer<ApiKeyVerifier> => {
+  const keysByToken = HashMap.fromIterable(keys.map((key) => [key.token, key.principal] as const));
   return Layer.succeed(
     ApiKeyVerifier,
     ApiKeyVerifier.of({
@@ -96,11 +83,7 @@ export const layer = Layer.effect(
     return BearerAuth.of({
       bearer: Effect.fnUntraced(function* (httpEffect, { credential }) {
         const principal = yield* verifier.verify(credential);
-        return yield* Effect.provideService(
-          httpEffect,
-          CurrentPrincipal,
-          principal,
-        );
+        return yield* Effect.provideService(httpEffect, CurrentPrincipal, principal);
       }),
     });
   }),

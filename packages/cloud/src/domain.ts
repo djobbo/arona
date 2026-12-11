@@ -72,9 +72,7 @@ export type Slug = typeof Slug.Type;
 /** A DNS hostname without a scheme or path. */
 export const Hostname = Schema.NonEmptyString.pipe(
   Schema.check(
-    Schema.isPattern(
-      /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/,
-    ),
+    Schema.isPattern(/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/),
   ),
   Schema.brand("Hostname"),
 );
@@ -169,11 +167,7 @@ export const DeploymentManifest = Schema.Struct({
 });
 export type DeploymentManifest = typeof DeploymentManifest.Type;
 
-export const DeploymentStatus = Schema.Literals([
-  "active",
-  "superseded",
-  "rolledBack",
-]);
+export const DeploymentStatus = Schema.Literals(["active", "superseded", "rolledBack"]);
 export type DeploymentStatus = typeof DeploymentStatus.Type;
 
 export const Deployment = Schema.Struct({
@@ -275,16 +269,10 @@ export const toSecretRefView = (secret: SecretRef): SecretRefView =>
     provider: secret.provider,
     locatorHint: redactLocator(secret.locator),
     createdAt: secret.createdAt,
-    ...(secret.environmentId === undefined
-      ? {}
-      : { environmentId: secret.environmentId }),
+    ...(secret.environmentId === undefined ? {} : { environmentId: secret.environmentId }),
   });
 
-export const UsageMetric = Schema.Literals([
-  "monthlyActiveSessions",
-  "interactions",
-  "traces",
-]);
+export const UsageMetric = Schema.Literals(["monthlyActiveSessions", "interactions", "traces"]);
 export type UsageMetric = typeof UsageMetric.Type;
 
 export const UsageRecord = Schema.Struct({

@@ -1,12 +1,4 @@
-import {
-  Chunk,
-  Effect,
-  HashMap,
-  Layer,
-  Option,
-  Ref,
-  Result,
-} from "effect";
+import { Chunk, Effect, HashMap, Layer, Option, Ref, Result } from "effect";
 import {
   addUsage,
   emptyUsageTotals,
@@ -66,24 +58,15 @@ interface MemoryState {
   readonly environmentIdsByApp: HashMap.HashMap<AppId, Chunk.Chunk<EnvironmentId>>;
   readonly environmentNames: HashMap.HashMap<string, EnvironmentId>;
   readonly deployments: HashMap.HashMap<DeploymentId, Deployment>;
-  readonly deploymentOrder: HashMap.HashMap<
-    EnvironmentId,
-    Chunk.Chunk<DeploymentId>
-  >;
+  readonly deploymentOrder: HashMap.HashMap<EnvironmentId, Chunk.Chunk<DeploymentId>>;
   readonly domains: HashMap.HashMap<string, Domain>;
-  readonly domainIdsByEnvironment: HashMap.HashMap<
-    EnvironmentId,
-    Chunk.Chunk<string>
-  >;
+  readonly domainIdsByEnvironment: HashMap.HashMap<EnvironmentId, Chunk.Chunk<string>>;
   readonly secrets: HashMap.HashMap<string, SecretRef>;
   readonly secretIdsByProject: HashMap.HashMap<ProjectId, Chunk.Chunk<string>>;
   readonly secretsByName: HashMap.HashMap<string, string>;
   readonly usage: HashMap.HashMap<string, UsageTotals>;
   readonly usageRecords: HashMap.HashMap<UsageRecordId, UsageRecord>;
-  readonly usageRecordIdsByAppPeriod: HashMap.HashMap<
-    string,
-    Chunk.Chunk<UsageRecordId>
-  >;
+  readonly usageRecordIdsByAppPeriod: HashMap.HashMap<string, Chunk.Chunk<UsageRecordId>>;
   readonly usageRecordIdsByAppPeriodEnvironment: HashMap.HashMap<
     string,
     Chunk.Chunk<UsageRecordId>
@@ -112,10 +95,7 @@ const emptyState = (): MemoryState => ({
   usageRecordIdsByAppPeriodEnvironment: HashMap.empty(),
 });
 
-const collect = <K, A>(
-  ids: Iterable<K>,
-  values: HashMap.HashMap<K, A>,
-): ReadonlyArray<A> => {
+const collect = <K, A>(ids: Iterable<K>, values: HashMap.HashMap<K, A>): ReadonlyArray<A> => {
   const out: Array<A> = [];
   for (const id of ids) {
     const value = HashMap.get(values, id);
@@ -129,9 +109,7 @@ const appendIndex = <K, A>(
   key: K,
   value: A,
 ): HashMap.HashMap<K, Chunk.Chunk<A>> => {
-  const current = HashMap.get(index, key).pipe(
-    Option.getOrElse(() => Chunk.empty<A>()),
-  );
+  const current = HashMap.get(index, key).pipe(Option.getOrElse(() => Chunk.empty<A>()));
   return HashMap.set(index, key, Chunk.append(current, value));
 };
 
@@ -141,14 +119,11 @@ const deploymentLimit = (limit: number | undefined): number => {
   return Math.min(MAX_DEPLOYMENT_LIMIT, Math.max(1, Math.trunc(limit)));
 };
 
-const projectKey = (projectId: ProjectId, slug: string): string =>
-  `${projectId}|${slug}`;
+const projectKey = (projectId: ProjectId, slug: string): string => `${projectId}|${slug}`;
 
-const environmentKey = (appId: AppId, name: string): string =>
-  `${appId}|${name}`;
+const environmentKey = (appId: AppId, name: string): string => `${appId}|${name}`;
 
-const appUsageKey = (appId: AppId, period: UsagePeriod): string =>
-  `${appId}|${period}`;
+const appUsageKey = (appId: AppId, period: UsagePeriod): string => `${appId}|${period}`;
 
 const environmentUsageKey = (
   appId: AppId,
@@ -156,11 +131,9 @@ const environmentUsageKey = (
   period: UsagePeriod,
 ): string => `${appId}|${environmentId}|${period}`;
 
-const nameKey = (projectId: ProjectId, name: string): string =>
-  `${projectId}|${name}`;
+const nameKey = (projectId: ProjectId, name: string): string => `${projectId}|${name}`;
 
-const usageRecordPeriodKey = (appId: AppId, period: UsagePeriod): string =>
-  `${appId}|${period}`;
+const usageRecordPeriodKey = (appId: AppId, period: UsagePeriod): string => `${appId}|${period}`;
 
 const usageRecordEnvironmentKey = (
   appId: AppId,
@@ -174,9 +147,7 @@ const usageRecordLimit = (limit: number | undefined): number => {
   return Math.min(MAX_USAGE_RECORD_LIMIT, Math.max(1, Math.trunc(limit)));
 };
 
-const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
-  CloudStore["Service"]
-> {
+const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<CloudStore["Service"]> {
   const ref = yield* Ref.make<MemoryState>(emptyState());
 
   const change = <A>(
@@ -262,10 +233,7 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
     const id = newAppId();
     return yield* change((state) => {
       if (!HashMap.has(state.projects, input.projectId)) {
-        return [
-          Result.fail(cloudNotFound("project", input.projectId)),
-          state,
-        ];
+        return [Result.fail(cloudNotFound("project", input.projectId)), state];
       }
       const key = projectKey(input.projectId, input.slug);
       if (HashMap.has(state.appSlugs, key)) {
@@ -293,20 +261,14 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
         {
           ...state,
           apps: HashMap.set(state.apps, id, app),
-          appIdsByProject: appendIndex(
-            state.appIdsByProject,
-            input.projectId,
-            id,
-          ),
+          appIdsByProject: appendIndex(state.appIdsByProject, input.projectId, id),
           appSlugs: HashMap.set(state.appSlugs, key, id),
         },
       ];
     });
   });
 
-  const getApp = Effect.fnUntraced(function* (
-    id: AppId,
-  ): Effect.fn.Return<App, StoreError> {
+  const getApp = Effect.fnUntraced(function* (id: AppId): Effect.fn.Return<App, StoreError> {
     const state = yield* Ref.get(ref);
     const app = HashMap.get(state.apps, id);
     if (Option.isNone(app)) {
@@ -359,11 +321,7 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
         {
           ...state,
           environments: HashMap.set(state.environments, id, environment),
-          environmentIdsByApp: appendIndex(
-            state.environmentIdsByApp,
-            input.appId,
-            id,
-          ),
+          environmentIdsByApp: appendIndex(state.environmentIdsByApp, input.appId, id),
           environmentNames: HashMap.set(state.environmentNames, key, id),
         },
       ];
@@ -399,18 +357,14 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
     return yield* change((state) => {
       const environment = HashMap.get(state.environments, input.environmentId);
       if (Option.isNone(environment)) {
-        return [
-          Result.fail(cloudNotFound("environment", input.environmentId)),
-          state,
-        ];
+        return [Result.fail(cloudNotFound("environment", input.environmentId)), state];
       }
       const previousId = environment.value.currentDeploymentId;
       const previous =
         previousId === undefined
           ? Option.none<Deployment>()
           : HashMap.get(state.deployments, previousId);
-      const previousDeploymentId =
-        Option.isSome(previous) ? previous.value.id : undefined;
+      const previousDeploymentId = Option.isSome(previous) ? previous.value.id : undefined;
       const deployment: Deployment = {
         id,
         appId: environment.value.appId,
@@ -419,9 +373,7 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
         manifest: input.manifest,
         status: "active",
         createdAt: now,
-        ...(previousDeploymentId === undefined
-          ? {}
-          : { previousDeploymentId }),
+        ...(previousDeploymentId === undefined ? {} : { previousDeploymentId }),
       };
       const deployments = Option.isSome(previous)
         ? HashMap.set(state.deployments, previous.value.id, {
@@ -438,11 +390,7 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
             currentDeploymentId: id,
           }),
           deployments: HashMap.set(deployments, id, deployment),
-          deploymentOrder: appendIndex(
-            state.deploymentOrder,
-            input.environmentId,
-            id,
-          ),
+          deploymentOrder: appendIndex(state.deploymentOrder, input.environmentId, id),
         },
       ];
     });
@@ -454,10 +402,7 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
     return yield* change((state) => {
       const environment = HashMap.get(state.environments, input.environmentId);
       if (Option.isNone(environment)) {
-        return [
-          Result.fail(cloudNotFound("environment", input.environmentId)),
-          state,
-        ];
+        return [Result.fail(cloudNotFound("environment", input.environmentId)), state];
       }
       const currentId = environment.value.currentDeploymentId;
       if (currentId === undefined) {
@@ -475,10 +420,7 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
       }
       const current = HashMap.get(state.deployments, currentId);
       if (Option.isNone(current)) {
-        return [
-          Result.fail(cloudNotFound("deployment", currentId)),
-          state,
-        ];
+        return [Result.fail(cloudNotFound("deployment", currentId)), state];
       }
       const targetId = input.deploymentId ?? current.value.previousDeploymentId;
       if (targetId === undefined) {
@@ -514,12 +456,7 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
       if (target.value.id === currentId) {
         return [
           Result.fail(
-            cloudConflict(
-              "deployment",
-              "deploymentId",
-              targetId,
-              "Deployment is already active",
-            ),
+            cloudConflict("deployment", "deploymentId", targetId, "Deployment is already active"),
           ),
           state,
         ];
@@ -564,10 +501,7 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
     const ids = HashMap.get(state.deploymentOrder, input.environmentId).pipe(
       Option.getOrElse(() => Chunk.empty<DeploymentId>()),
     );
-    const newestFirst = Chunk.take(
-      Chunk.reverse(ids),
-      deploymentLimit(input.limit),
-    );
+    const newestFirst = Chunk.take(Chunk.reverse(ids), deploymentLimit(input.limit));
     return collect(newestFirst, state.deployments);
   });
 
@@ -578,10 +512,7 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
     const id = newDomainId();
     return yield* change((state) => {
       if (!HashMap.has(state.environments, input.environmentId)) {
-        return [
-          Result.fail(cloudNotFound("environment", input.environmentId)),
-          state,
-        ];
+        return [Result.fail(cloudNotFound("environment", input.environmentId)), state];
       }
       const key = `${input.environmentId}|${input.hostname}`;
       if (HashMap.has(state.domains, key)) {
@@ -639,15 +570,9 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
         return [Result.fail(cloudNotFound("project", input.projectId)), state];
       }
       if (input.environmentId !== undefined) {
-        const environment = HashMap.get(
-          state.environments,
-          input.environmentId,
-        );
+        const environment = HashMap.get(state.environments, input.environmentId);
         if (Option.isNone(environment)) {
-          return [
-            Result.fail(cloudNotFound("environment", input.environmentId)),
-            state,
-          ];
+          return [Result.fail(cloudNotFound("environment", input.environmentId)), state];
         }
         const app = HashMap.get(state.apps, environment.value.appId);
         if (Option.isNone(app) || app.value.projectId !== input.projectId) {
@@ -685,20 +610,14 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
         provider: input.provider,
         locator: input.locator,
         createdAt: now,
-        ...(input.environmentId === undefined
-          ? {}
-          : { environmentId: input.environmentId }),
+        ...(input.environmentId === undefined ? {} : { environmentId: input.environmentId }),
       };
       return [
         Result.succeed(secret),
         {
           ...state,
           secrets: HashMap.set(state.secrets, id, secret),
-          secretIdsByProject: appendIndex(
-            state.secretIdsByProject,
-            input.projectId,
-            id,
-          ),
+          secretIdsByProject: appendIndex(state.secretIdsByProject, input.projectId, id),
           secretsByName: HashMap.set(state.secretsByName, key, id),
         },
       ];
@@ -725,15 +644,9 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
         return [Result.fail(cloudNotFound("app", input.appId)), state];
       }
       if (input.environmentId !== undefined) {
-        const environment = HashMap.get(
-          state.environments,
-          input.environmentId,
-        );
+        const environment = HashMap.get(state.environments, input.environmentId);
         if (Option.isNone(environment)) {
-          return [
-            Result.fail(cloudNotFound("environment", input.environmentId)),
-            state,
-          ];
+          return [Result.fail(cloudNotFound("environment", input.environmentId)), state];
         }
         if (environment.value.appId !== input.appId) {
           return [
@@ -757,11 +670,7 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
         input.quantity,
         now,
       );
-      const usage = HashMap.set(
-        state.usage,
-        appUsageKey(input.appId, period),
-        appTotal,
-      );
+      const usage = HashMap.set(state.usage, appUsageKey(input.appId, period), appTotal);
       const record = {
         id: newUsageRecordId(),
         appId: input.appId,
@@ -769,15 +678,9 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
         quantity: input.quantity,
         period,
         recordedAt: now,
-        ...(input.environmentId === undefined
-          ? {}
-          : { environmentId: input.environmentId }),
+        ...(input.environmentId === undefined ? {} : { environmentId: input.environmentId }),
       } satisfies UsageRecord;
-      const usageRecords = HashMap.set(
-        state.usageRecords,
-        record.id,
-        record,
-      );
+      const usageRecords = HashMap.set(state.usageRecords, record.id, record);
       const usageRecordIdsByAppPeriod = appendIndex(
         state.usageRecordIdsByAppPeriod,
         usageRecordPeriodKey(input.appId, period),
@@ -788,11 +691,7 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
           ? state.usageRecordIdsByAppPeriodEnvironment
           : appendIndex(
               state.usageRecordIdsByAppPeriodEnvironment,
-              usageRecordEnvironmentKey(
-                input.appId,
-                period,
-                input.environmentId,
-              ),
+              usageRecordEnvironmentKey(input.appId, period, input.environmentId),
               record.id,
             );
       if (input.environmentId === undefined) {
@@ -811,11 +710,7 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
         HashMap.get(
           state.usage,
           environmentUsageKey(input.appId, input.environmentId, period),
-        ).pipe(
-          Option.getOrElse(() =>
-            emptyUsageTotals(input.appId, period, input.environmentId),
-          ),
-        ),
+        ).pipe(Option.getOrElse(() => emptyUsageTotals(input.appId, period, input.environmentId))),
         input.metric,
         input.quantity,
         now,
@@ -845,10 +740,7 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
       return yield* cloudNotFound("app", query.appId);
     }
     if (query.environmentId !== undefined) {
-      const environment = HashMap.get(
-        state.environments,
-        query.environmentId,
-      );
+      const environment = HashMap.get(state.environments, query.environmentId);
       if (Option.isNone(environment)) {
         return yield* cloudNotFound("environment", query.environmentId);
       }
@@ -866,9 +758,7 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
         ? appUsageKey(query.appId, query.period)
         : environmentUsageKey(query.appId, query.environmentId, query.period);
     return HashMap.get(state.usage, key).pipe(
-      Option.getOrElse(() =>
-        emptyUsageTotals(query.appId, query.period, query.environmentId),
-      ),
+      Option.getOrElse(() => emptyUsageTotals(query.appId, query.period, query.environmentId)),
     );
   });
 
@@ -901,16 +791,9 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<
           ).pipe(Option.getOrElse(() => Chunk.empty<UsageRecordId>()))
         : HashMap.get(
             state.usageRecordIdsByAppPeriodEnvironment,
-            usageRecordEnvironmentKey(
-              query.appId,
-              query.period,
-              query.environmentId,
-            ),
+            usageRecordEnvironmentKey(query.appId, query.period, query.environmentId),
           ).pipe(Option.getOrElse(() => Chunk.empty<UsageRecordId>()));
-    const newestFirst = Chunk.take(
-      Chunk.reverse(ids),
-      usageRecordLimit(query.limit),
-    );
+    const newestFirst = Chunk.take(Chunk.reverse(ids), usageRecordLimit(query.limit));
     return collect(newestFirst, state.usageRecords);
   });
 
