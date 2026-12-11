@@ -82,7 +82,7 @@ const program = Effect.scoped(
 
     // Provide the store to anything that needs it.
     const sessions = Layer.succeed(MessageSessionStore, store);
-    return yield* runBot(sessions);
+    yield* Effect.never.pipe(Effect.provide(sessions));
   }),
 );
 ```
