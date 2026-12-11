@@ -7,6 +7,7 @@ import {
   type MutationError,
   type SessionAlreadyExists,
   type StrongMessageSessionStore,
+  type TimerRecord,
 } from "@arona/core";
 import { Cause, Data, Effect, Exit, Option, type Scope } from "effect";
 import fc from "fast-check";
@@ -95,6 +96,11 @@ const normSession = (session: MessageSession) => ({
   messageId: session.message?.id ?? null,
 });
 
+const timerLedger: ReadonlyArray<TimerRecord> = [
+  { id: "tick", kind: "every", dueAt: 30_000, intervalMs: 10_000, message: { tag: "Tick" } },
+  { id: "close", kind: "after", dueAt: 60_000, message: { tag: "Closed" } },
+];
+
 const normOption = (value: Option.Option<MessageSession>) =>
   Option.isNone(value) ? null : normSession(value.value);
 
@@ -112,8 +118,11 @@ export const sessionStoreLifecycle = (
     const updated = yield* store.update(id, 0, (current) => ({
       ...current,
       props: { message: "updated" },
+      timers: timerLedger,
     }));
     expect(updated.version).toBe(1);
+    expect(updated.timers).toEqual(timerLedger);
+    expect(Option.getOrUndefined(yield* store.get(id))?.timers).toEqual(timerLedger);
 
     const conflict = yield* Effect.exit(
       store.update(id, 0, (current) => ({ ...current, props: { message: "stale" } })),
@@ -127,6 +136,7 @@ export const sessionStoreLifecycle = (
 
     const withState = yield* store.setState(id, 1, { "/Counter": { count: 1 } });
     expect(withState.version).toBe(1);
+    expect(withState.timers).toEqual(timerLedger);
 
     const attached = yield* store.attachMessage(id, {
       id: "message-1",

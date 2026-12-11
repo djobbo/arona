@@ -18,6 +18,28 @@ export type SessionMessageRef = typeof SessionMessageRef.Type;
 /** The encoded Effect UI model tree persisted for one message. */
 export const MessageSessionState = Schema.Record(Schema.String, Schema.Unknown);
 
+/** How a durable timer repeats. */
+export const TimerKind = Schema.Literals(["after", "every", "at"]);
+export type TimerKind = typeof TimerKind.Type;
+
+/**
+ * One durable timer, persisted with its session.
+ *
+ * `dueAt` is an absolute epoch millisecond so a restart can fire an overdue
+ * timer immediately. `firedAt` marks a completed one-shot; `every` records
+ * keep their next `dueAt` instead. `message` is the encoded component message
+ * the timer dispatches.
+ */
+export const TimerRecord = Schema.Struct({
+  id: Schema.String,
+  kind: TimerKind,
+  dueAt: Schema.Finite,
+  intervalMs: Schema.optional(Schema.Finite),
+  message: Schema.Unknown,
+  firedAt: Schema.optional(Schema.Finite),
+});
+export type TimerRecord = typeof TimerRecord.Type;
+
 /**
  * Everything needed to rebuild one rendered message in another process.
  *
@@ -35,6 +57,8 @@ export const MessageSessionSchema = Schema.Struct({
   build: Schema.String,
   props: Schema.Unknown,
   state: Schema.optional(MessageSessionState),
+  /** Durable timers attached to the mounted component. */
+  timers: Schema.optional(Schema.Array(TimerRecord)),
   message: Schema.optional(SessionMessageRef),
   ephemeral: Schema.Boolean,
   createdAt: Schema.Finite,

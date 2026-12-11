@@ -13,6 +13,7 @@ export * from "./host";
 export * from "./message";
 export * from "./message/control";
 export * from "./message/mount";
+export * from "./message/timers";
 export * from "./state-machine";
 export * as Reliability from "./reliability";
 export * from "./session";

@@ -29,6 +29,8 @@ export {
   SessionRepair,
   SessionStoreError,
   SessionStoreInconsistent,
+  TimerKind,
+  TimerRecord,
   asStrongStore,
   encodeInteractionId,
   isStrongStore,

@@ -55,6 +55,7 @@ describe("@arona/store-postgres migrations", () => {
       const fs = yield* FileSystem.FileSystem;
       expect(yield* fs.exists(`${migrationsDir}/0001_message_sessions.sql`)).toBe(true);
       expect(yield* fs.exists(`${migrationsDir}/0002_session_leases.sql`)).toBe(true);
+      expect(yield* fs.exists(`${migrationsDir}/0003_session_timers.sql`)).toBe(true);
     }).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 });

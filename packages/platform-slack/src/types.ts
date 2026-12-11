@@ -1,5 +1,6 @@
 import type { Effect } from "effect";
 import type { Duration } from "effect";
+import type { TimerOptions } from "@arona/core";
 import type { KnownBlock } from "@slack/types";
 import type { SlackApiResponse, SlackError } from "./transport";
 import type { SlackActionPayload } from "./transport";
@@ -49,4 +50,6 @@ export interface MessageRenderOptions {
   /** Post the rendered message as a thread reply. Defaults to true. */
   readonly replyInThread?: boolean;
   readonly unmountAfter?: Duration.Input | undefined;
+  /** Durable timers attached to the mounted component. */
+  readonly timers?: ReadonlyArray<TimerOptions<unknown>> | undefined;
 }

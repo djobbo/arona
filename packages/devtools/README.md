@@ -63,9 +63,15 @@ held and platform interactions are dropped, so the shown message cannot move
 under you. `Resume` repaints the live tree even when no live edit arrived while
 paused.
 
+Durable timers are part of the same control contract: a registered
+`Controllable` exposes `timers()` with each pending timer's `id`, `kind`,
+absolute `dueAt`, interval and `waiting`/`firing` state. The DevTools host can
+read it alongside a root's model and instances.
+
 Dispatch runs the app's real `update` and Commands, so it is enabled only when
-the server starts with `dispatch: true` (`arona dev` does), and the server
-listens on loopback only.
+the server starts with `dispatch: true` (`arona dev` does, and
+`arona-devtools serve` starts it that way), and the server listens on loopback
+only.
 
 ## Server only
 

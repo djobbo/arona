@@ -20,6 +20,7 @@ const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS ${TABLE} (
   build TEXT NOT NULL,
   props TEXT NOT NULL,
   state TEXT,
+  timers TEXT,
   message_id TEXT,
   channel_id TEXT,
   guild_id TEXT,
@@ -39,6 +40,9 @@ const CREATE_INDEXES = [
 // schema path idempotent for databases created before leases existed.
 const ADD_LEASE_OWNER = `ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS lease_owner TEXT`;
 const ADD_LEASE_UNTIL = `ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS lease_until DOUBLE PRECISION`;
+// SQLite migrations cannot use `IF NOT EXISTS` on ADD COLUMN, so this store
+// keeps the idempotent ALTER for databases created before timers existed.
+const ADD_TIMERS = `ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS timers TEXT`;
 
 /** Connection settings for the PostgreSQL store. */
 export type PostgresOptions =
@@ -82,6 +86,7 @@ export const migrate: (client: SqlClient.SqlClient) => Effect.Effect<void, Sessi
     for (const statement of CREATE_INDEXES) yield* execute(statement);
     yield* execute(ADD_LEASE_OWNER);
     yield* execute(ADD_LEASE_UNTIL);
+    yield* execute(ADD_TIMERS);
   });
 
 /** A single round-trip liveness probe for a health endpoint. */

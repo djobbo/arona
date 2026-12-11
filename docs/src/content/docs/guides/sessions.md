@@ -46,6 +46,19 @@ yield *
 yield * renderMessage(ref, App, props, { unmountAfter: "10 minutes" });
 ```
 
+`timers` dispatches component messages after a delay, on an interval, or at an
+absolute time. A session mount persists them; see
+[Durable timers](../timers/).
+
+```ts
+import { Timer } from "@arona/platform-discord";
+
+yield *
+  mountMessage(ref, App, props, {
+    timers: [Timer.after("close", "10 minutes", AppMessage.Closed())],
+  });
+```
+
 ## Resumable messages
 
 `DiscordGatewayClient.layerEphemeral` keeps roots in memory. A restart loses
