@@ -44,28 +44,45 @@ Guides and the generated API reference live at <https://djobbo.github.io/arona/>
 
 ## Quick start
 
-Run the counter bot from this repository. You need Node `^22.18.0`,
-`^24.11.0`, or `>=26.0.0`, and a Discord application with the `bot` and
+Create a bot with the CLI. You need Node `^22.18.0`, `^24.11.0`, or
+`>=26.0.0`, and a Discord application with the `bot` and
 `applications.commands` scopes. The [Discord guide](https://djobbo.github.io/arona/getting-started/discord/)
 shows how to create one.
+
+```bash
+npx @arona/cli create my-bot
+cd my-bot
+cp .env.example .env
+```
+
+Add the bot token and application id to `.env`, then start everything with one
+command:
+
+```bash
+npx @arona/cli dev
+```
+
+`arona dev` starts the bot in watch mode, the DevTools server and viewer, and
+the MCP endpoint, and stops them on Ctrl-C. The counter template logs in,
+registers `/counter`, and edits the message when you press `+1`.
+
+Run `npx @arona/cli doctor` when a token or permission looks wrong. It prints the
+missing env var and the exact command that fixes it; `arona doctor --online`
+validates the token and install scopes against Discord.
+
+Existing `pnpm create arona-app` scripts keep working: that package now prints a
+notice and delegates to `arona create`.
+
+To work on Arona itself instead, clone the repository and run the counter
+example from source:
 
 ```bash
 git clone https://github.com/djobbo/arona.git
 cd arona
 vp install
 vpr --filter "@arona/*" build
-cp examples/counter/.env.example examples/counter/.env
-```
-
-Add the bot token and application id to `examples/counter/.env`, then start the
-bot:
-
-```bash
 vpr --filter @arona-ex/counter dev
 ```
-
-The process logs in, registers `/counter`, and edits the message when you press
-`+1`.
 
 `vpr` is the [Vite+](https://viteplus.dev) task runner. If `vp` is not on your
 PATH, [install the global CLI](https://viteplus.dev/guide/global-cli) first.
@@ -173,12 +190,12 @@ layer, while `layerGateway` / `layerHttp` expose the concrete client class.
   chat-agnostic across Discord and Slack.
 - `@arona/devtools`: local control host for pause, time travel, dispatch, and
   MCP.
-- `create-arona-app`: scaffolding CLI and templates.
+- `@arona/cli`: the CLI behind `create`, `dev`, `preview`, `doctor`, and `deploy`.
 
 ## Repository layout
 
 ```text
-packages/   shipped libraries and the scaffold CLI
+packages/   shipped libraries and the arona CLI
 examples/   runnable bots, type-checked by the workspace
 specs/      TLA+ session model and TLC check
 docs/       Starlight guides and generated API reference

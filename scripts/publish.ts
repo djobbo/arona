@@ -174,9 +174,17 @@ const publish = Effect.fnUntraced(function* (tag: string, skipExisting: boolean)
     });
   }
 
-  const scaffold = packages.filter((pkg) => path.basename(pkg.directory) === "create-arona-app");
-  const libraries = packages.filter((pkg) => path.basename(pkg.directory) !== "create-arona-app");
-  const ordered = [...libraries, ...scaffold];
+  const libraries = packages.filter((pkg) => {
+    const directory = path.basename(pkg.directory);
+    return directory !== "cli" && directory !== "create-arona-app";
+  });
+  // The CLI ships last among the real code packages; the compatibility
+  // `create-arona-app` shim depends on it, so it ships after the CLI.
+  const cli = packages.filter((pkg) => path.basename(pkg.directory) === "cli");
+  const scaffoldAlias = packages.filter(
+    (pkg) => path.basename(pkg.directory) === "create-arona-app",
+  );
+  const ordered = [...libraries, ...cli, ...scaffoldAlias];
   const failed: Array<string> = [];
   let skipped = 0;
 
