@@ -77,7 +77,9 @@ export const mountMessage = <
     const transport = yield* transportOf();
     const target = makeTeamsMessageTarget(transport, reference);
     const host = createHost(target);
-    const base = TeamsHost.layerFrom(host).pipe(Layer.provideMerge(MessageTarget.layerFrom(target)));
+    const base = TeamsHost.layerFrom(host).pipe(
+      Layer.provideMerge(MessageTarget.layerFrom(target)),
+    );
     const layer = options.layer === undefined ? base : Layer.merge(base, options.layer);
     const paint =
       options.layer !== undefined && options.paintLayer === undefined
@@ -140,7 +142,11 @@ export const mountMessageScoped = <
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: MountMessageOptions<LayerR, LayerE> = {},
-) => Effect.acquireRelease(mountMessage(reference, component, props, options), ({ root }) => root.close);
+) =>
+  Effect.acquireRelease(
+    mountMessage(reference, component, props, options),
+    ({ root }) => root.close,
+  );
 
 /** Renders a component into a Teams message and yields the message. */
 export const renderMessage = mountMessage;

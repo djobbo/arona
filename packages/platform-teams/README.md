@@ -128,9 +128,7 @@ const program = Effect.gen(function* () {
   const invoke = decodeAdaptiveCardInvoke(invokeActivity);
   if (Option.isSome(invoke)) {
     // Replace `Effect.void` with the adapter's invoke response write.
-    yield* root.interactionListener(
-      makeTeamsInvokePayload(invoke.value, Effect.void),
-    );
+    yield* root.interactionListener(makeTeamsInvokePayload(invoke.value, Effect.void));
   }
 });
 
@@ -179,8 +177,8 @@ message. The included HTTP adapter uses it for both create and update calls.
 `TeamsTransport` is the Bot Framework role. It has two operations:
 
 ```ts
-sendActivity(reference, activity)
-updateActivity(reference, activityId, activity)
+sendActivity(reference, activity);
+updateActivity(reference, activityId, activity);
 ```
 
 - `FakeTeamsTransport` is deterministic: activity ids are `activity-1`,
@@ -227,14 +225,16 @@ import { cardOf, actionIdsOf } from "@arona/platform-teams/testing";
 import { Effect } from "effect";
 
 const transport = new FakeTeamsTransport();
-const { root } = yield* mountMessage(fakeConversationReference(), App, {}).pipe(
-  Effect.provideService(TeamsTransport, transport),
-);
+const { root } =
+  yield *
+  mountMessage(fakeConversationReference(), App, {}).pipe(
+    Effect.provideService(TeamsTransport, transport),
+  );
 
 const actionId = actionIdsOf(cardOf(transport.sent[0]?.activity))[0];
 if (actionId === undefined) throw new Error("The card has no action");
 const { payload } = fakeInvoke(actionId);
-yield* root.interactionListener(payload);
+yield * root.interactionListener(payload);
 ```
 
 ## Unsupported nodes

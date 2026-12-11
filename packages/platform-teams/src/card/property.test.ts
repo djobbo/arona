@@ -8,10 +8,7 @@ const word = fc.integer({ min: 1, max: 999 }).map((value) => `w${value}`);
 
 const specArb = fc.record({
   texts: fc.array(word, { maxLength: 4 }),
-  actions: fc.array(
-    fc.record({ id: word, title: word }),
-    { maxLength: 3 },
-  ),
+  actions: fc.array(fc.record({ id: word, title: word }), { maxLength: 3 }),
 });
 
 type Spec = typeof specArb extends fc.Arbitrary<infer A> ? A : never;

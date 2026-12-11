@@ -1,9 +1,4 @@
-import {
-  booleanValue,
-  fingerprintNodes,
-  type BotNode,
-  stringValue,
-} from "@arona/core";
+import { booleanValue, fingerprintNodes, type BotNode, stringValue } from "@arona/core";
 import {
   ADAPTIVE_CARD_SCHEMA_URL,
   ADAPTIVE_CARD_VERSION,

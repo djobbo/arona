@@ -50,9 +50,7 @@ export interface SlackTenantInput {
  * Returns `None` for a direct message: Arona never resolves tenant policy from
  * a DM, because there is no container that owns it.
  */
-export const tenantFromDiscord = (
-  input: DiscordTenantInput,
-): Option.Option<TenantContext> => {
+export const tenantFromDiscord = (input: DiscordTenantInput): Option.Option<TenantContext> => {
   const guildId = input.guildId;
   if (!Schema.is(Schema.NonEmptyString)(guildId)) return Option.none();
   return Option.some({

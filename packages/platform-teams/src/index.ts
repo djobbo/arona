@@ -10,17 +10,8 @@ export * from "./components";
 export { component, Host, name, tags, vocabulary } from "./vocabulary";
 export type { Elements, H, TeamsTag } from "./vocabulary";
 
-export {
-  TeamsHost,
-  actionIdOfInvoke,
-  create,
-  createCapture,
-} from "./host";
-export type {
-  TeamsDispatchOutcome,
-  TeamsHostLayerOptions,
-  TeamsHostOptions,
-} from "./host";
+export { TeamsHost, actionIdOfInvoke, create, createCapture } from "./host";
+export type { TeamsDispatchOutcome, TeamsHostLayerOptions, TeamsHostOptions } from "./host";
 export { MessageTarget, makeTeamsMessageTarget } from "./host/target";
 export type { TeamsMessageRoot, TeamsMessageTarget } from "./host/target";
 

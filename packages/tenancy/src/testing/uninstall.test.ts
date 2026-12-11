@@ -22,11 +22,7 @@ describe("install and uninstall lifecycle", () => {
       const key = installed.tenant.key;
 
       yield* store.setConfigValue(key, "brand", "Acme", { actor: "admin" });
-      yield* store.setFlag(
-        key,
-        { key: "checkout", enabled: true },
-        { actor: "admin" },
-      );
+      yield* store.setFlag(key, { key: "checkout", enabled: true }, { actor: "admin" });
       yield* store.registerComponent(key, "acme-dashboard", {}, { actor: "admin" });
       yield* store.attachSecret(
         key,

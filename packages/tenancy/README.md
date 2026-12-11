@@ -23,12 +23,7 @@ pnpm add @arona/tenancy effect
 ## Runnable example
 
 ```ts
-import {
-  MemoryTenancy,
-  TenantScope,
-  TenantStore,
-  withTenant,
-} from "@arona/tenancy";
+import { MemoryTenancy, TenantScope, TenantStore, withTenant } from "@arona/tenancy";
 import { NodeRuntime } from "@effect/platform-node";
 import { Effect, Option } from "effect";
 
@@ -93,10 +88,10 @@ by swapping `MemoryTenancy.layer()` for `tenantStoreLayer(adapter)`.
 
 A tenant is a container, not a user and not a channel:
 
-| Platform | Kind        | External id        |
-| -------- | ----------- | ------------------ |
-| Discord  | `guild`     | guild (server) id  |
-| Slack    | `workspace` | team id (`T123…`)  |
+| Platform | Kind        | External id       |
+| -------- | ----------- | ----------------- |
+| Discord  | `guild`     | guild (server) id |
+| Slack    | `workspace` | team id (`T123…`) |
 
 Keys are canonical: `discord:guild:1234567890`, `slack:workspace:T123`. One
 string identifies the tenant in stores, jobs, and audit logs. Direct messages
@@ -105,7 +100,7 @@ have no tenant, so `tenantFromDiscord({})` and `tenantFromSlack({})` return
 
 ```ts
 const context = tenantFromDiscord({ guildId, userId }); // Option<TenantContext>
-const record = yield* resolveDiscordTenant({ guildId, userId });
+const record = yield * resolveDiscordTenant({ guildId, userId });
 const key = tenantKeyFor(context); // branded TenantKey
 ```
 

@@ -19,11 +19,9 @@ describe("concurrent updates", () => {
       const { store, key } = yield* setup;
       const names = Array.from({ length: 24 }, (_, index) => `config.${index}`);
 
-      yield* Effect.forEach(
-        names,
-        (name) => store.setConfigValue(key, name, name.length),
-        { concurrency: "unbounded" },
-      );
+      yield* Effect.forEach(names, (name) => store.setConfigValue(key, name, name.length), {
+        concurrency: "unbounded",
+      });
 
       const record = yield* store.get(key);
       expect(Option.isSome(record)).toBe(true);
@@ -87,7 +85,10 @@ describe("concurrent updates", () => {
     Effect.gen(function* () {
       const { store, key } = yield* setup;
       yield* Effect.all(
-        [Effect.exit(store.setConfigValue(key, "brand", "Acme")), Effect.exit(store.uninstall(key))],
+        [
+          Effect.exit(store.setConfigValue(key, "brand", "Acme")),
+          Effect.exit(store.uninstall(key)),
+        ],
         { concurrency: "unbounded" },
       );
 

@@ -21,7 +21,10 @@ describe("bounded listing", () => {
   it.effect("pages tenants by key with no duplicates", () =>
     Effect.gen(function* () {
       const store = yield* makeStore();
-      const ids = Array.from({ length: 12 }, (_, index) => `guild-${String(index).padStart(2, "0")}`);
+      const ids = Array.from(
+        { length: 12 },
+        (_, index) => `guild-${String(index).padStart(2, "0")}`,
+      );
       for (const id of ids) {
         yield* store.install({ platform: "discord", kind: "guild", externalId: id });
       }

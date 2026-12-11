@@ -99,18 +99,15 @@ export const AdaptiveCardInvokeSchema = Schema.StructWithRest(
   Schema.Struct({
     type: Schema.Literal("invoke"),
     name: Schema.Literal("adaptiveCard/action"),
-    value: Schema.StructWithRest(
-      Schema.Struct({ action: AdaptiveCardActionInvokeSchema }),
-      [Schema.Record(Schema.String, Schema.Unknown)],
-    ),
+    value: Schema.StructWithRest(Schema.Struct({ action: AdaptiveCardActionInvokeSchema }), [
+      Schema.Record(Schema.String, Schema.Unknown),
+    ]),
   }),
   [Schema.Record(Schema.String, Schema.Unknown)],
 );
 
 /** Decodes an invoke activity, or returns `undefined` for another shape. */
-export const decodeAdaptiveCardInvoke = (
-  value: unknown,
-): Option.Option<AdaptiveCardInvoke> =>
+export const decodeAdaptiveCardInvoke = (value: unknown): Option.Option<AdaptiveCardInvoke> =>
   Schema.decodeUnknownOption(AdaptiveCardInvokeSchema)(value);
 
 /** Pairs a decoded invoke with the response effect the host acknowledges. */

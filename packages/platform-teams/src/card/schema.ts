@@ -17,9 +17,7 @@ export const TextBlockSchema = Schema.Struct({
   id: OptionalId,
   text: Schema.String,
   wrap: Schema.optional(Schema.Boolean),
-  size: Schema.optional(
-    Schema.Literals(["Small", "Default", "Medium", "Large", "ExtraLarge"]),
-  ),
+  size: Schema.optional(Schema.Literals(["Small", "Default", "Medium", "Large", "ExtraLarge"])),
   weight: Schema.optional(Schema.Literals(["Lighter", "Default", "Bolder"])),
   color: Schema.optional(
     Schema.Literals(["Default", "Dark", "Light", "Accent", "Good", "Warning", "Attention"]),

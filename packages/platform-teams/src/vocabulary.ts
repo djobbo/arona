@@ -49,13 +49,7 @@ export class Host extends Context.Service<Host, TeamsHost>()(
 
 export const name = "teams";
 
-type RuntimeTag = View.ContainerBuilder<
-  never,
-  never,
-  Record<string, never>,
-  BotNode,
-  TeamsTag
->;
+type RuntimeTag = View.ContainerBuilder<never, never, Record<string, never>, BotNode, TeamsTag>;
 
 const builderFor = (tag: TeamsTag): RuntimeTag =>
   new View.ContainerBuilder<never, never, Record<string, never>, BotNode, TeamsTag>(tag);

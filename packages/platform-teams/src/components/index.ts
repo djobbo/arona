@@ -14,8 +14,10 @@ export interface CardOptions<Msg, C extends View.Children<Msg>> {
  * The root node already behaves like a card; `Card` keeps a view readable and
  * lets a component return one element. The serializer flattens it.
  */
-export const Card = <Msg, C extends View.Children<Msg>>(h: Teams.H<Msg>, options: CardOptions<Msg, C>) =>
-  h.card.children(options.children);
+export const Card = <Msg, C extends View.Children<Msg>>(
+  h: Teams.H<Msg>,
+  options: CardOptions<Msg, C>,
+) => h.card.children(options.children);
 
 export interface ActionsOptions<Msg, C extends View.Children<Msg>> {
   readonly children: C;
@@ -69,10 +71,7 @@ export interface ImageOptions {
 
 /** A remote image. */
 export const Image = <Msg>(h: Teams.H<Msg>, options: ImageOptions) =>
-  h.image
-    .prop("url", options.url)
-    .prop("altText", options.altText)
-    .prop("size", options.size);
+  h.image.prop("url", options.url).prop("altText", options.altText).prop("size", options.size);
 
 /* Inputs ------------------------------------------------------------------- */
 

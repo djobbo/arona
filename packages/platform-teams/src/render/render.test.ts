@@ -51,11 +51,9 @@ describe("mountMessage", () => {
   it.effect("sends an Adaptive Card and edits it after an invoke", () =>
     Effect.gen(function* () {
       const transport = new FakeTeamsTransport();
-      const { message, root } = yield* mountMessage(
-        fakeConversationReference(),
-        Counter,
-        {},
-      ).pipe(Effect.provideService(TeamsTransport, transport));
+      const { message, root } = yield* mountMessage(fakeConversationReference(), Counter, {}).pipe(
+        Effect.provideService(TeamsTransport, transport),
+      );
 
       expect(message.id).toBe("activity-1");
       expect(transport.sent).toHaveLength(1);

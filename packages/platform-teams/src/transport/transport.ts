@@ -1,11 +1,7 @@
 import { Context, type Effect } from "effect";
 import type { BaseTransport } from "@arona/core";
 import type { TeamsTransportError } from "./errors";
-import type {
-  TeamsActivity,
-  TeamsConversationReference,
-  TeamsResourceResponse,
-} from "./types";
+import type { TeamsActivity, TeamsConversationReference, TeamsResourceResponse } from "./types";
 
 /** The wire modes the Teams transport ships. */
 export type TeamsTransportMode = "fake" | "http";
@@ -46,8 +42,10 @@ export const teamsTransportCapabilities = {
 } as const satisfies Record<TeamsTransportMode, TeamsTransportCapabilities>;
 
 /** The Bot Framework operations the renderer needs. */
-export interface TeamsTransportShape
-  extends BaseTransport<TeamsTransportMode, TeamsTransportCapabilities> {
+export interface TeamsTransportShape extends BaseTransport<
+  TeamsTransportMode,
+  TeamsTransportCapabilities
+> {
   /** Creates a message activity in the conversation. */
   sendActivity(
     reference: TeamsConversationReference,

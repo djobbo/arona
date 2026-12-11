@@ -7,12 +7,13 @@ import { TenantStore } from "../store";
 import { withTenant } from "../resolver";
 import { installGuild, testLayer } from "./support";
 
-const guild = (externalId: string) => ({
-  platform: "discord",
-  kind: "guild",
-  externalId,
-  actor: "u1",
-}) as const;
+const guild = (externalId: string) =>
+  ({
+    platform: "discord",
+    kind: "guild",
+    externalId,
+    actor: "u1",
+  }) as const;
 
 describe("tenant isolation", () => {
   it.effect("scopes config, flags, components, and secrets to one tenant", () =>

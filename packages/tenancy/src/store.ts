@@ -112,10 +112,7 @@ export interface TenantStoreShape {
     key: TenantKey,
     flag: string,
     subject?: string,
-  ): Effect.Effect<
-    FlagEvaluation,
-    TenancyStoreError | TenantNotFound | FlagNotFound
-  >;
+  ): Effect.Effect<FlagEvaluation, TenancyStoreError | TenantNotFound | FlagNotFound>;
   /** One bounded page of a tenant's audit history, oldest first. */
   audit(key: TenantKey, options?: TenantPageOptions): Effect.Effect<AuditPage, TenancyStoreError>;
 }
@@ -204,9 +201,9 @@ export const makeTenantStore = (
   const existing = (
     key: TenantKey,
   ): Effect.Effect<TenantRecord, TenancyStoreError | TenantNotFound> =>
-    adapter.load(key).pipe(
-      Effect.flatMap((found) => Effect.fromOption(found, () => tenantNotFound(key))),
-    );
+    adapter
+      .load(key)
+      .pipe(Effect.flatMap((found) => Effect.fromOption(found, () => tenantNotFound(key))));
 
   const mutate = <E2>(
     key: TenantKey,

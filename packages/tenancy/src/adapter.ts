@@ -156,9 +156,7 @@ export const memoryAdapter = (
   Effect.gen(function* () {
     const ref = yield* Ref.make<MemoryState>(emptyMemory());
 
-    const load = (
-      key: TenantKey,
-    ): Effect.Effect<Option.Option<TenantRecord>, TenancyStoreError> =>
+    const load = (key: TenantKey): Effect.Effect<Option.Option<TenantRecord>, TenancyStoreError> =>
       Ref.get(ref).pipe(Effect.map((state) => HashMap.get(state.records, key)));
 
     const commit = (
@@ -189,8 +187,7 @@ export const memoryAdapter = (
             left < right ? -1 : left > right ? 1 : 0,
           );
           const cursor = options.cursor;
-          const remaining =
-            cursor === undefined ? keys : keys.filter((key) => key > cursor);
+          const remaining = cursor === undefined ? keys : keys.filter((key) => key > cursor);
           const slice = remaining.slice(0, limit);
           const tenants = slice.flatMap((key) => {
             const record = Option.getOrUndefined(HashMap.get(state.records, key));

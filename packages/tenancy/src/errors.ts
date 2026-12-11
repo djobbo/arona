@@ -180,10 +180,7 @@ export const flagNotFound = (key: TenantKey, flag: string): FlagNotFound =>
   });
 
 /** Builds a missing-component error. */
-export const componentNotRegistered = (
-  key: TenantKey,
-  component: string,
-): ComponentNotRegistered =>
+export const componentNotRegistered = (key: TenantKey, component: string): ComponentNotRegistered =>
   new ComponentNotRegistered({
     key,
     component,

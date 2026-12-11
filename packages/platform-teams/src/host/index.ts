@@ -124,9 +124,7 @@ export class TeamsHost extends BaseBotHost {
     const session = this.session;
     if (session === null) return false;
     const parts = parseInteractionId(actionId);
-    return (
-      parts !== undefined && parts.sessionId === session.id && parts.version < session.version
-    );
+    return parts !== undefined && parts.sessionId === session.id && parts.version < session.version;
   }
 
   /**

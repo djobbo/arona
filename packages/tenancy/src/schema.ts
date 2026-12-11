@@ -36,9 +36,7 @@ export const tenantKindFor = (platform: TenantPlatform): TenantKind =>
 
 /** Builds the canonical key for a platform container. */
 export const tenantKeyOf = (address: TenantAddress): TenantKey =>
-  Schema.decodeSync(TenantKey)(
-    `${address.platform}:${address.kind}:${address.externalId.trim()}`,
-  );
+  Schema.decodeSync(TenantKey)(`${address.platform}:${address.kind}:${address.externalId.trim()}`);
 
 /** Splits a key back into its address, or `undefined` for a foreign string. */
 export const tenantKeyAddress = (key: string): TenantAddress | undefined => {

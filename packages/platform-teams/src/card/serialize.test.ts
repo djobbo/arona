@@ -112,7 +112,11 @@ describe("serializeCard", () => {
       { type: "TextBlock", id: "body", text: "Still visible", wrap: true },
     ]);
     expect(serialized.card.actions).toBeUndefined();
-    expect(serialized.unsupported).toEqual(["carousel", "fact outside factSet", "submit outside actions"]);
+    expect(serialized.unsupported).toEqual([
+      "carousel",
+      "fact outside factSet",
+      "submit outside actions",
+    ]);
   });
 
   it("serializes an OpenUrl action when a submit has a url", () => {

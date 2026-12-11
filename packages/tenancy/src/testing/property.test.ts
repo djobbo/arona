@@ -1,7 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { evaluateFlag, flagBucket } from "../flag";
-import { FeatureFlag, Percentage, tenantKeyOf, type FeatureFlag as FlagDefinition } from "../schema";
+import {
+  FeatureFlag,
+  Percentage,
+  tenantKeyOf,
+  type FeatureFlag as FlagDefinition,
+} from "../schema";
 
 const keyOf = (externalId: string) =>
   tenantKeyOf({ platform: "discord", kind: "guild", externalId });

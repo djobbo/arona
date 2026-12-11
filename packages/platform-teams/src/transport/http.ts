@@ -3,21 +3,12 @@ import type * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientModule from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { teamsTransportError, type TeamsTransportError } from "./errors";
-import {
-  teamsTransportCapabilities,
-  TeamsTransport,
-  type TeamsTransportShape,
-} from "./transport";
-import type {
-  TeamsActivity,
-  TeamsConversationReference,
-  TeamsResourceResponse,
-} from "./types";
+import { teamsTransportCapabilities, TeamsTransport, type TeamsTransportShape } from "./transport";
+import type { TeamsActivity, TeamsConversationReference, TeamsResourceResponse } from "./types";
 
-const TeamsResourceResponseSchema = Schema.StructWithRest(
-  Schema.Struct({ id: Schema.String }),
-  [Schema.Record(Schema.String, Schema.Unknown)],
-);
+const TeamsResourceResponseSchema = Schema.StructWithRest(Schema.Struct({ id: Schema.String }), [
+  Schema.Record(Schema.String, Schema.Unknown),
+]);
 
 /** Settings for the thin Bot Framework HTTP transport. */
 export interface TeamsHttpTransportOptions {
@@ -50,9 +41,7 @@ const withAuth = (
  * not authenticate, cache tokens, or open a Bot Framework channel; the caller
  * supplies an access token per deployment.
  */
-export const makeTeamsHttpTransport = (
-  options: TeamsHttpTransportOptions,
-): TeamsTransportShape => {
+export const makeTeamsHttpTransport = (options: TeamsHttpTransportOptions): TeamsTransportShape => {
   const timeout =
     options.timeout === undefined
       ? Duration.seconds(30)
@@ -138,7 +127,8 @@ export const makeTeamsHttpTransport = (
   ): Effect.Effect<TeamsResourceResponse, TeamsTransportError> => {
     const serviceUrl = baseUrl(reference, options.serviceUrl);
     const collection = activitiesUrl(serviceUrl, reference.conversation.id);
-    const url = activityId === undefined ? collection : `${collection}/${encodeURIComponent(activityId)}`;
+    const url =
+      activityId === undefined ? collection : `${collection}/${encodeURIComponent(activityId)}`;
     return call(operation, method, url, activity).pipe(
       Effect.timeoutOrElse({
         duration: timeout,

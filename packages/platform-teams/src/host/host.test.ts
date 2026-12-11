@@ -52,7 +52,8 @@ describe("TeamsHost", () => {
     });
   });
 
-  it("reports unsupported nodes without failing the commit", () => {    const onUnsupported = vi.fn();
+  it("reports unsupported nodes without failing the commit", () => {
+    const onUnsupported = vi.fn();
     const onCommit = vi.fn();
     const host = new TeamsHost({ prefix: "test", onCommit, onUnsupported });
     host.container.append(host.createElement("carousel"));
