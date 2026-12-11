@@ -68,6 +68,7 @@ const NAMES = {
   leaseUntil: "#leaseUntil",
   swept: "#swept",
   ttl: "#ttl",
+  timers: "#timers",
   sessionId: "#sessionId",
 } as const;
 
@@ -94,6 +95,7 @@ const StoredSession = Schema.Struct({
   build: Schema.String,
   props: Schema.String,
   state: Schema.optional(Schema.String),
+  timers: Schema.optional(Schema.String),
   messageId: Schema.optional(Schema.String),
   channelId: Schema.optional(Schema.String),
   guildId: Schema.optional(Schema.String),
@@ -144,6 +146,10 @@ const decodeSession = (
     );
     const props = yield* decodeJson(row.props, `${operation} props`);
     const state = row.state === undefined ? undefined : yield* decodeJson(row.state, operation);
+    const timers =
+      row.timers === undefined || row.timers === ""
+        ? undefined
+        : yield* decodeJson(row.timers, `${operation} timers`);
     const message =
       row.messageId === undefined
         ? undefined
@@ -160,6 +166,7 @@ const decodeSession = (
       build: row.build,
       props,
       ...(state === undefined ? {} : { state }),
+      ...(timers === undefined ? {} : { timers }),
       ...(message === undefined ? {} : { message }),
       ephemeral: row.ephemeral,
       createdAt: row.createdAt,
@@ -207,6 +214,7 @@ const sessionItem = (session: MessageSession): DynamoItem => ({
   build: session.build,
   props: JSON.stringify(session.props ?? null),
   ...(session.state === undefined ? {} : { state: JSON.stringify(session.state) }),
+  ...(session.timers === undefined ? {} : { timers: JSON.stringify(session.timers) }),
   ...(session.message === undefined
     ? {}
     : {
@@ -270,6 +278,9 @@ const sessionUpdate = (
 
   if (next.state === undefined) remove("state");
   else set("state", ":state", JSON.stringify(next.state));
+
+  if (next.timers === undefined) remove("timers");
+  else set("timers", ":timers", JSON.stringify(next.timers));
 
   if (next.message === undefined) {
     remove("messageId");

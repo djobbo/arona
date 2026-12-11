@@ -8,6 +8,7 @@ import {
   SessionNotFound,
   type MessageSession,
   type MessageSessionStoreShape,
+  type TimerRecord,
 } from "@arona/core";
 import { Cause, Effect, Exit, Option } from "effect";
 import { describe, expect, it } from "@effect/vitest";
@@ -211,6 +212,41 @@ const messageReattach = (store: MessageSessionStoreShape, clock: { now: number }
     expect(Option.getOrUndefined(yield* store.findByMessage("message-new"))).toBe("s");
   });
 
+const timerLedger: ReadonlyArray<TimerRecord> = [
+  { id: "close", kind: "after", dueAt: 5_000, message: { tag: "Close" } },
+  { id: "tick", kind: "every", dueAt: 3_000, intervalMs: 3_000, message: { tag: "Tick" } },
+];
+
+const durableTimers = (store: MessageSessionStoreShape, clock: { now: number }) =>
+  Effect.gen(function* () {
+    yield* store.create(fixture("timers", clock.now));
+
+    const updated = yield* store.update("timers", 0, (current) => ({
+      ...current,
+      timers: timerLedger,
+    }));
+    expect(updated.timers).toEqual(timerLedger);
+    expect(Option.getOrUndefined(yield* store.get("timers"))?.timers).toEqual(timerLedger);
+
+    const withState = yield* store.setState("timers", 1, { "/Counter": { count: 1 } });
+    expect(withState.timers).toEqual(timerLedger);
+
+    const attached = yield* store.attachMessage("timers", { id: "message-timers" });
+    expect(attached.timers).toEqual(timerLedger);
+
+    yield* store.close("timers");
+    expect(Option.getOrUndefined(yield* store.get("timers"))?.timers).toEqual(timerLedger);
+
+    yield* store.create(fixture("cleared", clock.now));
+    yield* store.update("cleared", 0, (current) => ({ ...current, timers: timerLedger }));
+    const cleared = yield* store.update("cleared", 1, (current) => ({
+      ...current,
+      timers: undefined,
+    }));
+    expect(cleared.timers).toBeUndefined();
+    expect(Option.getOrUndefined(yield* store.get("cleared"))?.timers).toBeUndefined();
+  });
+
 describe("@arona/store-dynamodb", () => {
   it("tags the store as strongly consistent", () => {
     expect(make(Effect.runSync(makeFakeDynamo()).dynamo).consistency).toBe("strong");
@@ -234,6 +270,10 @@ describe("@arona/store-dynamodb", () => {
 
   it.effect("keeps exactly one message pointer per session", () =>
     withStore((store, clock) => messageReattach(store, clock)),
+  );
+
+  it.effect("persists durable timers across update, setState, attach and close", () =>
+    withStore((store, clock) => durableTimers(store, clock)),
   );
 
   it.effect("labels the session row with a DynamoDB TTL", () =>
