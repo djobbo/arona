@@ -1,0 +1,105 @@
+---
+title: Store conformance
+description: Prove a durable session store behaves like the reference before you ship it.
+---
+
+`@arona/store-conformance` is the executable contract every durable Arona
+session store must pass. The question it answers is narrow and important: when
+two replicas race on one message, does the store reject the stale write?
+
+A store that is “roughly right” loses an update under concurrency, resurrects an
+expired session, or pages in a different order. The symptom is a button that
+answers the wrong interaction. The kit catches that before it reaches a user.
+
+## Install and run
+
+Add the package as a dev dependency and write one test file beside the adapter:
+
+```ts
+import { Effect } from "effect";
+import { describeStoreConformance } from "@arona/store-conformance";
+import { flush, open } from "../redis.ts";
+
+describeStoreConformance("@arona/store-redis", {
+  open: (clock) =>
+    Effect.map(open({ url: process.env["REDIS_URL"]!, clock }), (store) => ({
+      store,
+      reset: flush,
+    })),
+  numRuns: 40,
+});
+```
+
+`open` runs inside the test's scope, so a pool or connection closes even when an
+assertion fails. It receives the clock the property test advances; the adapter
+must call that function for every read of “now” instead of `Date.now()`.
+`reset` clears durable state between property runs. When it is omitted, the kit
+reopens the store for each generated sequence, which keeps an in-memory store
+correct without a delete-all operation.
+
+The individual checks are exported for a suite that already has an open store:
+
+```ts
+import { sessionStoreLifecycle, sessionStorePaging } from "@arona/store-conformance";
+```
+
+## What it checks
+
+The suite assumes a strong store (`consistency: "strong"`). Timestamps are epoch
+milliseconds, and every operation reads the injected clock at call time.
+
+### Lifecycle
+
+| Operation                      | Contract                                                                                                                                                                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create(session)`              | Inserts exactly once. A duplicate id fails with `SessionAlreadyExists`. Timestamps round-trip unchanged.                                                                                                                        |
+| `get(id)`                      | Returns `Option.some(session)` or `Option.none()`. Never throws for a missing id.                                                                                                                                               |
+| `update(id, version, fn)`      | Compare-and-swap on `version`. Success advances the record once. Stale → `SessionConflict`; missing → `SessionNotFound`; closed/expired → tagged errors. A `leaseOwner` adds the lease guard and fails with `SessionLeaseLost`. |
+| `setState(id, version, state)` | Stores encoded UI state without bumping `version`.                                                                                                                                                                              |
+| `attachMessage(id, message)`   | Stores the platform message reference; re-attaching replaces it.                                                                                                                                                                |
+| `findByMessage(messageId)`     | Returns the first session whose `message.id` matches.                                                                                                                                                                           |
+| `close(id)`                    | Moves the record to `closed`, bumps `version`. Closing a closed record is a no-op.                                                                                                                                              |
+
+### Pagination and sweeping
+
+`listActive` returns ascending ids, excludes closed and expired records, defaults
+to 100 per page, caps at 1 000, and returns an opaque `cursor` for a full page.
+`sweep(now, options)` deletes only closed or expired records within the page
+limit and must not materialise the whole table.
+
+### Leases
+
+`acquire(id, owner, ttl)` takes a free, expired, or already-owned lease and
+returns `false` only when another owner holds a live one. `renew` extends a live
+lease for its owner. `release` clears it only for its owner and is idempotent.
+Missing, closed, or expired sessions fail with the tagged error rather than
+`false`.
+
+### Differential equivalence
+
+For every generated sequence of 0–50 operations, the adapter must produce the
+same observable outcome as `MemoryStore`:
+
+- the same value, or the same `Option`;
+- the same success/failure and the same tagged error name.
+
+The property test resets durable state, rewinds the clock to `1_000`, and prints
+the failing operation plus the full sequence. `numRuns` defaults to 60 and
+`seed` to 42, so a failure is reproducible.
+
+## Adopting it
+
+1. Add `@arona/store-conformance` as a dev dependency.
+2. Write `src/testing/conformance.test.ts` next to the adapter.
+3. Point CI at a real service, or skip the suite when the service URL is
+   absent. `@arona/store-postgres` uses `ARONA_TEST_POSTGRES_URL`.
+4. Keep production traffic out of the test database: the kit deletes every
+   session between runs.
+
+The contract is intentionally narrower than `MessageSessionStore`. A store may
+expose extra operations, but it must pass every check before an application
+depends on it.
+
+The SQLite, Cloudflare, and PostgreSQL adapters use the same suite. Redis and
+DynamoDB are being brought onto it on the integration branch. PostgreSQL is the
+reference durable setup in the [PostgreSQL guide](../postgres/).

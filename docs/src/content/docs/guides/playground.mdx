@@ -1,0 +1,126 @@
+---
+title: Playground
+description: Render and click Arona components in a browser without a platform token.
+sidebar:
+  badge:
+    text: preview
+    variant: note
+---
+
+`@arona/playground` mounts real Arona components against the Discord and Slack
+fakes and serves a browser UI. You get both platform renders side by side, live
+props editing, a click log, and replay, with no bot token and no network.
+
+It is a development tool, not a production host. The package is landing on the
+integration branch; see
+`docs/notes/SWARM-DOCS.md`.
+
+## Define a scenario
+
+Create `playground.ts` in your project:
+
+```ts
+import { definePlayground, scene } from "@arona/playground";
+import { Counter as DiscordCounter } from "./components/counter";
+import { SlackCounter } from "./components/slack-counter";
+
+export default definePlayground({
+  title: "My components",
+  scenarios: [
+    scene("counter", {
+      title: "Counter",
+      description: "One model, two native renders.",
+      discord: { component: DiscordCounter, props: { start: 0 } },
+      slack: { component: SlackCounter, props: {} },
+    }),
+  ],
+});
+```
+
+`scene` types each platform's props against its component. The playground mounts
+against the platform's fake transport, so a platform `layer` you pass must not
+require services the mount cannot build.
+
+## Start it
+
+```bash
+vp add -D @arona/playground
+vpx arona-playground
+```
+
+Or pass paths explicitly:
+
+```bash
+vpx arona-playground --root . --entry playground.ts --port 5173
+```
+
+The server prints the URL. `--port 0` asks the OS for a free port.
+
+## Use it from code
+
+`createPlayground` returns an Effect that owns the Vite server and the engine:
+
+```ts
+import { close, createPlayground } from "@arona/playground";
+import { Effect } from "effect";
+
+const program = Effect.gen(function* () {
+  const playground = yield* createPlayground({ root: process.cwd(), port: 0 });
+  yield* Effect.log(`open ${playground.url}`);
+  yield* Effect.never.pipe(Effect.ensuring(close(playground)));
+});
+```
+
+The free functions drive the same engine the HTTP UI uses:
+
+```ts
+import { interact, render, replay, state } from "@arona/playground";
+
+const result = yield * render(playground, { scenario: "counter" });
+const next =
+  yield *
+  interact(playground, {
+    scenario: "counter",
+    platform: "discord",
+    index: 0,
+  });
+const models = yield * state(playground, { scenario: "counter" });
+const again =
+  yield *
+  replay(playground, {
+    scenario: "counter",
+    steps: [{ platform: "discord", index: 0 }],
+  });
+```
+
+## Protocol
+
+The browser and the engine exchange schema-decoded requests and results:
+
+| Request           | Purpose                                                      |
+| ----------------- | ------------------------------------------------------------ |
+| `Render`          | Mount a scenario, with optional per-platform prop overrides. |
+| `Interact`        | Dispatch the control at an index and return the new renders. |
+| `State`           | Read the current models of a mounted scenario.               |
+| `Replay`          | Remount and apply recorded steps from the start.             |
+| `ScenarioSummary` | List scenarios, titles, and platforms for the sidebar.       |
+
+The rendered result includes the platform payload, typed controls, and the
+model state. The log records each dispatched control and whether it changed the
+model. An unknown scenario or out-of-range control is a typed `PlaygroundError`,
+not a failed process.
+
+## When to use it
+
+- Review a component on both platforms without deploying a bot.
+- Capture a scenario for a bug report or a design review.
+- Check a view against edited props before wiring a command.
+
+Use the [testing kit](../testing-kit/) for assertions in CI. The playground is
+for looking and clicking.
+
+## Boundaries
+
+- Discord and Slack only. Teams and Telegram are not rendered by this package.
+- It mounts against fakes. A transport-specific bug will not show up here.
+- The package is a preview. Its source is the current contract.

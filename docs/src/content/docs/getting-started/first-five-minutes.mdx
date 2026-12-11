@@ -1,0 +1,123 @@
+---
+title: First five minutes
+description: Scaffold a bot, connect a platform, and press a button that survives a restart.
+---
+
+This is the shortest path from nothing to a working, interactive chat message.
+It takes one scaffold, one token, and one click.
+
+## 1. Create the app
+
+```bash
+pnpm create arona-app my-bot
+cd my-bot
+pnpm install
+```
+
+The CLI asks for a project name, a template, and a package manager. Pick
+`counter` if you want the smallest bot, or `default` if you want telemetry
+included.
+
+## 2. Connect the platform
+
+### Discord
+
+Create an application at the
+[Discord Developer Portal](https://discord.com/developers/applications), add a
+bot, copy the token, and invite the bot with the `bot` and
+`applications.commands` scopes.
+
+```bash
+cp .env.example .env
+```
+
+Set:
+
+```dotenv
+DISCORD_APP_TOKEN=your-bot-token
+DISCORD_APP_ID=your-application-id
+DISCORD_DEV_GUILD_ID=your-test-server-id
+```
+
+`DISCORD_DEV_GUILD_ID` registers commands in one server immediately. Leave it
+empty to register globally, which can take up to an hour.
+
+### Slack
+
+Create a Slack app, enable Socket Mode, and add a bot token plus an app-level
+token:
+
+```dotenv
+SLACK_BOT_TOKEN=xoxb-...
+SLACK_APP_TOKEN=xapp-...
+```
+
+### Microsoft Teams
+
+Arona renders the card and routes the invoke, but the Bot Framework channel and
+JWT validation stay in your app. Create an Azure Bot resource, enable the Teams
+channel, and point its messaging endpoint at your adapter. The
+[Teams guide](../teams/) walks through the reference and action flow.
+
+## 3. Start it
+
+```bash
+pnpm dev
+```
+
+`pnpm dev` builds with Vite+ and restarts on change.
+
+On Discord, run `/counter`, then press `+1`. The message edits in place. The
+same component file renders a Slack Block Kit message or a Teams Adaptive Card
+when you mount it with that platform package.
+
+## 4. Make it durable
+
+The scaffold uses an in-memory store so the first run has no setup. That is the
+right default for a demo and the wrong default for production: a restart loses
+the button handlers.
+
+Swap in a durable store when you are ready:
+
+```ts
+// SQLite, one Node process
+import * as SqliteStore from "@arona/store-sqlite";
+
+const store = SqliteStore.layer({ filename: "./.arona/sessions.sqlite" });
+```
+
+```ts
+// PostgreSQL, a gateway fleet
+import * as PostgresStore from "@arona/store-postgres";
+
+const store = PostgresStore.layer({ url: process.env.DATABASE_URL! });
+```
+
+Pass the layer as the client's `store`. The next interaction after a restart
+resumes the message. See [Resumable messages](../../guides/resumable-messages/) for
+the protocol and [PostgreSQL](../../guides/postgres/) for migrations and readiness
+checks.
+
+## 5. Choose the next step
+
+- [Choose your deployment](../choose-your-deployment/) for gateway, HTTP,
+  Worker, and Teams topologies.
+- [Platform parity](../platform-parity/) for what each surface can render.
+- [Recipes](../../recipes/approval/) for approval, poll, and ticket-triage
+  patterns you can copy.
+- [Testing](../../guides/testing-kit/) to mount the same component without a
+  network.
+
+## Run an example instead
+
+The repository ships runnable bots. From a clone:
+
+```bash
+vp install
+vpr --filter "@arona/*" build
+cp examples/counter/.env.example examples/counter/.env
+vpr --filter @arona-ex/counter dev
+```
+
+Every example is type-checked by the workspace, so the code in the guides
+compiles.

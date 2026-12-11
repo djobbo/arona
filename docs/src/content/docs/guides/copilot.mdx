@@ -1,0 +1,127 @@
+---
+title: Copilot
+description: Deterministic component source, MCP tools, payload explanations, and sketch migration.
+sidebar:
+  badge:
+    text: preview
+    variant: note
+---
+
+`@arona/copilot` is Arona's authoring surface. It turns a typed component spec
+into Arona source, publishes MCP-style tools, explains a rendered payload,
+repairs a serialization error, and migrates a discord.js or Bolt handler sketch.
+
+Everything works without a model or a network. The optional `CodeModel` seam is
+for a host that wants a model to _propose a spec_ from prose; the proposal is
+validated as strictly as any other untrusted input.
+
+The package is landing on the integration branch. The API below follows its
+source; see
+`docs/notes/SWARM-DOCS.md`.
+
+## Generate a component
+
+```ts
+import { renderSpec } from "@arona/copilot";
+import { Effect } from "effect";
+
+const rendered =
+  yield *
+  renderSpec({
+    pattern: "counter",
+    name: "ReleaseCounter",
+    description: "Count releases",
+    initial: 0,
+    step: 1,
+  });
+
+rendered.filename; // "release-counter.ts"
+rendered.source; // complete TypeScript
+rendered.imports; // module specifiers used
+rendered.elements; // Arona elements rendered
+rendered.notes; // wiring steps outside the component
+```
+
+Specs are schema-decoded and semantically validated before mapping. A structural
+or semantic failure is a typed `SpecInvalid`; nothing partial is rendered. The
+mapper is deterministic: the same spec produces the same bytes, so output can be
+reviewed and committed.
+
+Supported patterns: `counter`, `poll`, `approval`, `pagination`, `form`, and
+`settings`.
+
+## MCP tools
+
+`tools` and `toolDescriptors` publish six tools:
+
+| Tool                         | Purpose                                                   |
+| ---------------------------- | --------------------------------------------------------- |
+| `list_components`            | Catalog entries with patterns and capabilities.           |
+| `render_component_spec`      | Map a spec to source.                                     |
+| `validate_component_tree`    | Check an Arona tree against a platform vocabulary.        |
+| `explain_payload`            | Describe a rendered payload and its interactive controls. |
+| `repair_serialization_error` | Suggest a fix for a serializer error.                     |
+| `migrate_handler_sketch`     | Turn a discord.js or Bolt sketch into an Arona outline.   |
+
+Each tool has a closed input schema, a closed output schema, annotations, and an
+Effect-native handler. `dispatch(tool, input)` runs one call; `dispatchAll`
+preserves order and stops at the first failure.
+
+```ts
+import { dispatch } from "@arona/copilot";
+
+const result = yield * dispatch("list_components", {});
+result.text; // markdown for a model
+result.json; // encoded output
+```
+
+### Wire it to an MCP server
+
+An MCP server publishes `toolDescriptors` (name, description, JSON Schema,
+annotations) and calls `dispatch` for `tools/call`. `ToolResult` already has the
+markdown and JSON text an MCP content block needs. A tool failure is a typed
+`ToolError` such as `ToolInputInvalid` or `ToolNotFound`, not a defect.
+
+## Explain and repair
+
+`explainPayload` takes a rendered payload and returns the tree, platform
+vocabulary, interactive elements, and counts. It is useful when a payload is
+valid JSON but the wrong shape.
+
+`repairError` maps a serialization error and payload to a typed
+`RepairSuggestion` with a path, a reason, and an operation. It does not guess:
+the suggestion names the node and the composition rule that failed.
+
+## Migrate a sketch
+
+`migrateSketch` accepts a `Framework` (`discord.js` or `bolt`) and a small
+handler sketch, and returns an Arona outline with the component, command or
+event, and wiring notes. It is a starting point for a human edit, not a
+byte-for-byte port.
+
+## Optional model seam
+
+`CodeModel` is one method:
+
+```ts
+interface CodeModel {
+  readonly name: string;
+  readonly complete: (
+    request: CodeModelRequest,
+  ) => Effect.Effect<CodeModelResponse, ModelUnavailable>;
+}
+```
+
+`fake({...})` and `constant(text)` are deterministic implementations for tests.
+`proposeSpec` asks the model for a spec and validates the answer;
+`renderFromPrompt` does the same and maps the spec. A model response that is
+not a valid spec fails with `SpecInvalid` or `ModelOutputInvalid`.
+
+The package never calls a provider and never reads an API key. Your host owns
+the model, the prompt, the network, and the retry policy.
+
+## Boundaries
+
+- Generated source is a starting point. Review it like any other code.
+- `migrateSketch` is not a complete discord.js or Bolt compatibility layer.
+- The package is a preview. Its source is the current contract.

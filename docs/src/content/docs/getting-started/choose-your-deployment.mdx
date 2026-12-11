@@ -1,0 +1,149 @@
+---
+title: Choose your deployment
+description: Match a transport, runtime, and session store to how your bot runs.
+---
+
+Arona keeps four decisions separate. Pick one answer for each, then compose
+them in the process or Worker that owns your bot.
+
+| Decision  | Options                                                |
+| --------- | ------------------------------------------------------ |
+| Platform  | Discord, Slack, Microsoft Teams (Telegram is preview)  |
+| Transport | Long-lived push connection, or an HTTP request handler |
+| Runtime   | Node, Bun, Deno, or Cloudflare Workers                 |
+| Store     | Memory, file, SQLite, PostgreSQL, Cloudflare D1/KV     |
+
+The transport decides how interactions arrive. The store decides whether a
+button still works after a restart.
+
+## Discord gateway
+
+Use the gateway for a long-running Node process that also needs message events.
+
+- **Needs:** `HttpClient`, a `WebSocketConstructor`, a bot token, intents.
+- **Gets:** commands, buttons, selects, modals, autocomplete, and
+  `MESSAGE_CREATE`.
+- **Store:** any `MessageSessionStore`. Use SQLite for one process, PostgreSQL
+  for a fleet, or `layerEphemeral` when resume is not needed.
+
+```ts
+import { Intent, bot, program, runtime, transport } from "@arona/platform-discord";
+import * as PostgresStore from "@arona/store-postgres";
+
+yield *
+  program(counterBot, {
+    transport: transport.gateway({ token, intents: [Intent.Guilds] }),
+    runtime: runtime.node,
+    clientId,
+    store: PostgresStore.layer({ url: process.env.DATABASE_URL! }),
+  });
+```
+
+## Discord HTTP interactions
+
+Use HTTP when the bot runs on a serverless platform or a Worker and does not
+need `MESSAGE_CREATE`.
+
+- **Needs:** a public HTTPS endpoint, the application public key, and an HTTP
+  client for the REST follow-up.
+- **Gets:** commands, buttons, selects, modals, and autocomplete.
+- **Does not get:** message-create events.
+- **Store:** a shared durable store. An in-memory store loses every open
+  message on a cold start.
+
+```ts
+import { DiscordWorkerClient } from "@arona/platform-discord/worker";
+import { createInteractionsHandler } from "@arona/platform-discord";
+
+const handler = (request: Request) =>
+  createInteractionsHandler({
+    client: yield * DiscordWorkerClient,
+    publicKey: process.env.DISCORD_PUBLIC_KEY!,
+    defer: false,
+  })(request);
+```
+
+`defer: false` processes before responding so a modal can be the response. A
+slow first frame is acknowledged automatically after two seconds and continues
+through REST. `defer: true` acknowledges immediately; use it when the platform
+has a background hook. Gateway and HTTP interactions are mutually exclusive for
+one Discord application.
+
+The [`serverless` example](https://github.com/djobbo/arona/tree/main/examples/serverless)
+and the [Cloudflare recipe](../../guides/cloudflare/) are the working references.
+
+## Slack Socket Mode
+
+Use Socket Mode for a long-running process without exposing a public URL.
+
+- **Needs:** bot token, app-level token, `HttpClient`, a WebSocket constructor.
+- **Gets:** messages, button actions, and `client.start`.
+- **Store:** any durable store when messages must survive a restart.
+
+```ts
+import { AronaSlackClient } from "@arona/platform-slack";
+
+const Socket = AronaSlackClient.layerSocketMode({ token, appToken }).pipe(
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provide(NodeSocket.layerWebSocketConstructor),
+);
+```
+
+## Slack HTTP receiver
+
+Use the HTTP client when Slack must call a Worker or a server you already run.
+
+- **Needs:** `HttpClient`, a `Mac` implementation for signature verification.
+- **Gets:** `client.handler(request)` and the shared interaction router.
+- **Does not get:** the `messages` stream or `start`.
+- **Store:** a shared durable store.
+
+```ts
+const Http = AronaSlackHttpClient.layerHttp(options).pipe(
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provide(NodeCrypto.layerMac),
+);
+```
+
+## Microsoft Teams
+
+Teams delivers an `adaptiveCard/action` invoke through the Bot Framework. Arona
+renders the Adaptive Card and routes the action; your app owns the messaging
+endpoint, JWT validation, and the invoke response.
+
+- **Needs:** an Azure Bot resource, the Teams channel, an access token for the
+  Bot Framework REST calls.
+- **Gets:** card send/edit, `Action.Execute` routing, form inputs in
+  `action.data`, and stale-press rejection with a session.
+- **Store:** a durable store if the card must survive a restart.
+- **Gap:** the Bot Framework channel is not part of Arona.
+
+The [Teams guide](../teams/) has the activity handler and the reference shape.
+
+## Picking a store
+
+| Store                   | Consistency | Best for                                       |
+| ----------------------- | ----------- | ---------------------------------------------- |
+| `MemoryStore`           | strong      | tests, demos, one process with no restart      |
+| `FileStore`             | strong      | local development, one writer                  |
+| `@arona/store-sqlite`   | strong      | one Node process, SQL compare-and-swap         |
+| `@arona/store-postgres` | strong      | a gateway fleet, replicas, readiness checks    |
+| D1 (`store-cloudflare`) | strong      | Workers, concurrent interactions               |
+| KV (`store-cloudflare`) | eventual    | caches or a single writer; resume fails closed |
+
+Mounting a resumable session on KV fails with `SessionStoreInconsistent`
+instead of allowing two workers to overwrite each other. Use D1 when more than
+one worker can handle the same message.
+
+## A composition root
+
+Keep configuration and runtime layers at the edge. No platform, transport, or
+store reads `process.env` or assumes a runtime:
+
+```ts
+const App = Layer.merge(Telemetry.layerFromEnv, runtimeLayer).pipe(Layer.provideMerge(clientLayer));
+```
+
+The same bot can run as a Node gateway in development and a Worker in
+production when its services are provided as layers rather than constructed
+inside the component.

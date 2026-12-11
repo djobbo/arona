@@ -1,0 +1,134 @@
+---
+title: Arona Cloud
+description: A schema-first control plane for projects, apps, deployments, usage, and plans.
+sidebar:
+  badge:
+    text: preview
+    variant: note
+---
+
+`@arona/cloud` is the repo-side scaffolding for Arona Cloud. It defines
+schema-first projects, apps, environments, deployments, domains, secret
+references, and usage records; a control-plane service over a memory or Effect
+SQL store; plan limits and invoice previews; and a typed HTTP API.
+
+This is infrastructure, not a hosted product. The package has no payment or auth
+provider dependency: bind `ApiKeyVerifier` and post an `InvoicePreview` to the
+provider you already use. It is landing on the integration branch; see
+`docs/notes/SWARM-DOCS.md`.
+
+## Why a control plane
+
+A bot platform has more than one bot. You need to know:
+
+- which project owns an app;
+- which environment a deployment targets;
+- which manifest and build produced it;
+- which domains and secret references belong to it;
+- how much usage it recorded this period.
+
+The package models those as branded, validated records so the HTTP API, the
+in-memory store, Effect SQL, and an OpenAPI export share one definition.
+
+## Use the control plane
+
+```ts
+import { ControlPlane, MemoryStore } from "@arona/cloud";
+import { Effect, Layer } from "effect";
+
+const program = Effect.gen(function* () {
+  const plane = yield* ControlPlane;
+
+  const project = yield* plane.createProject({
+    name: "Acme",
+    slug: "acme",
+    plan: "free",
+  });
+
+  const app = yield* plane.createApp({
+    projectId: project.id,
+    name: "Support bot",
+    slug: "support",
+  });
+
+  const environment = yield* plane.createEnvironment({
+    appId: app.id,
+    name: "production",
+  });
+
+  const deployment = yield* plane.deploy({
+    environmentId: environment.id,
+    version: "1.4.0",
+    manifest: {
+      runtime: "node",
+      entrypoint: "dist/index.js",
+      build: "build-2026-12-11",
+      platform: "discord",
+      variables: { LOG_LEVEL: "info" },
+      secrets: ["DISCORD_APP_TOKEN"],
+    },
+  });
+
+  const usage = yield* plane.recordUsage({
+    appId: app.id,
+    metric: "interactions",
+    quantity: 500,
+  });
+
+  const invoice = yield* plane.invoicePreview({ appId: app.id });
+  return { project, app, environment, deployment, usage, invoice };
+});
+
+const runnable = program.pipe(
+  Effect.provide(ControlPlane.layer.pipe(Layer.provide(MemoryStore.layer()))),
+);
+```
+
+`MemoryStore` is for tests and a single process. `SqlStore` uses Effect SQL for a
+real deployment. Both back the same `CloudStore` interface.
+
+## What it models
+
+| Record       | Fields and rules                                                                |
+| ------------ | ------------------------------------------------------------------------------- |
+| Project      | branded id, slug, plan (`free`, `team`, `enterprise`).                          |
+| App          | belongs to one project, unique slug within it.                                  |
+| Environment  | belongs to one app, tracks its current deployment.                              |
+| Deployment   | version, manifest, status (`active`, `superseded`, `rolledBack`), previous id.  |
+| Domain       | hostname and status, attached to an environment.                                |
+| Secret ref   | provider and locator, never returned raw; `SecretRefView` is the redacted form. |
+| Usage record | metric, quantity, period (`YYYY-MM`), optional environment.                     |
+| Invoice      | pure preview from plan allowances and usage totals.                             |
+
+Plans include monthly-active-session, interaction, and trace allowances with
+included units, a hard cap, and an overage price per 1,000 units. `planCheck`
+and `checkPlanLimit` answer whether a quantity fits; `recordUsage` enforces the
+hard cap.
+
+## HTTP API
+
+`apiRoutes`, `apiHandlers`, `ControlApiHandlers`, and `SystemApiHandlers` expose
+a typed `effect/http-api` surface. Provide `ControlPlane` and `ApiKeyVerifier`,
+then serve it with `HttpRouter.serve` or `HttpRouter.toWebHandler`.
+
+```ts
+const App = ControlPlane.layer.pipe(
+  Layer.provide(MemoryStore.layer()),
+  Layer.provide(Layer.succeed(ApiKeyVerifier, fakeVerifier)),
+);
+```
+
+Every project-scoped route compares the app or environment's owner with the
+authenticated `Principal` before touching data. A key for one tenant cannot read
+or write another tenant's app, environment, usage, or secrets.
+
+`BearerAuth` is a port. `layerFake` is deterministic for tests and local demos;
+a real deployment binds its own key table, JWT issuer, or session store.
+
+## Boundaries
+
+- No payment provider, identity provider, or hosting integration is included.
+- Secret references point at external material; the locator never leaves the
+  store unredacted.
+- Plan math is pure and clock-free until a caller supplies a period or usage.
+- The package is a preview. Its source is the current contract.

@@ -1,0 +1,51 @@
+---
+title: Approval
+description: A final, auditable decision with an optional comment.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import approvalExample from "../../../../../examples/approval/src/index.ts?raw";
+
+An approval message has one job: turn a pending request into a final decision
+without letting a late click change it. This recipe is the runnable
+[`examples/approval`](https://github.com/djobbo/arona/tree/main/examples/approval).
+
+<Code code={approvalExample} lang="ts" title="examples/approval/src/index.ts" />
+
+## The rules
+
+- `pending` is the only state that renders decision controls.
+- `Approve` and `Reject` are terminal; a late duplicate click is ignored by the
+  update because the model has already left `pending`.
+- The comment modal is model state (`drafting`), so closing it returns to the
+  same message.
+- The comment is stored on the decision, not in a handler closure.
+
+## Make it durable
+
+The component model is plain data. Mount it with a session store and the
+decision survives a restart:
+
+```ts
+import * as SqliteStore from "@arona/store-sqlite";
+
+const store = SqliteStore.layer({ filename: "./.arona/sessions.sqlite" });
+```
+
+See [Resumable messages](../../guides/resumable-messages/) for the store contract
+and [Sessions](../../guides/sessions/) for the mount lifecycle.
+
+## Make it an audited gate
+
+For a side effect that must be recorded — a deploy, a refund, a publish — pair
+the card with a durable approval record instead of a local status:
+
+- [`@arona/agent`](../../guides/agents/) has approval history, duplicate handling,
+  timeout, cancellation, and stale-decision errors built in.
+- [`@arona/workflow`](../../guides/workflow/) makes the approval one step in a
+  multi-step run with compensation.
+- [`@arona/enterprise`](../../guides/enterprise/) adds an append-only audit chain
+  and RBAC for who may approve.
+
+The UI stays the same; the decision moves into a store that can prove it
+happened.

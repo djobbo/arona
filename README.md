@@ -7,7 +7,7 @@
 
 <h1 align="center">Arona</h1>
 
-<p align="center"><strong>The Discord and Slack layer for Effect UI.</strong></p>
+<p align="center"><strong>Durable, interactive chat UI for Discord, Slack, and Teams, built on Effect.</strong></p>
 
 <p align="center">
   <a href="https://pkg.pr.new/~/djobbo/arona"><img src="https://pkg.pr.new/badge/djobbo/arona" alt="pkg.pr.new"></a>
@@ -16,9 +16,10 @@
 </p>
 
 Arona turns [`effect/ui`](https://ui.effect.website/) components into native
-Discord and Slack messages. A component tree renders as Discord Components V2
-or Slack Block Kit. Arona routes each interaction back to the component, runs a
-pure update, and edits the message in place.
+Discord, Slack, and Microsoft Teams messages. A component tree renders as
+Discord Components V2, Slack Block Kit, or an Adaptive Card. Arona routes each
+interaction back to the component, runs a pure update, keeps the model in a
+durable session store, and edits the message in place.
 
 Package names follow one rule: the app-facing package is `platform-<platform>`
 (`@arona/platform-discord`, `@arona/platform-slack`); every supporting package
@@ -186,10 +187,14 @@ layer, while `layerGateway` / `layerHttp` expose the concrete client class.
 - `@arona/platform-slack`: Block Kit vocabulary, renderer, Socket Mode/HTTP
   host, and the Effect-native Slack transport under
   `@arona/platform-slack/transport`.
+- `@arona/platform-teams`: Adaptive Cards vocabulary,
+  `adaptiveCard/action` invoke routing, and the Bot Framework transport.
 - `@arona/store-sqlite`: durable Node session store.
 - `@arona/store-postgres`: PostgreSQL session store with migrations, a scoped pool and health checks.
 - `@arona/store-conformance`: the contract test kit every durable adapter runs.
 - `@arona/store-cloudflare`: D1 and KV session stores.
+- `@arona/tenancy`: multi-tenant identity, config, flags, components, secret
+  references, and audit history.
 - `@arona/deploy-cloudflare`: Cloudflare Worker deployment recipe for Alchemy,
   chat-agnostic across Discord and Slack.
 - `@arona/devtools`: local control host for pause, time travel, dispatch, and
@@ -249,15 +254,22 @@ metrics. See the [observability guide](https://djobbo.github.io/arona/guides/obs
 - `examples/slack`: an interactive Block Kit message.
 - `examples/serverless`: HTTP interactions with resumable messages.
 - `examples/alchemy`: a Discord Worker on Cloudflare.
+- `examples/approval`: an approval card with a comment modal.
+- `examples/poll`: a live poll with one vote per reader.
+- `examples/ticket-triage`: assignment, escalation, resolve, and reopen.
 
 ## Documentation
 
-- [Installation](https://djobbo.github.io/arona/getting-started/installation/)
+- [First five minutes](https://djobbo.github.io/arona/getting-started/first-five-minutes/)
 - [Why Arona](https://djobbo.github.io/arona/getting-started/why-arona/)
+- [Choose your deployment](https://djobbo.github.io/arona/getting-started/choose-your-deployment/)
+- [Platform parity](https://djobbo.github.io/arona/getting-started/platform-parity/)
 - [Commands](https://djobbo.github.io/arona/guides/commands/)
 - [Components](https://djobbo.github.io/arona/guides/components/)
 - [Sessions](https://djobbo.github.io/arona/guides/sessions/) and
   [resumable messages](https://djobbo.github.io/arona/guides/resumable-messages/)
+- [PostgreSQL](https://djobbo.github.io/arona/guides/postgres/) and
+  [store conformance](https://djobbo.github.io/arona/guides/store-conformance/)
 - [SQLite](https://djobbo.github.io/arona/guides/sqlite/) and
   [Cloudflare](https://djobbo.github.io/arona/guides/cloudflare/)
 - [Testing](https://djobbo.github.io/arona/guides/testing/)
