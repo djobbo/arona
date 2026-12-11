@@ -101,22 +101,22 @@ What changed, and why it is behaviour-preserving:
 
 ## Non-wins and what was left alone
 
-- **Interaction-id codec.** 0.17 µs to encode and 0.25 µs to parse. Replacing
+- **Interaction-id codec.** 0.13 µs to encode and 0.26 µs to parse. Replacing
   the regex would save tens of nanoseconds on a path that runs once per press,
   not once per render. Not worth the risk.
 - **Store create/update/get.** No algorithm change. The sorted-id cache adds a
   null assignment on create and nothing on update/get.
-- **Discord and Slack serialization.** Measured (47 µs and 33 µs) but not
+- **Discord and Slack serialization.** Measured (≈26 µs and ≈20 µs) but not
   changed in this pass. They are smaller than the fingerprint at this tree size
   and a single-pass rewrite is a larger diff than the measured value justifies.
 - **Message target coalescing.** 10,000 queued snapshots per burst produce one
-  platform send; the queue itself costs 0.07 µs. This confirms the target's
+  platform send; the queue itself costs 0.04 µs. This confirms the target's
   last-write-wins design rather than exposing a hot spot.
 - **End-to-end latency.** Dominated by the platform round-trip and, for
   `Canvas`, Resvg. No claim is made for either.
 - **First page cost.** `listActive` still sorts once after a mutation. A store
   that interleaves a create with every page request keeps the old cost; the
-  resume walk documented below is the case that improves.
+  resume walk documented above is the case that improves.
 
 ## Earlier measurements (previous pass)
 
