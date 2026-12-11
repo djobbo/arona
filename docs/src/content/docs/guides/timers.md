@@ -75,7 +75,8 @@ on the timer id.
 
 A `mountMessage` without a session keeps timers in memory only. They work for
 the life of the root and disappear when it closes. The ledger is stored by the
-memory, file, SQLite, D1, and KV stores, so any resumable store keeps timers.
+memory, file, SQLite, D1, KV, and PostgreSQL stores, so any resumable store
+keeps timers.
 
 ### Workers and HTTP
 
