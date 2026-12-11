@@ -1,7 +1,6 @@
 import { Effect, Layer, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 import {
-  addUsage,
   emptyUsageTotals,
   newAppId,
   newDeploymentId,
@@ -1183,5 +1182,3 @@ export const layer = (options: {
       return yield* sqlStore(sql);
     }),
   );
-
-export { addUsage };
