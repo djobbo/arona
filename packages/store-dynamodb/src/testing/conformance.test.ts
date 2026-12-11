@@ -1,0 +1,169 @@
+import {
+  MemoryStore,
+  type MessageSession,
+  type MessageSessionStoreShape,
+} from "@arona/core";
+import { Cause, Data, Effect, Exit, Option } from "effect";
+import fc from "fast-check";
+import { describe, expect, it } from "@effect/vitest";
+import { make } from "../store";
+import { makeFakeDynamo } from "./fake";
+
+/**
+ * Differential conformance: the DynamoDB store must agree with `MemoryStore`
+ * on every observable result for the same operation sequence. Memory is the
+ * reference implementation of the session protocol, so this catches drift in
+ * expiry, CAS, leases, paging and sweep semantics.
+ */
+
+type Captured =
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly errorName: string };
+
+const capture = <A, E>(effect: Effect.Effect<A, E, never>): Effect.Effect<Captured> =>
+  Effect.gen(function* () {
+    const exit = yield* Effect.exit(effect);
+    if (Exit.isSuccess(exit)) return { ok: true, value: exit.value };
+    const error = Cause.findErrorOption(exit.cause);
+    return {
+      ok: false,
+      errorName: Option.isSome(error) && error.value instanceof Error ? error.value.name : "Defect",
+    };
+  });
+
+const normSession = (session: MessageSession) => ({
+  id: session.id,
+  version: session.version,
+  status: session.status,
+  expiresAt: session.expiresAt ?? null,
+  state: session.state ?? null,
+  props: session.props ?? null,
+  messageId: session.message?.id ?? null,
+});
+
+const normOption = (value: Option.Option<MessageSession>) =>
+  Option.isNone(value) ? null : normSession(value.value);
+
+const fixture = (id: string, now: number, expiresAt?: number): MessageSession => ({
+  id,
+  version: 0,
+  status: "pending",
+  component: "Counter",
+  build: "test",
+  props: { n: 0 },
+  ephemeral: false,
+  createdAt: now,
+  updatedAt: now,
+  ...(expiresAt === undefined ? {} : { expiresAt }),
+});
+
+type Op = Data.TaggedEnum<{
+  create: { readonly id: string; readonly ttl?: number | undefined };
+  get: { readonly id: string };
+  update: { readonly id: string; readonly expected: number; readonly n: number };
+  setState: { readonly id: string; readonly expected: number; readonly n: number };
+  attach: { readonly id: string };
+  acquire: { readonly id: string; readonly owner: string; readonly ttl: number };
+  renew: { readonly id: string; readonly owner: string; readonly ttl: number };
+  release: { readonly id: string; readonly owner: string };
+  close: { readonly id: string };
+  sweep: {};
+  advance: { readonly ms: number };
+  listActive: {};
+  findByMessage: { readonly messageId: string };
+}>;
+
+const Op = Data.taggedEnum<Op>();
+
+const ids = fc.constantFrom("a", "b", "c");
+const owners = fc.constantFrom("alice", "bob");
+const leaseTtl = fc.integer({ min: 0, max: 20 });
+
+const opArb: fc.Arbitrary<Op> = fc.oneof(
+  fc
+    .record({
+      id: ids,
+      ttl: fc.option(fc.integer({ min: -5, max: 30 }), { nil: undefined }),
+    })
+    .map(Op.create),
+  fc.record({ id: ids }).map(Op.get),
+  fc
+    .record({ id: ids, expected: fc.nat({ max: 6 }), n: fc.integer({ min: 0, max: 5 }) })
+    .map(Op.update),
+  fc
+    .record({ id: ids, expected: fc.nat({ max: 6 }), n: fc.integer({ min: 0, max: 5 }) })
+    .map(Op.setState),
+  fc.record({ id: ids }).map(Op.attach),
+  fc.record({ id: ids, owner: owners, ttl: leaseTtl }).map(Op.acquire),
+  fc.record({ id: ids, owner: owners, ttl: leaseTtl }).map(Op.renew),
+  fc.record({ id: ids, owner: owners }).map(Op.release),
+  fc.record({ id: ids }).map(Op.close),
+  fc.constant(Op.sweep()),
+  fc.record({ ms: fc.integer({ min: 0, max: 15 }) }).map(Op.advance),
+  fc.constant(Op.listActive()),
+  fc.record({ messageId: fc.constantFrom("m-a", "m-b", "m-c") }).map(Op.findByMessage),
+);
+
+const eventOf = (op: Op, now: number, store: MessageSessionStoreShape) =>
+  Op.$match(op, {
+    create: (op) =>
+      store.create(fixture(op.id, now, op.ttl === undefined ? undefined : now + op.ttl)),
+    get: (op) => store.get(op.id).pipe(Effect.map(normOption)),
+    update: (op) =>
+      store
+        .update(op.id, op.expected, (session) => ({ ...session, props: { n: op.n } }))
+        .pipe(Effect.map(normSession)),
+    setState: (op) =>
+      store
+        .setState(op.id, op.expected, { [`/${op.id}`]: { n: op.n } })
+        .pipe(Effect.map(normSession)),
+    attach: (op) => store.attachMessage(op.id, { id: `m-${op.id}` }).pipe(Effect.map(normSession)),
+    acquire: (op) => store.acquire(op.id, op.owner, op.ttl),
+    renew: (op) => store.renew(op.id, op.owner, op.ttl),
+    release: (op) => store.release(op.id, op.owner),
+    close: (op) => store.close(op.id),
+    sweep: () => store.sweep(now, { limit: 10 }).pipe(Effect.map((page) => page.removed)),
+    advance: () => Effect.void,
+    listActive: () =>
+      store.listActive({ limit: 10 }).pipe(
+        Effect.map((page) =>
+          page.sessions
+            .map(normSession)
+            .sort((left, right) => left.id.localeCompare(right.id)),
+        ),
+      ),
+    findByMessage: (op) =>
+      store.findByMessage(op.messageId).pipe(Effect.map((found) => Option.getOrNull(found))),
+  });
+
+describe("dynamodb store conformance", () => {
+  it.effect("memory and DynamoDB agree for every operation sequence", () =>
+    Effect.gen(function* () {
+      for (const ops of fc.sample(fc.array(opArb, { maxLength: 50 }), { numRuns: 120 })) {
+        const clock = { now: 1_000 };
+        const memory = yield* MemoryStore.make(() => clock.now);
+        const fake = yield* makeFakeDynamo();
+        const dynamo = make(fake.dynamo, { clock: () => clock.now });
+        const stores: ReadonlyArray<[string, MessageSessionStoreShape]> = [
+          ["memory", memory],
+          ["dynamodb", dynamo],
+        ];
+
+        for (const op of ops) {
+          const results: Array<[string, Captured]> = [];
+          for (const [name, store] of stores) {
+            results.push([name, yield* capture(eventOf(op, clock.now, store))]);
+          }
+          const [, baseline] = results[0]!;
+          for (const [name, result] of results.slice(1)) {
+            expect(
+              result,
+              `${name} diverged on ${JSON.stringify(op)}: ${JSON.stringify(baseline)}`,
+            ).toEqual(baseline);
+          }
+          if (Op.$is("advance")(op)) clock.now += op.ms;
+        }
+      }
+    }),
+  );
+});
