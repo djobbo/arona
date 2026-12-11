@@ -66,3 +66,15 @@ paused.
 Dispatch runs the app's real `update` and Commands, so it is enabled only when
 the server starts with `dispatch: true` (`arona dev` does), and the server
 listens on loopback only.
+
+## Server only
+
+`arona dev` supervises the server beside the bot. For a server without a bot
+process, the original binary still works:
+
+```sh
+arona-devtools serve --port 4774
+```
+
+The server serves the web inspector and MCP endpoint once the local viewer is
+built.
