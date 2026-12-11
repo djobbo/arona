@@ -47,12 +47,14 @@ const publish = Effect.fnUntraced(function* (
   }
 
   const plan = publishPlan(
-    workspace.packages.map((pkg) => ({
-      directory: pkg.directory,
-      name: pkg.manifest.name,
-      version: pkg.manifest.version,
-      dependencies: pkg.manifest.dependencies,
-    })),
+    workspace.packages
+      .filter((pkg) => pkg.manifest.private !== true)
+      .map((pkg) => ({
+        directory: pkg.directory,
+        name: pkg.manifest.name,
+        version: pkg.manifest.version,
+        dependencies: pkg.manifest.dependencies,
+      })),
   );
   if (plan.cycle.length > 0) {
     return yield* new PublishError({

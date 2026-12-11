@@ -288,22 +288,23 @@ export const auditPackage = (input: PackageInput, rootVersion: string): Readonly
     if (!readme.includes("\n## ")) fail("readme", "README needs a short section explaining why");
   }
 
-  if (manifest.private === true) fail("publish", "must not be private");
-  if (manifest.license === undefined || manifest.license.trim() === "") {
-    fail("publish", "must declare a license");
-  }
-  if (manifest.description === undefined || manifest.description.trim() === "") {
-    fail("publish", "must declare a description");
-  }
-  if (manifest.repository?.url === undefined) fail("publish", "must declare repository.url");
-  if (manifest.type !== "module") fail("publish", 'must be ESM ("type": "module")');
-  if (manifest.scripts?.build === undefined) {
-    fail("publish", "must declare a build script so dist exists before publishing");
-  }
-  for (const [field, dependencies] of dependencyGroups(manifest)) {
-    for (const [name, range] of Object.entries(dependencies ?? {})) {
-      if (/^(?:file|link|portal):/.test(range)) {
-        fail("publish", `${field}.${name} uses ${range}, which cannot be published`);
+  if (manifest.private !== true) {
+    if (manifest.license === undefined || manifest.license.trim() === "") {
+      fail("publish", "must declare a license");
+    }
+    if (manifest.description === undefined || manifest.description.trim() === "") {
+      fail("publish", "must declare a description");
+    }
+    if (manifest.repository?.url === undefined) fail("publish", "must declare repository.url");
+    if (manifest.type !== "module") fail("publish", 'must be ESM ("type": "module")');
+    if (manifest.scripts?.build === undefined) {
+      fail("publish", "must declare a build script so dist exists before publishing");
+    }
+    for (const [field, dependencies] of dependencyGroups(manifest)) {
+      for (const [name, range] of Object.entries(dependencies ?? {})) {
+        if (/^(?:file|link|portal):/.test(range)) {
+          fail("publish", `${field}.${name} uses ${range}, which cannot be published`);
+        }
       }
     }
   }

@@ -170,16 +170,28 @@ describe("package publishing contract", () => {
 
   it("requires the metadata npm needs to publish", () => {
     const findings = audit({
+      license: undefined,
+      description: undefined,
+      repository: undefined,
+    });
+    const text = messages(findings);
+    expect(text).toContain("must declare a license");
+    expect(text).toContain("must declare a description");
+    expect(text).toContain("must declare repository.url");
+  });
+
+  it("allows a private package without publish metadata", () => {
+    const findings = audit({
       private: true,
       license: undefined,
       description: undefined,
       repository: undefined,
     });
     const text = messages(findings);
-    expect(text).toContain("must not be private");
-    expect(text).toContain("must declare a license");
-    expect(text).toContain("must declare a description");
-    expect(text).toContain("must declare repository.url");
+    expect(text).not.toContain("must not be private");
+    expect(text).not.toContain("must declare a license");
+    expect(text).not.toContain("must declare a description");
+    expect(text).not.toContain("must declare repository.url");
   });
 
   it("rejects dependency protocols npm cannot resolve", () => {
