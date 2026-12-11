@@ -103,4 +103,6 @@ describeStoreConformance("@arona/store-redis", {
 `open` receives the clock used by the property test and returns the store plus
 the reset effect that removes sessions between runs. The PostgreSQL package
 runs the same suite against a real server when `ARONA_TEST_POSTGRES_URL` is set;
-CI starts a `postgres:17` service for it.
+CI starts a `postgres:17` service for it. See
+[store conformance](../store-conformance/) for the full contract and adoption
+steps.

@@ -10,7 +10,11 @@ template.
 
 - Node.js `^22.18.0`, `^24.11.0`, or `>=26.0.0`.
 - pnpm, npm, yarn, or bun.
-- A Discord application, a Slack app, or both. The next two pages create them.
+- A Discord application, a Slack app, a Microsoft Teams bot, or a combination.
+  The platform pages create them.
+
+For the shortest path, see [First five minutes](../first-five-minutes/). This
+page is the reference for requirements, templates, and environment variables.
 
 ## Create the app
 
@@ -63,6 +67,12 @@ Slack:
 - `SLACK_BOT_TOKEN`: the bot token, starts with `xoxb-`.
 - `SLACK_APP_TOKEN`: the app-level token for Socket Mode, starts with `xapp-`.
 
+Microsoft Teams:
+
+- `TEAMS_ACCESS_TOKEN`: the Bot Framework access token the transport uses for
+  send and edit. The Teams guide owns the Azure Bot and JWT setup; Arona does
+  not read or refresh the token.
+
 ## Project layout
 
 A scaffolded app is small:
@@ -84,5 +94,7 @@ into folders.
 
 ## Next
 
-- [Create a Discord bot](../discord/).
-- [Create a Slack bot](../slack/).
+- Create a [Discord](../discord/) or [Slack](../slack/) host, or read the
+  [Teams](../teams/) guide.
+- [Choose your deployment](../choose-your-deployment/).
+- Read the [platform parity matrix](../platform-parity/).

@@ -1,0 +1,45 @@
+---
+title: Ticket triage
+description: Assign, escalate, resolve, and reopen one ticket from a chat card.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import triageExample from "../../../../../examples/ticket-triage/src/index.ts?raw";
+
+A triage card is a compact state machine with a validated assignment and a
+terminal resolved state. This recipe is the runnable
+[`examples/ticket-triage`](https://github.com/djobbo/arona/tree/main/examples/ticket-triage).
+
+<Code code={triageExample} lang="ts" title="examples/ticket-triage/src/index.ts" />
+
+## The rules
+
+- The select sends an assignee id from the declared list. The update rejects an
+  id it does not know, so a stale or forged value cannot change the card.
+- `resolved` is terminal until an explicit reopen. A late click cannot move a
+  closed ticket.
+- `escalated` is a separate flag, so the card can show both the status and the
+  fact that a human raised it.
+- The status line is derived from the model. The view does not keep a second
+  copy of the truth.
+
+## Wire it to a helpdesk
+
+The example keeps the ticket in props and the triage state in the model. A real
+integration:
+
+1. fetches the ticket in a command layer and decodes it with `Schema`;
+2. passes the ticket and the assignee list as props;
+3. writes assignment and status changes through an Effect service;
+4. keeps the message as a view of the helpdesk record, not a parallel copy.
+
+If the helpdesk is the source of truth, make the write idempotent and re-read
+after a conflict. Arona's session compare-and-swap protects the message; it does
+not replace the helpdesk's own concurrency rules.
+
+## Reuse the pattern
+
+`@arona/kit` ships a triage pattern with the same transitions and a
+platform-neutral spec, so the Discord and Slack views share one update. The
+[component kit guide](../../guides/component-kit/) shows how to mount it or keep
+the spec and replace the view.
