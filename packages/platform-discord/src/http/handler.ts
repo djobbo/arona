@@ -1,3 +1,4 @@
+import { Reliability } from "@arona/core";
 import * as dfx from "../transport/types";
 import { MessageFlags } from "../transport/types";
 import {
@@ -12,7 +13,7 @@ import {
   Layer,
   Option,
   Ref,
-  Semaphore,
+  Schema,
   Stream,
 } from "effect";
 import { InteractionsClient, type InteractionsClientShape } from "../client/core";
@@ -27,6 +28,15 @@ import {
 import { verifyDiscordSignature } from "../transport/signature";
 
 const EPHEMERAL_FLAG = MessageFlags.Ephemeral;
+
+/** A response body could not be read to store a replayable interaction reply. */
+class ResponseBodyError extends Schema.TaggedError<
+  ResponseBodyError,
+  { readonly brand: unique symbol }
+>()("ResponseBodyError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
 /**
  * Discord interaction payloads are small. Reject larger bodies before
@@ -48,6 +58,22 @@ const BodyReadError = {
   tooLarge: "arona/http/body-too-large",
   unreadable: "arona/http/body-unreadable",
 } as const;
+
+/** A response captured so a redelivered interaction can replay it. */
+export interface StoredResponse {
+  readonly status: number;
+  readonly headers: ReadonlyArray<readonly [string, string]>;
+  readonly body: string;
+}
+
+/** Deduplicates interaction work by interaction id. */
+export type InteractionDedupe = Reliability.SingleFlight<string, StoredResponse, never>;
+
+/** Bounds how many interactions are executing or queued at once. */
+export type InteractionGate = Reliability.Gate;
+
+/** Tracks detached interaction work so shutdown can wait for it. */
+export type InteractionDrain = Reliability.Drain;
 
 /** The public HTTP handler options. */
 export interface DiscordInteractionsHandlerOptions {
@@ -90,6 +116,16 @@ export interface DiscordInteractionsHandlerOptions {
   readonly autocomplete?: (
     interaction: RestInteraction,
   ) => Effect.Effect<ReadonlyArray<{ readonly name: string; readonly value: string | number }>>;
+  /**
+   * Deduplicates redelivered interactions by id and replays the first response.
+   * Discord retries a callback it did not see; without this the command runs a
+   * second time.
+   */
+  readonly dedupe?: InteractionDedupe | undefined;
+  /** Bounds executing and queued interactions; full gates answer `429`. */
+  readonly gate?: InteractionGate | undefined;
+  /** Tracks detached work so a graceful shutdown can wait for it. */
+  readonly drain?: InteractionDrain | undefined;
 }
 
 const json = (body: unknown, status = 200): Response =>
@@ -97,6 +133,50 @@ const json = (body: unknown, status = 200): Response =>
     status,
     headers: { "Content-Type": "application/json" },
   });
+
+const captureResponse = (response: Response): Effect.Effect<StoredResponse> =>
+  Effect.tryPromise({
+    try: () => response.text(),
+    catch: (cause) =>
+      new ResponseBodyError({
+        message: "Failed to read an interaction response body for dedupe",
+        cause,
+      }),
+  }).pipe(
+    Effect.orDie,
+    Effect.map((body) => ({
+      status: response.status,
+      headers: Array.from(response.headers.entries()).map(
+        ([name, value]) => [name, value] as const,
+      ),
+      body,
+    })),
+  );
+
+const restoreResponse = (stored: StoredResponse): Response => {
+  const headers = new Headers();
+  for (const [name, value] of stored.headers) headers.append(name, value);
+  return new Response(stored.body, { status: stored.status, headers });
+};
+
+/** Answers a full gate with `429` so Discord retries instead of dropping it. */
+const shedResponse = (): Response =>
+  new Response(null, { status: 429, headers: { "Retry-After": "1" } });
+
+/** Registers work with the drain, dropping it once shutdown started. */
+const admitted = <A, E, R>(
+  options: DiscordInteractionsHandlerOptions,
+  work: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  options.drain === undefined
+    ? work
+    : options.drain.track(work).pipe(
+        Effect.catchIf(
+          (error: E | Reliability.DrainClosed): error is Reliability.DrainClosed =>
+            error instanceof Reliability.DrainClosed,
+          (error) => Effect.logWarning(error.message).pipe(Effect.andThen(Effect.interrupt)),
+        ),
+      );
 
 const defaultResponse = (raw: RawDiscordInteraction): DiscordInteractionResponse =>
   raw.type === 2
@@ -162,16 +242,19 @@ const deferredResponse = (
       respond: () => Effect.void,
       initialResponseSent: true,
     });
-    const work = options.client.handleInteraction(interaction, { fresh: true }).pipe(
-      Effect.ensuring(
-        options.client.closeRoots.pipe(
-          Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
+    const work = admitted(
+      options,
+      options.client.handleInteraction(interaction, { fresh: true }).pipe(
+        Effect.ensuring(
+          options.client.closeRoots.pipe(
+            Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
+          ),
         ),
-      ),
-      Effect.catchCause((cause) =>
-        Effect.sync(() => {
-          onError(Cause.squash(cause));
-        }),
+        Effect.catchCause((cause) =>
+          Effect.sync(() => {
+            onError(Cause.squash(cause));
+          }),
+        ),
       ),
     );
     yield* options.background === undefined
@@ -205,16 +288,18 @@ const runInteractionWork = (
   interaction: RestInteraction,
   onError: RequestErrorHandler,
 ): Effect.Effect<Exit.Exit<void>> =>
-  options.client
-    .handleInteraction(interaction, { fresh: true })
-    .pipe(
-      Effect.ensuring(
-        options.client.closeRoots.pipe(
-          Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
+  admitted(
+    options,
+    options.client
+      .handleInteraction(interaction, { fresh: true })
+      .pipe(
+        Effect.ensuring(
+          options.client.closeRoots.pipe(
+            Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
+          ),
         ),
       ),
-      Effect.exit,
-    );
+  ).pipe(Effect.exit);
 
 const inlineResponse = (
   options: DiscordInteractionsHandlerOptions,
@@ -364,31 +449,111 @@ export const createInteractionsHandler =
       const rest = yield* DiscordRest;
       const raw = yield* readInteraction(options, request);
       if (raw instanceof Response) return raw;
-      return yield* routeInteraction(options, rest, raw, requestErrorHandler(options));
+
+      const onError = requestErrorHandler(options);
+      const route = (): Effect.Effect<Response> => routeInteraction(options, rest, raw, onError);
+      const dedupe = options.dedupe;
+      const respond =
+        dedupe === undefined || raw.type === dfx.InteractionTypes.PING
+          ? route
+          : () =>
+              dedupe
+                .run(raw.id, route().pipe(Effect.flatMap(captureResponse)))
+                .pipe(Effect.map(restoreResponse));
+      const work = respond();
+
+      if (options.gate === undefined) return yield* work;
+      return yield* options.gate
+        .run(work)
+        .pipe(
+          Effect.catchTag("GateOverflow", (error) =>
+            Effect.logWarning(error.message).pipe(Effect.as(shedResponse())),
+          ),
+        );
     });
 
 /** The HTTP interactions handler as a service. */
-interface InteractionsShape {
+export interface InteractionsShape {
   handle(request: Request): Effect.Effect<Response>;
 }
+
+/** Tuning for the per-process dedupe, admission, and drain. */
+export interface InteractionReliabilityOptions {
+  /** Interactions allowed to execute at once. Defaults to 1. */
+  readonly concurrency?: number | undefined;
+  /** Interactions allowed to execute or queue. Defaults to 64. */
+  readonly capacity?: number | undefined;
+  /** Dedupe entries retained. Defaults to 1000. */
+  readonly dedupeCapacity?: number | undefined;
+  /** How long a replayed interaction response stays valid. Defaults to 15 minutes. */
+  readonly dedupeTtl?: Duration.Input | undefined;
+  /** How long shutdown waits for detached interaction work. Defaults to 10 seconds. */
+  readonly drainTimeout?: Duration.Input | undefined;
+}
+
+/** The reliability state an HTTP endpoint builds once and reuses per request. */
+export interface InteractionReliability {
+  readonly gate: InteractionGate;
+  readonly dedupe: InteractionDedupe;
+  readonly drain: InteractionDrain;
+}
+
+/**
+ * Builds the gate, dedupe cache, and drain an HTTP endpoint should keep for its
+ * whole lifetime. Build it once per process or Cloudflare isolate; rebuilding
+ * it per request forgets which interactions were already answered.
+ */
+export const makeInteractionReliability = (
+  options: InteractionReliabilityOptions = {},
+): Effect.Effect<InteractionReliability> =>
+  Effect.gen(function* () {
+    const gate = yield* Reliability.makeGate({
+      concurrency: options.concurrency ?? 1,
+      capacity: options.capacity ?? 64,
+    });
+    const dedupe = yield* Reliability.makeSingleFlight<string, StoredResponse, never>({
+      capacity: options.dedupeCapacity ?? 1_000,
+      timeToLive: options.dedupeTtl ?? Duration.minutes(15),
+    });
+    const drain = yield* Reliability.makeDrain({
+      timeout: options.drainTimeout ?? Duration.seconds(10),
+    });
+    return { gate, dedupe, drain };
+  });
+
+/** Tuning for the layer's dedupe, admission, and drain in one place. */
+export interface InteractionsLayerOptions
+  extends
+    Omit<DiscordInteractionsHandlerOptions, "client" | "dedupe" | "gate" | "drain">,
+    InteractionReliabilityOptions {}
 
 export class Interactions extends Context.Service<Interactions, InteractionsShape>()(
   "@arona/platform-discord/http/Interactions",
 ) {
-  /** Builds the handler from the client and REST services. */
+  /**
+   * Builds the handler from the client and REST services, with per-process
+   * interaction dedupe, bounded admission, and a drain on shutdown.
+   */
   static readonly layer = (
-    options: Omit<DiscordInteractionsHandlerOptions, "client">,
+    options: InteractionsLayerOptions,
   ): Layer.Layer<Interactions, never, InteractionsClient | DiscordRest> =>
     Layer.effect(
       Interactions,
       Effect.gen(function* () {
         const client = yield* InteractionsClient;
         const rest = yield* DiscordRest;
-        const handler = createInteractionsHandler({ ...options, client });
-        const lock = Semaphore.makeUnsafe(1);
+        const { gate, dedupe, drain } = yield* makeInteractionReliability(options);
+        yield* Effect.addFinalizer(() => drain.drain);
+
+        const handler = createInteractionsHandler({
+          ...options,
+          client,
+          gate,
+          dedupe,
+          drain,
+        });
         return Interactions.of({
-          handle: (request) =>
-            lock.withPermits(1)(handler(request).pipe(Effect.provideService(DiscordRest, rest))),
+          handle: (request) => handler(request).pipe(Effect.provideService(DiscordRest, rest)),
         });
       }),
     );

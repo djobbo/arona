@@ -93,6 +93,7 @@ export default defineConfig({
             { label: "SQLite", slug: "guides/sqlite" },
             { label: "PostgreSQL", slug: "guides/postgres" },
             { label: "Observability", slug: "guides/observability" },
+            { label: "Reliability", slug: "guides/reliability" },
             { label: "Testing", slug: "guides/testing" },
           ],
         },

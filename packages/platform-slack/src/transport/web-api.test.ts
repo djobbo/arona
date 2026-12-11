@@ -1,4 +1,5 @@
-import { Duration, Effect, Layer, Redacted } from "effect";
+import { Reliability } from "@arona/core";
+import { Clock, Duration, Effect, Layer, Redacted } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import type * as HttpBody from "effect/http/HttpBody";
@@ -108,6 +109,129 @@ describe("SlackWebApi", () => {
 
       expect(error).toBeInstanceOf(SlackError);
       expect(error.code).toBe("slack/timeout");
+    }),
+  );
+});
+
+describe("SlackWebApi retries", () => {
+  interface Scripted {
+    readonly status: number;
+    readonly body: unknown;
+    readonly headers?: Readonly<Record<string, string>> | undefined;
+  }
+
+  const scriptedClient = (
+    script: ReadonlyArray<Scripted>,
+    calls: string[],
+  ): HttpClient.HttpClient =>
+    HttpClient.make((request) => {
+      const index = calls.length;
+      calls.push(request.url);
+      const next = script[Math.min(index, script.length - 1)] ?? {
+        status: 200,
+        body: { ok: true },
+      };
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response(JSON.stringify(next.body), {
+            status: next.status,
+            headers: { "content-type": "application/json", ...next.headers },
+          }),
+        ),
+      );
+    });
+
+  const retry: Reliability.RetryPolicy = {
+    maxAttempts: 3,
+    baseDelay: Duration.millis(1),
+    maxDelay: Duration.millis(5),
+    factor: 2,
+    jitter: 0,
+  };
+
+  const layer = (script: ReadonlyArray<Scripted>, calls: string[]) =>
+    SlackWebApi.layer({
+      token: Redacted.make("xoxb-test"),
+      baseUrl: "http://slack.test",
+      timeout: Duration.seconds(5),
+      retry,
+    }).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, scriptedClient(script, calls))));
+
+  it.live("waits the provider retry-after and reuses the postMessage request", () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const started = yield* Clock.currentTimeMillis;
+      const response = yield* Effect.gen(function* () {
+        const api = yield* SlackWebApi;
+        return yield* api.chat.postMessage({ channel: "C1", blocks: [{ type: "section" }] });
+      }).pipe(
+        Effect.provide(
+          layer(
+            [
+              {
+                status: 429,
+                body: { ok: false, error: "ratelimited" },
+                headers: { "retry-after": "0.02" },
+              },
+              {
+                status: 429,
+                body: { ok: false, error: "ratelimited" },
+                headers: { "retry-after": "0.02" },
+              },
+              { status: 200, body: { ok: true, channel: "C1", ts: "1" } },
+            ],
+            calls,
+          ),
+        ),
+      );
+      const elapsed = (yield* Clock.currentTimeMillis) - started;
+
+      expect(response).toMatchObject({ ok: true, ts: "1" });
+      expect(calls).toHaveLength(3);
+      expect(elapsed).toBeGreaterThanOrEqual(30);
+    }),
+  );
+
+  it.live("does not retry a postMessage that may already have been delivered", () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      yield* Effect.gen(function* () {
+        const api = yield* SlackWebApi;
+        return yield* api.chat.postMessage({ channel: "C1", blocks: [{ type: "section" }] });
+      }).pipe(
+        Effect.provide(layer([{ status: 503, body: { ok: false, error: "fatal_error" } }], calls)),
+        Effect.exit,
+      );
+
+      expect(calls).toHaveLength(1);
+    }),
+  );
+
+  it.live("retries a transient update", () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const response = yield* Effect.gen(function* () {
+        const api = yield* SlackWebApi;
+        return yield* api.chat.update({
+          channel: "C1",
+          ts: "1",
+          blocks: [{ type: "section" }],
+        });
+      }).pipe(
+        Effect.provide(
+          layer(
+            [
+              { status: 503, body: { ok: false, error: "fatal_error" } },
+              { status: 200, body: { ok: true, channel: "C1", ts: "1" } },
+            ],
+            calls,
+          ),
+        ),
+      );
+
+      expect(response).toMatchObject({ ok: true });
+      expect(calls).toHaveLength(2);
     }),
   );
 });
