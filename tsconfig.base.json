@@ -46,6 +46,10 @@
       "@arona/platform-google-chat/transport": [
         "./packages/platform-google-chat/src/transport/index.ts"
       ],
+      "@arona/agent": ["./packages/agent/src/index.ts"],
+      "@arona/agent/discord": ["./packages/agent/src/discord.ts"],
+      "@arona/agent/slack": ["./packages/agent/src/slack.ts"],
+      "@arona/agent/testing": ["./packages/agent/src/testing.ts"],
       "@arona/deploy-cloudflare": ["./packages/deploy-cloudflare/src/index.ts"],
       "@arona/platform-discord": ["./packages/platform-discord/src/index.ts"],
       "@arona/platform-discord/testing": ["./packages/platform-discord/src/testing/index.ts"],
