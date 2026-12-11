@@ -178,6 +178,35 @@ describe("bot node tree invariants", () => {
   });
 });
 
+describe("tree walk", () => {
+  it("visits nodes in document order and concatenates text", () => {
+    const root = new BotNode("#root", "root");
+    const left = new BotNode("container", "left");
+    const leftText = new BotNode("#text", "left-a", true);
+    leftText.text = "a";
+    const nested = new BotNode("container", "left-b");
+    const nestedText = new BotNode("#text", "left-b-text", true);
+    nestedText.text = "b";
+    nested.append(nestedText);
+    const right = new BotNode("#text", "right", true);
+    right.text = "c";
+    root.append(left);
+    left.append(leftText);
+    left.append(nested);
+    root.append(right);
+
+    expect([...root.descendants()].map((node) => node.id)).toEqual([
+      "root",
+      "left",
+      "left-a",
+      "left-b",
+      "left-b-text",
+      "right",
+    ]);
+    expect(root.textContent()).toBe("abc");
+  });
+});
+
 describe("tree fingerprint", () => {
   const tree = () => {
     const root = new BotNode("#root", "root");

@@ -84,12 +84,29 @@ export class BotNode {
   /** The text of this node and its text children. */
   textContent(): string {
     if (this.isText) return this.text;
-    return this.children.map((child) => child.textContent()).join("");
+    let out = "";
+    for (const child of this.children) out += child.textContent();
+    return out;
   }
 
+  /**
+   * Every node below this one, in pre-order.
+   *
+   * The visit uses an explicit stack: one generator per node made a commit walk
+   * allocate a generator chain as deep as the tree. Pushing children in reverse
+   * keeps the same document order.
+   */
   *descendants(): Generator<BotNode> {
-    yield this;
-    for (const child of this.children) yield* child.descendants();
+    const stack: Array<BotNode> = [this];
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (node === undefined) continue;
+      yield node;
+      for (let index = node.children.length - 1; index >= 0; index--) {
+        const child = node.children[index];
+        if (child !== undefined) stack.push(child);
+      }
+    }
   }
 }
 
