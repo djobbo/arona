@@ -170,6 +170,8 @@ layer, while `layerGateway` / `layerHttp` expose the concrete client class.
   host, and the Effect-native Slack transport under
   `@arona/platform-slack/transport`.
 - `@arona/store-sqlite`: durable Node session store.
+- `@arona/store-postgres`: PostgreSQL session store with migrations, a scoped pool and health checks.
+- `@arona/store-conformance`: the contract test kit every durable adapter runs.
 - `@arona/store-cloudflare`: D1 and KV session stores.
 - `@arona/deploy-cloudflare`: Cloudflare Worker deployment recipe for Alchemy,
   chat-agnostic across Discord and Slack.
