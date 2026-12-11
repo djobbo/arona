@@ -2,10 +2,10 @@ import { Controllables, type Controllable } from "@arona/core";
 import { UiSchema } from "effect/ui";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Actions, Blocks, Button, Divider, Markdown, Section, Text } from "../components";
+import { Actions, Blocks, Button, Divider, Input, Markdown, Modal, Section, Text, TextInput } from "../components";
 import { mountMessage, mountMessageScoped } from "./index";
 import type { SlackMessageRoot } from "../host/root";
-import { FakeSlackClient, fakeAction, messageRef } from "../testing";
+import { FakeSlackClient, fakeAction, fakeViewSubmission, messageRef } from "../testing";
 import { SlackWebClient } from "../client";
 import * as Slack from "../vocabulary";
 
@@ -35,6 +35,56 @@ const Counter = Slack.component({
           ],
         }),
         Divider(h),
+      ],
+    }),
+});
+
+const ProfileMessage = UiSchema.TaggedEnum({
+  Opened: {},
+  Saved: { name: Schema.String },
+});
+
+const Profile = Slack.component({
+  name: "SlackProfile",
+  model: Schema.Struct({ open: Schema.Boolean, name: Schema.String }),
+  message: ProfileMessage,
+}).make({
+  init: () => ({ open: false, name: "" }),
+  update: {
+    Opened: ($) => $.evolve({ open: true, name: "Ada" }),
+    Saved: ($, message) => $.evolve({ open: false, name: message.name }),
+  },
+  view: (h, model) =>
+    Blocks(h, {
+      children: [
+        Section(h, { children: [Text(h, `Hello ${model.name || "there"}`)] }),
+        Actions(h, {
+          children: [
+            Button(h, {
+              actionId: "open-profile",
+              onClick: ProfileMessage.Opened(),
+              children: ["Edit profile"],
+            }),
+          ],
+        }),
+        ...(model.open
+          ? [
+              Modal(h, {
+                title: "Edit profile",
+                submit: "Save",
+                onSubmit: (submitted) =>
+                  ProfileMessage.Saved({
+                    name: submitted.values["name"]?.value ?? "",
+                  }),
+                children: [
+                  Input(h, {
+                    label: "Your name",
+                    children: [TextInput(h, { actionId: "name", placeholder: "Ada" })],
+                  }),
+                ],
+              }),
+            ]
+          : []),
       ],
     }),
 });
@@ -96,6 +146,49 @@ describe("mountMessage", () => {
       expect(client.updated[0]?.blocks[0]).toMatchObject({
         type: "section",
         text: { type: "plain_text", text: "Count: 1" },
+      });
+
+      yield* root.close;
+    }),
+  );
+
+  it.effect("opens a modal from an interaction and submits its values", () =>
+    Effect.gen(function* () {
+      const client = new FakeSlackClient();
+      const { root } = yield* withClient(mountMessage(messageRef(), Profile, {}), client);
+
+      const actions = client.sent[0]?.blocks[1];
+      const openId =
+        actions?.type === "actions" ? actions.elements[0]?.action_id : undefined;
+      expect(openId).toBeDefined();
+      yield* root.interactionListener(fakeAction(openId ?? "").payload);
+      yield* waitFor(() => client.opened.length === 1 && client.updated.length === 1);
+
+      expect(client.updated[0]?.blocks[0]).toMatchObject({
+        type: "section",
+        text: { type: "plain_text", text: "Hello Ada" },
+      });
+
+      const view = client.opened[0]?.view;
+      expect(view).toMatchObject({
+        type: "modal",
+        title: { text: "Edit profile" },
+        submit: { text: "Save" },
+        blocks: [{ type: "input", label: { text: "Your name" } }],
+      });
+      expect(client.opened[0]?.trigger_id).toBe("trigger-1");
+
+      const callbackId = view?.callback_id ?? "";
+      yield* root.interactionListener(
+        fakeViewSubmission(callbackId, {
+          input: { name: { type: "plain_text_input", value: "Grace" } },
+        }).payload,
+      );
+      yield* waitFor(() => client.updated.length === 2);
+
+      expect(client.updated[1]?.blocks[0]).toMatchObject({
+        type: "section",
+        text: { type: "plain_text", text: "Hello Grace" },
       });
 
       yield* root.close;

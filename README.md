@@ -26,6 +26,8 @@ is `<capability>-<target>` (`store-sqlite`, `deploy-cloudflare`). The wire for a
 platform is a subpath, `platform-<platform>/transport`.
 
 Guides and the generated API reference live at <https://djobbo.github.io/arona/>.
+The [Discord and Slack parity matrix](https://djobbo.github.io/arona/guides/platform-parity/)
+lists every element each platform supports.
 
 ## Why Arona
 

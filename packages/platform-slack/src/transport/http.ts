@@ -3,8 +3,16 @@ import type * as Mac from "effect/crypto/Mac";
 import * as MacModule from "effect/crypto/Mac";
 import { Hex } from "effect/encoding";
 import { slackError, type SlackError } from "./errors";
-import { SlackActionBodySchema, SlackEventSchema, SlackHttpPayloadSchema } from "./schema";
-import type { SlackActionBody, SlackEvent } from "./types";
+import {
+  SlackBlockActionBodySchema,
+  SlackBlockSuggestionBodySchema,
+  SlackCommandBodySchema,
+  SlackEventSchema,
+  SlackHttpPayloadSchema,
+  SlackViewClosedBodySchema,
+  SlackViewSubmissionBodySchema,
+} from "./schema";
+import type { SlackCommandPayload, SlackEvent, SlackInteractionPayload } from "./types";
 
 /** The request shape a Slack HTTP handler needs. */
 export interface SlackHttpRequest {
@@ -105,7 +113,7 @@ export interface SlackHttpHandlerOptions {
   readonly signingSecret: Redacted.Redacted<string>;
   readonly onEvent?: ((event: SlackEvent) => Effect.Effect<void, SlackError>) | undefined;
   readonly onInteraction?:
-    | ((body: SlackActionBody) => Effect.Effect<unknown, SlackError>)
+    | ((interaction: SlackInteractionPayload) => Effect.Effect<unknown, SlackError>)
     | undefined;
   /** Milliseconds since the epoch. Defaults to the Effect clock. */
   readonly now?: (() => number) | undefined;
@@ -121,7 +129,7 @@ export interface SlackHttpHandlerOptions {
 export interface SlackHttpHandlers {
   readonly onEvent?: ((event: SlackEvent) => Effect.Effect<void, SlackError>) | undefined;
   readonly onInteraction?:
-    | ((body: SlackActionBody) => Effect.Effect<unknown, SlackError>)
+    | ((interaction: SlackInteractionPayload) => Effect.Effect<unknown, SlackError>)
     | undefined;
 }
 
@@ -133,26 +141,102 @@ export interface SlackHttpHandler<R = never> {
   ): Effect.Effect<SlackHttpResponse, SlackError, R>;
 }
 
-const parseBody = (request: SlackHttpRequest): unknown => {
+type ParsedBody =
+  | { readonly kind: "json"; readonly value: unknown }
+  | { readonly kind: "command"; readonly value: Readonly<Record<string, string>> };
+
+const parseBody = (request: SlackHttpRequest): ParsedBody | undefined => {
   const contentType = header(request.headers, "content-type") ?? "";
   if (contentType.includes("application/x-www-form-urlencoded")) {
     const form = new URLSearchParams(request.body);
     const payload = form.get("payload");
     if (payload !== null) {
       try {
-        return JSON.parse(payload);
+        return { kind: "json", value: JSON.parse(payload) };
       } catch {
         return undefined;
       }
     }
-    return { type: "slash_command", command: form.get("command") };
+    const fields: Record<string, string> = {};
+    for (const [key, value] of form) fields[key] = value;
+    return { kind: "command", value: fields };
   }
   try {
-    return JSON.parse(request.body);
+    return { kind: "json", value: JSON.parse(request.body) };
   } catch {
     return undefined;
   }
 };
+
+/**
+ * Builds the interaction payload for a decoded body.
+ *
+ * HTTP interactions are already acknowledged by the response, so `ack` is a
+ * no-op. Socket Mode uses the same payload shape with a socket acknowledgement.
+ */
+const interactionPayload = (value: unknown): SlackInteractionPayload | undefined => {
+  const action = Option.getOrUndefined(
+    Schema.decodeUnknownOption(SlackBlockActionBodySchema)(value),
+  );
+  if (action !== undefined) {
+    const first = action.actions?.[0];
+    return first === undefined
+      ? undefined
+      : { action: first, body: action, payload: first, ack: Effect.void };
+  }
+  const submitted = Option.getOrUndefined(
+    Schema.decodeUnknownOption(SlackViewSubmissionBodySchema)(value),
+  );
+  if (submitted !== undefined) {
+    return {
+      _tag: "view_submission",
+      body: submitted,
+      payload: submitted.view ?? {},
+      ack: Effect.void,
+    };
+  }
+  const closed = Option.getOrUndefined(
+    Schema.decodeUnknownOption(SlackViewClosedBodySchema)(value),
+  );
+  if (closed !== undefined) {
+    return { _tag: "view_closed", body: closed, payload: closed.view ?? {}, ack: Effect.void };
+  }
+  const options = Option.getOrUndefined(
+    Schema.decodeUnknownOption(SlackBlockSuggestionBodySchema)(value),
+  );
+  return options === undefined ? undefined : { _tag: "options", body: options, ack: Effect.void };
+};
+
+const commandPayload = (
+  fields: Readonly<Record<string, string>>,
+): SlackCommandPayload | undefined => {
+  const decoded = Option.getOrUndefined(
+    Schema.decodeUnknownOption(SlackCommandBodySchema)({ type: "slash_command", ...fields }),
+  );
+  return decoded === undefined
+    ? undefined
+    : {
+        _tag: "slash_command",
+        command: decoded.command,
+        text: decoded.text,
+        body: decoded,
+        ack: Effect.void,
+      };
+};
+
+const respondTo = (
+  onInteraction: (interaction: SlackInteractionPayload) => Effect.Effect<unknown, SlackError>,
+  interaction: SlackInteractionPayload,
+): Effect.Effect<SlackHttpResponse, never> =>
+  onInteraction(interaction).pipe(
+    Effect.map((result) => (result === undefined ? plain("", 200) : json(result, 200))),
+    Effect.catchCause((cause) =>
+      Effect.gen(function* () {
+        yield* Effect.logError("Slack interaction handler failed", cause);
+        return plain("", 200);
+      }),
+    ),
+  );
 
 /**
  * Creates a framework-free Slack HTTP handler.
@@ -175,8 +259,17 @@ export const createSlackHttpHandler = (
     });
     if (!valid) return plain("invalid signature", 401);
 
+    const parsed = parseBody(request);
+    if (parsed === undefined) return plain("invalid payload", 400);
+
+    if (parsed.kind === "command") {
+      const command = commandPayload(parsed.value);
+      if (command === undefined || onInteraction === undefined) return plain("", 200);
+      return yield* respondTo(onInteraction, command);
+    }
+
     const body = Option.getOrUndefined(
-      Schema.decodeUnknownOption(SlackHttpPayloadSchema)(parseBody(request)),
+      Schema.decodeUnknownOption(SlackHttpPayloadSchema)(parsed.value),
     );
     if (body === undefined) return plain("invalid payload", 400);
 
@@ -198,31 +291,17 @@ export const createSlackHttpHandler = (
       return plain("", 200);
     }
 
-    const interaction = Option.getOrUndefined(Schema.decodeOption(SlackActionBodySchema)(body));
-    if (interaction !== undefined) {
-      if (onInteraction === undefined) return plain("", 200);
-      const result = yield* onInteraction(interaction).pipe(
-        Effect.catchCause((cause) =>
-          Effect.gen(function* () {
-            yield* Effect.logError("Slack interaction handler failed", cause);
-            return undefined;
-          }),
-        ),
-      );
-      return result === undefined ? plain("", 200) : json(result, 200);
-    }
-
-    return plain("", 200);
+    const interaction = interactionPayload(parsed.value);
+    if (interaction === undefined || onInteraction === undefined) return plain("", 200);
+    return yield* respondTo(onInteraction, interaction);
   });
 };
 
 /** Validates a decoded `block_actions` body. */
 export const isSlackBlockActionBody = (
   value: unknown,
-): value is SlackActionBody & { readonly type: "block_actions" } => {
-  const body = Option.getOrUndefined(Schema.decodeUnknownOption(SlackActionBodySchema)(value));
-  return body !== undefined && body.type === "block_actions";
-};
+): value is typeof SlackBlockActionBodySchema.Type =>
+  Option.isSome(Schema.decodeUnknownOption(SlackBlockActionBodySchema)(value));
 
 /** Re-exported so callers can build a Mac layer without importing Effect crypto. */
 export const hmacSha256 = MacModule.hmacSha256;

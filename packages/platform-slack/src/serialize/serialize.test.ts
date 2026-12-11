@@ -140,7 +140,7 @@ describe("serializeBlocks", () => {
     expect(() => serializeBlocks(blocksWith(section))).toThrow(/Text or Markdown/);
 
     const actions = node("actions", "actions-1");
-    expect(() => serializeBlocks(blocksWith(actions))).toThrow(/at least one Button/);
+    expect(() => serializeBlocks(blocksWith(actions))).toThrow(/at least one element/);
   });
 
   it("rejects unsupported section accessories and actions children", () => {
@@ -149,11 +149,13 @@ describe("serializeBlocks", () => {
     const accessory = node("divider", "not-a-button");
     accessory.attrs.role = "accessory";
     section.append(accessory);
-    expect(() => serializeBlocks(blocksWith(section))).toThrow(/accessory must be a Button/);
+    expect(() => serializeBlocks(blocksWith(section))).toThrow(
+      /accessory must be a Button, Overflow/,
+    );
 
     const actions = node("actions", "actions-1");
     actions.append(content("text", "not a button"));
-    expect(() => serializeBlocks(blocksWith(actions))).toThrow(/only contain Buttons/);
+    expect(() => serializeBlocks(blocksWith(actions))).toThrow(/is not a Slack block element/);
   });
 
   it("rejects a section with more than one text child", () => {

@@ -4,7 +4,12 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { slackError, type SlackError } from "./errors";
 import { SlackApiResponseSchema } from "./schema";
-import type { SlackApiResponse, SlackPostMessageRequest, SlackUpdateRequest } from "./types";
+import type {
+  SlackApiResponse,
+  SlackOpenViewArguments,
+  SlackPostMessageRequest,
+  SlackUpdateRequest,
+} from "./types";
 
 /** How long one Slack Web API call may wait. */
 export const SlackTimeout = Context.Reference<Duration.Duration>(
@@ -34,6 +39,9 @@ export interface SlackWebApiShape {
   readonly chat: {
     postMessage(request: SlackPostMessageRequest): Effect.Effect<SlackApiResponse, SlackError>;
     update(request: SlackUpdateRequest): Effect.Effect<SlackApiResponse, SlackError>;
+  };
+  readonly views: {
+    open(request: SlackOpenViewArguments): Effect.Effect<SlackApiResponse, SlackError>;
   };
 }
 
@@ -189,6 +197,13 @@ const makeWebApi = (api: SlackApiShape): SlackWebApiShape => ({
         ts: request.ts,
         blocks: request.blocks,
         ...(request.text === undefined ? {} : { text: request.text }),
+      }),
+  },
+  views: {
+    open: (request) =>
+      api.call("views.open", {
+        trigger_id: request.trigger_id,
+        view: request.view,
       }),
   },
 });

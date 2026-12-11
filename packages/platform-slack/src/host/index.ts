@@ -1,6 +1,7 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
 import {
   BotHost as BaseBotHost,
+  CodedErrorFields,
   MessageErrorCode,
   MessageRepair,
   messageTargetError,
@@ -8,18 +9,61 @@ import {
   TelemetrySpans,
   withSpan,
 } from "@arona/core";
-import { Effect } from "effect";
+import { Effect, Match, Schema } from "effect";
 import { Renderer } from "effect/ui";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
-import { actionIdOf, serializeBlocks } from "../serialize";
+import { actionIdOf, serializeBlocks, serializeModalView } from "../serialize";
 import { type SlackMessageTarget, MessageTarget } from "./target";
-import type { SlackActionPayload, SlackBlock } from "../types";
+import type {
+  SlackActionPayload,
+  SlackBlock,
+  SlackInteractionPayload,
+  SlackModalSubmitPayload,
+  SlackModalValues,
+  SlackModalView,
+  SlackOpenViewRequest,
+  SlackOptionsPayload,
+  SlackViewClosedPayload,
+  SlackViewSubmissionPayload,
+} from "../types";
 import { Host } from "../vocabulary";
+import type { SlackError } from "../transport";
 
-const interactiveTags = new Set(["button"]);
+const interactiveTags = new Set([
+  "button",
+  "overflow",
+  "select",
+  "multiSelect",
+  "externalSelect",
+  "multiExternalSelect",
+  "usersSelect",
+  "multiUsersSelect",
+  "channelsSelect",
+  "multiChannelsSelect",
+  "conversationsSelect",
+  "multiConversationsSelect",
+  "datepicker",
+  "timepicker",
+  "radioGroup",
+  "checkboxGroup",
+  "modal",
+  "textInput",
+]);
+
 /** Slack rejects an `action_id` longer than 255 characters. */
 const MAX_ACTION_ID_LENGTH = 255;
+
+/** A modal could not be acknowledged or opened. */
+export class SlackHostError extends Schema.TaggedError<
+  SlackHostError,
+  { readonly brand: unique symbol }
+>()("SlackHostError", {
+  operation: Schema.String,
+  message: Schema.String,
+  cause: Schema.Defect(),
+  ...CodedErrorFields,
+}) {}
 
 export interface SlackHostOptions {
   /** Prefix for generated ids. Tests can pass a deterministic value. */
@@ -27,17 +71,48 @@ export interface SlackHostOptions {
   readonly onCommit?: (blocks: ReadonlyArray<SlackBlock>) => void;
   /** A tree that cannot be serialized. The message is the failure reason. */
   readonly onCommitError?: ((message: string) => void) | undefined;
+  /** Opens a rendered modal. Rendering needs a Slack client to supply it. */
+  readonly openModal?:
+    | ((request: SlackOpenViewRequest) => Effect.Effect<void, SlackHostError>)
+    | undefined;
 }
+
+interface PendingModal {
+  readonly triggerId: string;
+  readonly view: SlackModalView;
+}
+
+const triggerIdOf = (payload: SlackActionPayload): string | undefined => {
+  const value = payload.body.trigger_id;
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+};
+
+const callbackIdOf = (
+  payload: SlackViewSubmissionPayload | SlackViewClosedPayload,
+): string | undefined => payload.payload.callback_id ?? payload.body.view?.callback_id;
+
+/** Flattens a view's per-block state into one map keyed by action id. */
+const modalValuesOf = (payload: SlackViewSubmissionPayload): SlackModalValues => {
+  const values: Record<string, SlackModalValues[string]> = {};
+  const state = payload.body.view?.state?.values;
+  if (state === undefined) return values;
+  for (const block of Object.values(state)) Object.assign(values, block);
+  return values;
+};
 
 /**
  * The Slack host: the shared bot node tree plus Block Kit serialization and
- * interactive action routing.
+ * interactive action and view routing.
  */
 export class SlackHost extends BaseBotHost {
   readonly #onCommit: ((blocks: ReadonlyArray<SlackBlock>) => void) | undefined;
   readonly #onCommitError: ((message: string) => void) | undefined;
+  readonly #openModal: SlackHostOptions["openModal"];
   #nodesByActionId = new Map<string, BotNode>();
   #indexListener: ((ids: ReadonlyArray<string>) => void) | undefined;
+  #pendingModals: Array<PendingModal> = [];
+  #modalShownFor: SlackActionPayload | null = null;
+  #interaction: SlackActionPayload | null = null;
 
   constructor(options: SlackHostOptions = {}) {
     super({
@@ -48,37 +123,68 @@ export class SlackHost extends BaseBotHost {
     });
     this.#onCommit = options.onCommit;
     this.#onCommitError = options.onCommitError;
+    this.#openModal = options.openModal;
   }
 
-  /** Action ids currently routed by this host. */
+  /** Action and callback ids currently routed by this host. */
   interactionIds(): ReadonlyArray<string> {
     return [...this.#nodesByActionId.keys()];
   }
 
-  /** Replaces the client index whenever a commit changes action ids. */
+  /** Replaces the client index whenever a commit changes interaction ids. */
   setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void {
     this.#indexListener = listener;
     listener(this.interactionIds());
   }
 
-  commit(): void {
-    const nodes = this.nodes();
-    const invalid = this.prepareInteractionIds(nodes);
+  #indexInteractiveNodes(nodes: ReadonlyArray<BotNode>): void {
     this.#nodesByActionId.clear();
     for (const node of nodes) {
-      if (node.tag === "button" && Object.keys(node.handlers).length > 0) {
+      if (node.tag === "modal") {
+        this.#nodesByActionId.set(actionIdOf(node), node);
+        continue;
+      }
+      if (!interactiveTags.has(node.tag)) continue;
+      if (Object.keys(node.handlers).length > 0) {
         this.#nodesByActionId.set(actionIdOf(node), node);
       }
     }
+  }
+
+  #collectPendingModals(nodes: ReadonlyArray<BotNode>): boolean {
+    const interaction = this.#interaction;
+    if (this.#openModal === undefined || interaction === null) return false;
+    const triggerId = triggerIdOf(interaction);
+    if (triggerId === undefined) return false;
+    let openingModal = false;
+    for (const node of nodes) {
+      if (node.tag !== "modal" || node.modalShown) continue;
+      node.modalShown = true;
+      openingModal = true;
+      this.#pendingModals.push({ triggerId, view: serializeModalView(node) });
+    }
+    if (openingModal) this.#modalShownFor = interaction;
+    return openingModal;
+  }
+
+  commit(): void {
+    const nodes = this.nodes();
+    const invalid = this.prepareInteractionIds(nodes);
+    this.#indexInteractiveNodes(nodes);
     if (invalid !== undefined) {
       this.#onCommitError?.(invalid);
-    } else {
-      try {
-        this.#onCommit?.(serializeBlocks(this.container));
-      } catch (cause) {
-        const message = cause instanceof Error ? cause.message : String(cause);
-        this.#onCommitError?.(message);
-      }
+      this.#indexListener?.(this.interactionIds());
+      this.recordCommit();
+      return;
+    }
+
+    try {
+      // The message edit is chat.update and the modal is views.open: two
+      // separate Web API calls, so both are published from one commit.
+      this.#collectPendingModals(nodes);
+      this.#onCommit?.(serializeBlocks(this.container));
+    } catch (cause) {
+      this.#onCommitError?.(cause instanceof Error ? cause.message : String(cause));
     }
     this.#indexListener?.(this.interactionIds());
     this.recordCommit();
@@ -95,49 +201,156 @@ export class SlackHost extends BaseBotHost {
     return serializeBlocks(this.container);
   }
 
-  /** Whether a rendered button owns this Slack `action_id`. */
+  /** The view for the first rendered modal, if the tree contains one. */
+  modalView(): SlackModalView | undefined {
+    const modal = this.nodes().find((node) => node.tag === "modal");
+    return modal === undefined ? undefined : serializeModalView(modal);
+  }
+
+  /** Whether a rendered control or modal owns this Slack id. */
   handles(actionId: string): boolean {
     return this.#nodesByActionId.has(actionId);
   }
 
   /**
-   * Routes a Slack block action to the rendered button handler.
+   * Routes a Slack block action, view submission, view close or options
+   * request to the rendered handler.
    *
    * Slack requires an acknowledgement within three seconds, so the action is
-   * acked before the handler runs and the message is updated.
+   * acked before the handler runs and the message is updated or the modal is
+   * opened after the commit.
    */
-  dispatchInteraction(payload: SlackActionPayload): Effect.Effect<boolean> {
+  dispatchInteraction(payload: SlackInteractionPayload): Effect.Effect<boolean> {
+    const type = Match.value(payload).pipe(
+      Match.tag("view_submission", () => "view_submission"),
+      Match.tag("view_closed", () => "view_closed"),
+      Match.tag("options", () => "options"),
+      Match.tag("slash_command", () => "slash_command"),
+      Match.orElse(() => "block_action"),
+    );
     return withSpan(this.#dispatchInteraction(payload), TelemetrySpans.messageInteraction, {
       kind: "consumer",
       attributes: {
         "messaging.system": "slack",
-        "arona.interaction.type": "block_action",
+        "arona.interaction.type": type,
       },
     });
   }
 
-  #dispatchInteraction(payload: SlackActionPayload): Effect.Effect<boolean> {
-    return Effect.gen({ self: this }, function* () {
-      const actionId = (payload.action as { action_id?: string } | undefined)?.action_id;
-      if (typeof actionId !== "string") return false;
-
-      const node = this.#nodesByActionId.get(actionId);
-      if (!node) return false;
-
-      const handler = node.handlers["click"];
-      if (!handler || !node.dispatch) return false;
-
-      yield* payload.ack;
-      const before = this.commits;
-      const handled = node.dispatch("click", handler, payload);
-      if (!handled) return false;
-
-      yield* this.waitForCommit(before);
-      return true;
-    }).pipe(
+  #dispatchInteraction(payload: SlackInteractionPayload): Effect.Effect<boolean> {
+    return Match.value(payload).pipe(
+      Match.tag("view_submission", (submission) => this.#dispatchViewSubmission(submission)),
+      Match.tag("view_closed", (closed) => this.#dispatchViewClosed(closed)),
+      Match.tag("options", (options) => this.#dispatchOptions(options)),
+      Match.tag("slash_command", () => Effect.succeed(false)),
+      Match.orElse((action) => this.#dispatchAction(action)),
       Effect.catchCause((cause) =>
         Effect.logError("Slack interaction dispatch failed", cause).pipe(Effect.as(false)),
       ),
+    );
+  }
+
+  #dispatchAction(payload: SlackActionPayload): Effect.Effect<boolean, SlackError> {
+    return Effect.gen({ self: this }, function* () {
+      const actionId = payload.action.action_id;
+      const node = actionId.length === 0 ? undefined : this.#nodesByActionId.get(actionId);
+      if (node === undefined || node.tag === "modal") return false;
+      const event = node.tag === "button" ? "click" : "change";
+      const handler = node.handlers[event];
+      if (handler === undefined || node.dispatch === null) return false;
+
+      yield* payload.ack;
+      this.#interaction = payload;
+      this.#modalShownFor = null;
+      this.#pendingModals = [];
+      const before = this.commits;
+      const handled = node.dispatch(event, handler, payload);
+      if (!handled) {
+        this.#interaction = null;
+        this.#modalShownFor = null;
+        this.#pendingModals = [];
+        return false;
+      }
+
+      yield* this.waitForCommit(before);
+      this.#interaction = null;
+
+      if (this.#modalShownFor === payload) {
+        this.#modalShownFor = null;
+        const pending = this.#pendingModals;
+        this.#pendingModals = [];
+        yield* this.#flushModals(pending);
+      }
+      return true;
+    });
+  }
+
+  #dispatchViewSubmission(payload: SlackViewSubmissionPayload): Effect.Effect<boolean, SlackError> {
+    return Effect.gen({ self: this }, function* () {
+      const callbackId = callbackIdOf(payload);
+      if (callbackId === undefined) return false;
+      const node = this.#nodesByActionId.get(callbackId);
+      if (node === undefined || node.tag !== "modal") return false;
+      const handler = node.handlers["submit"];
+      if (handler === undefined || node.dispatch === null) return false;
+
+      yield* payload.ack;
+      const submitted: SlackModalSubmitPayload = { payload, values: modalValuesOf(payload) };
+      this.#interaction = null;
+      const before = this.commits;
+      const handled = node.dispatch("submit", handler, submitted);
+      if (!handled) return false;
+      yield* this.waitForCommit(before);
+      return true;
+    });
+  }
+
+  #dispatchViewClosed(payload: SlackViewClosedPayload): Effect.Effect<boolean, SlackError> {
+    return Effect.gen({ self: this }, function* () {
+      const callbackId = callbackIdOf(payload);
+      if (callbackId === undefined) return false;
+      const node = this.#nodesByActionId.get(callbackId);
+      if (node === undefined || node.tag !== "modal") return false;
+      const handler = node.handlers["close"];
+      if (handler === undefined || node.dispatch === null) return false;
+
+      yield* payload.ack;
+      const before = this.commits;
+      const handled = node.dispatch("close", handler, { payload });
+      if (!handled) return false;
+      yield* this.waitForCommit(before);
+      return true;
+    });
+  }
+
+  #dispatchOptions(payload: SlackOptionsPayload): Effect.Effect<boolean, SlackError> {
+    return Effect.gen({ self: this }, function* () {
+      const actionId = payload.body.action_id;
+      if (actionId === undefined || actionId.length === 0) return false;
+      const node = this.#nodesByActionId.get(actionId);
+      if (node === undefined) return false;
+      const handler = node.handlers["options"];
+      if (handler === undefined || node.dispatch === null) return false;
+
+      yield* payload.ack;
+      const before = this.commits;
+      const handled = node.dispatch("options", handler, payload);
+      if (!handled) return false;
+      yield* this.waitForCommit(before);
+      return true;
+    });
+  }
+
+  #flushModals(pending: ReadonlyArray<PendingModal>): Effect.Effect<void> {
+    const open = this.#openModal;
+    if (open === undefined) return Effect.void;
+    return Effect.forEach(
+      pending,
+      ({ triggerId, view }) =>
+        open({ triggerId, view }).pipe(
+          Effect.catchCause((cause) => Effect.logError("Slack view open failed", cause)),
+        ),
+      { discard: true },
     );
   }
 
@@ -172,6 +385,7 @@ export function createCapture(): SlackHost {
 export function create(target: SlackMessageTarget, options: SlackHostLayerOptions = {}): SlackHost {
   return new SlackHost({
     ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
+    ...(options.openModal === undefined ? {} : { openModal: options.openModal }),
     onCommit: (blocks) => target.queue(blocks),
     onCommitError: (message) =>
       target.fail(

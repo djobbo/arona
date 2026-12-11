@@ -1,5 +1,13 @@
 import type { Effect } from "effect";
 import type { SlackError } from "./errors";
+import type {
+  SlackBlockSuggestionBody,
+  SlackCommandBody,
+  SlackView,
+  SlackViewClosedBody,
+  SlackViewStateValue,
+  SlackViewSubmissionBody,
+} from "./schema";
 
 /**
  * Slack wire types owned by this transport package.
@@ -36,7 +44,7 @@ export interface SlackAction {
   readonly [key: string]: unknown;
 }
 
-/** The body Slack posts for an interaction. */
+/** The body Slack posts for a block action. */
 export interface SlackActionBody {
   readonly type: string;
   readonly actions?: ReadonlyArray<SlackAction> | undefined;
@@ -49,8 +57,33 @@ export interface SlackActionBody {
         readonly [key: string]: unknown;
       }
     | undefined;
+  readonly trigger_id?: string | undefined;
   readonly [key: string]: unknown;
 }
+
+/** One submitted value from a modal view. */
+export type { SlackViewStateValue };
+
+/** The state Slack sends back for one submitted view. */
+export type SlackViewState = {
+  readonly values?: Readonly<Record<string, Readonly<Record<string, SlackViewStateValue>>>>;
+  readonly [key: string]: unknown;
+};
+
+/** A modal view as Slack reports it on submit or close. */
+export type { SlackView };
+
+/** A view submission body. */
+export type { SlackViewSubmissionBody };
+
+/** A view closed body. */
+export type { SlackViewClosedBody };
+
+/** An external-select options request. */
+export type { SlackBlockSuggestionBody };
+
+/** A slash command body, delivered over Socket Mode or HTTP. */
+export type { SlackCommandBody };
 
 /**
  * A block action delivered to Arona.
@@ -64,6 +97,52 @@ export interface SlackActionPayload {
   readonly payload: SlackAction;
   readonly ack: Effect.Effect<void, SlackError>;
 }
+
+/** A `view_submission` delivered to Arona. */
+export interface SlackViewSubmissionPayload {
+  readonly _tag: "view_submission";
+  readonly body: SlackViewSubmissionBody;
+  /** The submitted view, including its state. */
+  readonly payload: SlackView;
+  readonly ack: Effect.Effect<void, SlackError>;
+}
+
+/** A `view_closed` delivered to Arona. */
+export interface SlackViewClosedPayload {
+  readonly _tag: "view_closed";
+  readonly body: SlackViewClosedBody;
+  readonly payload: SlackView;
+  readonly ack: Effect.Effect<void, SlackError>;
+}
+
+/** An external-select options request delivered to Arona. */
+export interface SlackOptionsPayload {
+  readonly _tag: "options";
+  readonly body: SlackBlockSuggestionBody;
+  readonly ack: Effect.Effect<void, SlackError>;
+}
+
+/** A slash command delivered to Arona. */
+export interface SlackCommandPayload {
+  readonly _tag: "slash_command";
+  readonly command: string;
+  readonly text: string;
+  readonly body: SlackCommandBody;
+  readonly ack: Effect.Effect<void, SlackError>;
+}
+
+/** Any interaction a Slack transport can deliver. */
+export type SlackInteractionPayload =
+  | SlackActionPayload
+  | SlackViewSubmissionPayload
+  | SlackViewClosedPayload
+  | SlackOptionsPayload
+  | SlackCommandPayload;
+
+/** Whether an interaction is a block action. */
+export const isSlackActionPayload = (
+  payload: SlackInteractionPayload,
+): payload is SlackActionPayload => "action" in payload;
 
 /** A Block Kit block. The adapter supplies `KnownBlock` values structurally. */
 export type SlackBlock = { readonly type: string };
@@ -80,6 +159,12 @@ export interface SlackUpdateRequest {
   readonly ts: string;
   readonly blocks: ReadonlyArray<SlackBlock>;
   readonly text?: string | undefined;
+}
+
+/** The raw arguments for `views.open`. */
+export interface SlackOpenViewArguments {
+  readonly trigger_id: string;
+  readonly view: object;
 }
 
 /** The subset of a Web API answer Arona reads. */

@@ -18,7 +18,8 @@ import {
   type AronaSlackHttpClientShape,
   type SlackMessageRootLike,
 } from "./index";
-import { fakeAction } from "../testing";
+import { fakeAction, fakeCommand, fakeViewSubmission } from "../testing";
+import { SlackCommand } from "../commands/slack-command";
 
 type Assert<T extends true> = T;
 type _NoStop = Assert<"stop" extends keyof AronaClientShape ? false : true>;
@@ -86,6 +87,52 @@ describe("AronaSlackClient", () => {
     }).pipe(Effect.provide(socketLayer)),
   );
 
+  it.effect("routes a view submission to the owning root", () =>
+    Effect.gen(function* () {
+      const slack = yield* AronaSlackClient;
+      const { root, listener } = fakeRoot("modal-1");
+      slack.addRoot(root);
+
+      const { payload, acks } = fakeViewSubmission("modal-1", {
+        input: { name: { type: "plain_text_input", value: "Ada" } },
+      });
+      yield* slack.handleInteraction(payload);
+
+      expect(listener).toHaveBeenCalledOnce();
+      expect(acks).toHaveLength(0);
+    }).pipe(Effect.provide(socketLayer)),
+  );
+
+  it.effect("routes a slash command to its handler", () => {
+    const ran = vi.fn();
+    const ping = SlackCommand.make("ping", { description: "Ping" }, () =>
+      Effect.sync(ran),
+    );
+    const layer = AronaSlackClient.layerSocketMode({
+      ...options,
+      commands: [ping],
+    }).pipe(Layer.provide(Layer.merge(FetchHttpClient.layer, makeFakeWebSocketConstructor().layer)));
+
+    return Effect.gen(function* () {
+      const slack = yield* AronaSlackClient;
+      const { payload, acks } = fakeCommand("ping", "hello");
+      yield* slack.handleInteraction(payload);
+
+      expect(ran).toHaveBeenCalledOnce();
+      expect(acks).toHaveLength(1);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("acknowledges a slash command with no handler", () =>
+    Effect.gen(function* () {
+      const slack = yield* AronaSlackClient;
+      const { payload, acks } = fakeCommand("missing", "");
+      yield* slack.handleInteraction(payload);
+
+      expect(acks).toHaveLength(1);
+    }).pipe(Effect.provide(socketLayer)),
+  );
+
   it.effect("acknowledges an action that no root owns", () =>
     Effect.gen(function* () {
       const slack = yield* AronaSlackClient;
@@ -118,6 +165,9 @@ describe("AronaSlackClient", () => {
       chat: {
         postMessage: (request) => Effect.succeed({ ok: true, ...request }),
         update: (request) => Effect.succeed({ ok: true, ...request }),
+      },
+      views: {
+        open: (request) => Effect.succeed({ ok: true, ...request }),
       },
     };
     const transport: SlackSocketTransport = {
