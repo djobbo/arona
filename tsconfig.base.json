@@ -83,6 +83,8 @@
       "@arona/testing/contract": ["./packages/testing/src/contract.ts"],
       "@arona/cloud": ["./packages/cloud/src/index.ts"],
       "@arona/copilot": ["./packages/copilot/src/index.ts"],
+      "@arona/playground": ["./packages/playground/src/index.ts"],
+      "@arona/playground/server": ["./packages/playground/src/server/index.ts"],
       "@arona/deploy-cloudflare": ["./packages/deploy-cloudflare/src/index.ts"],
       "@arona/platform-discord": ["./packages/platform-discord/src/index.ts"],
       "@arona/platform-discord/testing": ["./packages/platform-discord/src/testing/index.ts"],
