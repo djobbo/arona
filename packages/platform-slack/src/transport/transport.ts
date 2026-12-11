@@ -19,7 +19,7 @@ import {
   type SlackHttpResponse,
 } from "./http";
 import { SocketModeClient } from "./socket-mode";
-import type { SlackActionPayload, SlackEvent, SlackMessageEvent } from "./types";
+import type { SlackInteractionPayload, SlackEvent, SlackMessageEvent } from "./types";
 import { SlackWebApi, type SlackWebApiShape } from "./web-api";
 import type { Redacted } from "effect";
 import type { Duration } from "effect";
@@ -51,7 +51,7 @@ export const slackTransportCapabilities = {
     editMessage: true,
     ephemeralMessages: false,
     files: false,
-    modals: false,
+    modals: true,
     commandRegistration: false,
   },
   http: {
@@ -62,7 +62,7 @@ export const slackTransportCapabilities = {
     editMessage: true,
     ephemeralMessages: false,
     files: false,
-    modals: false,
+    modals: true,
     commandRegistration: false,
   },
 } as const satisfies Record<"socket" | "http", SlackTransportCapabilities>;
@@ -104,7 +104,7 @@ export interface SlackSocketTransport extends PushTransportShape<
 > {
   readonly api: SlackWebApiShape;
   readonly messages: Stream.Stream<SlackMessageEvent>;
-  readonly interactions: Stream.Stream<SlackActionPayload>;
+  readonly interactions: Stream.Stream<SlackInteractionPayload>;
 }
 
 /**

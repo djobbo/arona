@@ -83,6 +83,7 @@ export default defineConfig({
           items: [
             { label: "Commands", slug: "guides/commands" },
             { label: "Components", slug: "guides/components" },
+            { label: "Discord and Slack parity", slug: "guides/platform-parity" },
             { label: "Sessions", slug: "guides/sessions" },
             { label: "Resumable messages", slug: "guides/resumable-messages" },
             { label: "Durable timers", slug: "guides/timers" },

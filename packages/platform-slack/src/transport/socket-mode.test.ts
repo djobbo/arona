@@ -1,9 +1,10 @@
-import { Duration, Effect, Fiber, Layer, Option, Redacted, Stream } from "effect";
+import { Duration, Effect, Fiber, Layer, Option, Predicate, Redacted, Stream } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Socket from "effect/socket/Socket";
 import { describe, expect, it } from "@effect/vitest";
 import { SocketModeClient } from "./socket-mode";
+import { isSlackActionPayload } from "./types";
 import { FakeSlackWebSocket, makeFakeWebSocketConstructor } from "./testing";
 
 const connectionsClient: HttpClient.HttpClient = HttpClient.make((request) =>
@@ -83,9 +84,68 @@ describe("SocketModeClient", () => {
         },
       });
       const payload = Option.getOrUndefined(yield* Fiber.join(received));
-      expect(payload?.action.action_id).toBe("increment");
+      const actionId =
+        payload !== undefined && isSlackActionPayload(payload)
+          ? payload.action.action_id
+          : undefined;
+      expect(actionId).toBe("increment");
       if (payload !== undefined) yield* payload.ack;
       expect(socket?.sent.some((frame) => frame.includes("env-action"))).toBe(true);
+    }).pipe(Effect.provide(clientLayer(fake.layer)));
+  });
+
+  it.live("publishes a view submission and acknowledges it", () => {
+    const fake = makeFakeWebSocketConstructor();
+    return Effect.gen(function* () {
+      const client = yield* SocketModeClient;
+      const received = yield* Effect.forkChild(
+        client.interactions.pipe(Stream.take(1), Stream.runHead),
+      );
+      yield* client.start;
+      const socket = fake.sockets[0];
+      socket?.serverMessage({
+        type: "interactive",
+        envelope_id: "env-view",
+        payload: {
+          type: "view_submission",
+          user: { id: "U1", username: "tester" },
+          view: { id: "V1", callback_id: "modal-1", state: { values: {} } },
+        },
+      });
+      const payload = Option.getOrUndefined(yield* Fiber.join(received));
+      expect(payload !== undefined && Predicate.isTagged(payload, "view_submission")).toBe(true);
+      if (payload !== undefined) yield* payload.ack;
+      expect(socket?.sent.some((frame) => frame.includes("env-view"))).toBe(true);
+    }).pipe(Effect.provide(clientLayer(fake.layer)));
+  });
+
+  it.live("publishes a slash command and acknowledges it", () => {
+    const fake = makeFakeWebSocketConstructor();
+    return Effect.gen(function* () {
+      const client = yield* SocketModeClient;
+      const received = yield* Effect.forkChild(
+        client.interactions.pipe(Stream.take(1), Stream.runHead),
+      );
+      yield* client.start;
+      const socket = fake.sockets[0];
+      socket?.serverMessage({
+        type: "slash_commands",
+        envelope_id: "env-command",
+        payload: {
+          command: "/ping",
+          text: "hello",
+          trigger_id: "trigger-1",
+        },
+      });
+      const payload = Option.getOrUndefined(yield* Fiber.join(received));
+      expect(payload !== undefined && Predicate.isTagged(payload, "slash_command")).toBe(true);
+      expect(
+        payload !== undefined && Predicate.isTagged(payload, "slash_command")
+          ? payload.command
+          : undefined,
+      ).toBe("/ping");
+      if (payload !== undefined) yield* payload.ack;
+      expect(socket?.sent.some((frame) => frame.includes("env-command"))).toBe(true);
     }).pipe(Effect.provide(clientLayer(fake.layer)));
   });
 
@@ -117,7 +177,11 @@ describe("SocketModeClient", () => {
         },
       });
       const payload = Option.getOrUndefined(yield* Fiber.join(received));
-      expect(payload?.action.action_id).toBe("increment");
+      const actionId =
+        payload !== undefined && isSlackActionPayload(payload)
+          ? payload.action.action_id
+          : undefined;
+      expect(actionId).toBe("increment");
       expect(socket?.sent.some((frame) => frame.includes("env-bad"))).toBe(true);
     }).pipe(Effect.provide(clientLayer(fake.layer)));
   });

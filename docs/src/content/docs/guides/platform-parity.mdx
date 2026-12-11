@@ -1,0 +1,109 @@
+---
+title: Discord and Slack parity
+description: Which Block Kit and Components V2 features Arona exposes on each platform.
+---
+
+Arona renders the same component model to Discord and Slack. These platforms do
+not draw the same primitives, so a feature is listed as **native** when the
+platform has a first-class element, **emulated** when Arona maps it to a
+different element, and **unsupported** when the platform cannot show it.
+
+## Message components
+
+| Capability            | Discord                                          | Slack                                      | Notes                                                                                                                                                        |
+| --------------------- | ------------------------------------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Rich text             | Native — `Text`                                  | Native — `Text` + `Markdown`               | Slack's `Markdown` renders mrkdwn, not CommonMark.                                                                                                           |
+| Headers               | Emulated — Markdown heading in `Text`            | Native — `Header`                          | Slack headers are plain text, at most 150 characters.                                                                                                        |
+| Context / small print | Emulated — `Text`                                | Native — `Context`                         | Slack context holds up to 10 text or image elements.                                                                                                         |
+| Images                | Native — `Thumbnail`, `Media`, `Gallery`, `File` | Native — `Image`                           | Slack image blocks need a public HTTPS URL.                                                                                                                  |
+| Dividers              | Native — `Separator`                             | Native — `Divider`                         | —                                                                                                                                                            |
+| Buttons               | Native — `Button`                                | Native — `Button`                          | Both support disabled, style and click handlers.                                                                                                             |
+| Link buttons          | Native — `LinkButton`                            | Native — `Button` with `url`               | —                                                                                                                                                            |
+| Static select         | Native — `Select` + `Option`                     | Native — `Select` + `Option`               | Slack selects must hold 1–100 options.                                                                                                                       |
+| Multi-select          | Native — multi `Select`                          | Native — `MultiSelect` + `Option`          | Slack also exposes multi-user, multi-channel, multi-conversation and multi-external variants.                                                                |
+| External select       | Unsupported                                      | Native — `ExternalSelect`                  | Options arrive through the `options` handler (`block_suggestion`).                                                                                           |
+| User select           | Native — `UserSelect`                            | Native — `UserSelect`                      | —                                                                                                                                                            |
+| Channel select        | Native — `ChannelSelect`                         | Native — `ChannelSelect`                   | Slack calls these channels; Discord calls them channels too.                                                                                                 |
+| Conversation select   | Unsupported                                      | Native — `ConversationSelect`              | Discord has no DM/multi-party picker.                                                                                                                        |
+| Role select           | Native — `RoleSelect`                            | Unsupported                                | Slack has no role primitive.                                                                                                                                 |
+| Mentionable select    | Native — `MentionableSelect`                     | Unsupported                                | Slack has no combined member/role picker.                                                                                                                    |
+| Date picker           | Emulated — `Select` of dates                     | Native — `DatePicker`                      | Discord has no calendar picker.                                                                                                                              |
+| Time picker           | Emulated — `Select` of times                     | Native — `TimePicker`                      | Discord has no time picker.                                                                                                                                  |
+| Overflow menu         | Emulated — compact `Select`                      | Native — `Overflow`                        | Slack overflow menus hold at most 5 options.                                                                                                                 |
+| Confirmation dialog   | Emulated — `Modal`                               | Native — `confirm` on interactive elements | Slack supports `confirm` on buttons, selects and overflow menus. Discord asks in a modal instead.                                                            |
+| Checkboxes            | Native — `Checkbox` / `CheckboxGroup` (modal)    | Native — `CheckboxGroup` + `Option`        | Slack checkboxes hold at most 10 options.                                                                                                                    |
+| Radio group           | Native — `RadioGroup` (modal)                    | Native — `RadioGroup` + `Option`           | Slack radio groups hold at most 10 options.                                                                                                                  |
+| File upload           | Native — `FileUpload` (modal)                    | Unsupported in v1                          | Slack's file input is not exposed yet.                                                                                                                       |
+| Modals                | Native — `Modal`                                 | Native — `Modal`                           | Discord reopens a modal on any interaction; Slack opens it with a trigger id. Slack acknowledgement closes the modal, so v1 cannot return validation errors. |
+| Slash commands        | Native — `SlashCommand.make`                     | Native — `SlackCommand.make`               | Slack commands are registered from a manifest; Discord commands use the API.                                                                                 |
+| App Home / home tab   | Unsupported                                      | Unsupported in v1                          | Arona has no Home tab renderer yet; render a message instead.                                                                                                |
+
+## Interaction handlers
+
+Both vocabularies name the same events, so a component reads the same way on
+either platform.
+
+| Interaction                | Discord event | Slack event |
+| -------------------------- | ------------- | ----------- |
+| Button click               | `click`       | `click`     |
+| Select, picker or overflow | `change`      | `change`    |
+| External select options    | Unsupported   | `options`   |
+| Modal submit               | `submit`      | `submit`    |
+| Modal close                | Unsupported   | `close`     |
+
+Slack select, date-picker, time-picker, overflow, radio and checkbox handlers
+all receive the Block Kit action payload. Read the chosen value from
+`payload.action`: `selected_option`, `selected_options`, `selected_date`,
+`selected_time`, `selected_user`, `selected_channel`, `selected_conversation` or
+`selected_options` for multi-selects.
+
+## Slack-only and Discord-only elements
+
+- **Slack only:** `Context`, `Header` (as a block), `Overflow`, `DatePicker`,
+  `TimePicker`, `ConversationSelect`, external and multi-select variants, and
+  native confirmation dialogs.
+- **Discord only:** `Container`, `ActionRow`, `RoleSelect`, `MentionableSelect`,
+  `Thumbnail`, `Media`, `Gallery`, `Canvas` and `FileUpload`.
+- **Both:** text, sections, dividers, buttons, link buttons, static/user/channel
+  selects, images, checkboxes, radio groups and modals.
+
+## Modal lifetime
+
+Arona opens a modal from the interaction that renders it. Slack owns the view
+after `views.open`, so removing the `Modal` from the tree does not close it.
+A `Modal` that stays in the tree after submit opens again on the next block
+action; remove it from the view when `onSubmit` runs. Chained views and
+`response_action` validation are out of scope for v1. `onClose` receives the
+`view_closed` event when Slack reports it.
+
+## Slash commands
+
+A Discord command declares typed options and registers them through the API:
+
+```ts
+SlashCommand.make("echo", {
+  description: "Repeat a message",
+  options: { text: SlashCommand.string({ description: "What to say", required: true }) },
+  component: Echo,
+});
+```
+
+Slack commands take free-form text and are registered in the app manifest.
+Declare the command once and build the manifest from the same list:
+
+```ts
+const ping = SlackCommand.make("ping", { description: "Check that the bot is awake" }, ({ text }) =>
+  Effect.sync(() => console.log("ping", text)),
+);
+
+AronaSlackClient.layerSocketMode({ token, appToken, commands: [ping] });
+```
+
+`manifest({ name: "My bot", commands: [ping] })` returns the JSON Slack needs
+for **Create from manifest**. See [Commands](../commands/) for Discord and the
+[Slack guide](../../getting-started/slack/) for app setup.
+
+## Next
+
+- [Components](../components/) for the Discord vocabulary and composition rules.
+- [Create a Slack bot](../../getting-started/slack/) for Block Kit blocks.

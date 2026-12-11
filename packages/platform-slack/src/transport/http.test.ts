@@ -1,9 +1,10 @@
 import { createHmac } from "node:crypto";
-import { Deferred, Effect, Layer, Redacted } from "effect";
+import { Deferred, Effect, Layer, Predicate, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { NodeCrypto } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { createSlackHttpHandler, verifySlackSignature } from "./http";
+import { isSlackActionPayload } from "./types";
 
 const secret = "test-signing-secret";
 const now = 1_700_000_000_000;
@@ -99,7 +100,12 @@ describe("Slack HTTP", () => {
       const handler = createSlackHttpHandler({
         signingSecret: Redacted.make(secret),
         now: () => now,
-        onInteraction: (payload) => Effect.succeed({ ok: true, type: payload.type }),
+        onInteraction: (payload) =>
+          Effect.succeed({
+            ok: true,
+            type: isSlackActionPayload(payload) ? payload.body.type : "other",
+            action_id: isSlackActionPayload(payload) ? payload.action.action_id : undefined,
+          }),
       });
       const response = yield* handler({
         headers: {
@@ -110,7 +116,11 @@ describe("Slack HTTP", () => {
         body,
       });
       expect(response.status).toBe(200);
-      expect(JSON.parse(response.body)).toEqual({ ok: true, type: "block_actions" });
+      expect(JSON.parse(response.body)).toEqual({
+        ok: true,
+        type: "block_actions",
+        action_id: "increment",
+      });
     }).pipe(Effect.provide(mac)),
   );
 
@@ -168,6 +178,78 @@ describe("Slack HTTP", () => {
       });
       expect(response.status).toBe(200);
       expect(yield* Deferred.await(received)).toBe("message");
+    }).pipe(Effect.provide(mac)),
+  );
+
+  it.effect("parses a slash command from a form-encoded interactivity request", () =>
+    Effect.gen(function* () {
+      const body = new URLSearchParams({
+        command: "/ping",
+        text: "hello",
+        trigger_id: "trigger-1",
+        response_url: "https://hooks.slack.com/commands/1",
+        user_id: "U1",
+        channel_id: "C1",
+      }).toString();
+      const handler = createSlackHttpHandler({
+        signingSecret: Redacted.make(secret),
+        now: () => now,
+        onInteraction: (payload) =>
+          Effect.succeed(
+            Predicate.isTagged(payload, "slash_command")
+              ? { ok: true, command: payload.command, text: payload.text }
+              : { ok: false },
+          ),
+      });
+      const response = yield* handler({
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "x-slack-request-timestamp": timestamp,
+          "x-slack-signature": signatureFor(body),
+        },
+        body,
+      });
+      expect(response.status).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({
+        ok: true,
+        command: "/ping",
+        text: "hello",
+      });
+    }).pipe(Effect.provide(mac)),
+  );
+
+  it.effect("parses a view submission from a JSON interactivity payload", () =>
+    Effect.gen(function* () {
+      const body = JSON.stringify({
+        type: "view_submission",
+        user: { id: "U1", username: "tester" },
+        trigger_id: "trigger-1",
+        view: {
+          id: "V1",
+          callback_id: "modal-1",
+          state: { values: { input: { name: { type: "plain_text_input", value: "Ada" } } } },
+        },
+      });
+      const handler = createSlackHttpHandler({
+        signingSecret: Redacted.make(secret),
+        now: () => now,
+        onInteraction: (payload) =>
+          Effect.succeed(
+            Predicate.isTagged(payload, "view_submission")
+              ? { ok: true, callback_id: payload.payload.callback_id }
+              : { ok: false },
+          ),
+      });
+      const response = yield* handler({
+        headers: {
+          "content-type": "application/json",
+          "x-slack-request-timestamp": timestamp,
+          "x-slack-signature": signatureFor(body),
+        },
+        body,
+      });
+      expect(response.status).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({ ok: true, callback_id: "modal-1" });
     }).pipe(Effect.provide(mac)),
   );
 });
