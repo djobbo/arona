@@ -1,0 +1,22 @@
+{
+  "name": "@arona-ex/poll",
+  "private": true,
+  "description": "A live poll with one vote per reader and a close control",
+  "type": "module",
+  "module": "index.ts",
+  "scripts": {
+    "dev": "vp build --watch --mode development",
+    "build": "vp build",
+    "check:types": "effect-tsgo tsrs --noEmit"
+  },
+  "dependencies": {
+    "@arona/core": "workspace:*",
+    "@arona/platform-discord": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}
