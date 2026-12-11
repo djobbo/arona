@@ -82,6 +82,7 @@ resume the message, and a stale interaction is rejected by the session version.
 Available stores:
 
 - `@arona/store-sqlite`: Effect SQL with the node SQLite adapter.
+- `@arona/store-postgres`: Effect SQL with a PostgreSQL pool, migrations and health checks.
 - `@arona/store-cloudflare`: D1 and KV for Workers.
 
 D1 and SQLite expose `consistency: "strong"`; KV exposes `"eventual"` because it

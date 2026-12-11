@@ -47,8 +47,12 @@ const IGNORED_FILES = [
   "*.log",
 ];
 
+/** Examples that depend on this repository's layout and are not templates. */
+const REPO_ONLY_EXAMPLES = ["production"];
+
 const isIgnored = (path: string): boolean => {
   if (path.endsWith(".env.example")) return false;
+  if (REPO_ONLY_EXAMPLES.some((name) => path.split(/[\\/]/).includes(name))) return true;
   return IGNORED_FILES.some((pattern) => {
     if (pattern.includes("*")) {
       return new RegExp(pattern.replace(".", "\\.").replace("*", ".*")).test(path);

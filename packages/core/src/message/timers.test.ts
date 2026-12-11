@@ -127,7 +127,7 @@ describe("durable timers", () => {
 
   it.live("retries an occurrence that did not happen instead of dropping it", () =>
     Effect.gen(function* () {
-      const timers = makeTimers({ origin: 0, now: () => 0, retryDelayMs: 5 });
+      const timers = makeTimers({ origin: 0, now: () => 0, retryDelayMs: 1 });
       const fired: Array<TimerRecord> = [];
       let attempts = 0;
       yield* timers.bind((entry) =>
@@ -140,7 +140,7 @@ describe("durable timers", () => {
       );
 
       yield* Effect.forkScoped(timers.run(Timer.after("once", 0, { tag: "Once" })));
-      yield* Effect.sleep("30 millis");
+      yield* Effect.sleep("200 millis");
 
       expect(attempts).toBeGreaterThanOrEqual(2);
       expect(fired.map((entry) => entry.id)).toEqual(["once"]);

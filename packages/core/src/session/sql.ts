@@ -211,19 +211,35 @@ export const applySqlSessionSchema = (
     }
   });
 
+/** How a dialect inserts-and-ignores a duplicate primary key. */
+export type SessionInsertIgnore = "insert-or-ignore" | "on-conflict-do-nothing";
+
+/** Dialect details the shared SQL store cannot infer from Effect SQL. */
+export interface SessionSqlOptions {
+  /**
+   * The no-op-on-conflict syntax. SQLite and D1 use `INSERT OR IGNORE`;
+   * PostgreSQL uses `ON CONFLICT (id) DO NOTHING`. Defaults to SQLite.
+   */
+  readonly insertIgnore?: SessionInsertIgnore | undefined;
+}
+
 /**
- * The session store for a SQLite-compatible Effect SQL client.
+ * The session store for a SQL-compatible Effect SQL client.
  *
- * SQLite and D1 share the same compiler and placeholders, so both stores get
- * the same compare-and-swap, pagination and lease rules from this one
- * implementation.
+ * SQLite, D1 and PostgreSQL share compare-and-swap, pagination and lease rules
+ * from this one implementation. Every statement is a dialect-agnostic tagged
+ * template, so the client's compiler chooses `?` or `$n` placeholders.
  */
 export const sqlSessionStore = (
   client: SqlClient.SqlClient,
   clock: () => number = nowMillis,
+  options: SessionSqlOptions = {},
 ): StrongMessageSessionStore => {
   const getRow = (id: string): Effect.Effect<Option.Option<MessageSession>, SessionStoreError> =>
-    run(client.unsafe<Row>(`SELECT ${COLUMNS} FROM ${TABLE} WHERE id = ?`, [id]), "get").pipe(
+    run(
+      client<Row>`SELECT ${client.unsafe(COLUMNS)} FROM ${client(TABLE)} WHERE id = ${id}`,
+      "get",
+    ).pipe(
       Effect.flatMap((rows) =>
         rows[0] === undefined ? Effect.succeedNone : rowToSession(rows[0]).pipe(Effect.asSome),
       ),
@@ -278,30 +294,41 @@ export const sqlSessionStore = (
     consistency: "strong",
     create: (session) =>
       Effect.gen(function* () {
+        const row = client`
+          VALUES (
+            ${session.id},
+            ${session.version},
+            ${session.status},
+            ${session.component},
+            ${session.build},
+            ${JSON.stringify(session.props ?? null)},
+            ${encodedState(session)},
+            ${encodedTimers(session)},
+            ${messageField(session, "id")},
+            ${messageField(session, "channelId")},
+            ${messageField(session, "guildId")},
+            ${session.ephemeral ? 1 : 0},
+            ${session.createdAt},
+            ${session.updatedAt},
+            ${optional(session.expiresAt)},
+            ${optional(session.lastInteractionId)}
+          )
+        `;
         const inserted = yield* run(
-          client`
-            INSERT OR IGNORE INTO ${client(TABLE)}
-              (${client.unsafe(COLUMNS)})
-            VALUES (
-              ${session.id},
-              ${session.version},
-              ${session.status},
-              ${session.component},
-              ${session.build},
-              ${JSON.stringify(session.props ?? null)},
-              ${encodedState(session)},
-              ${encodedTimers(session)},
-              ${messageField(session, "id")},
-              ${messageField(session, "channelId")},
-              ${messageField(session, "guildId")},
-              ${session.ephemeral ? 1 : 0},
-              ${session.createdAt},
-              ${session.updatedAt},
-              ${optional(session.expiresAt)},
-              ${optional(session.lastInteractionId)}
-            )
-            RETURNING id
-          `,
+          options.insertIgnore === "on-conflict-do-nothing"
+            ? client`
+                INSERT INTO ${client(TABLE)}
+                  (${client.unsafe(COLUMNS)})
+                ${row}
+                ON CONFLICT (id) DO NOTHING
+                RETURNING id
+              `
+            : client`
+                INSERT OR IGNORE INTO ${client(TABLE)}
+                  (${client.unsafe(COLUMNS)})
+                ${row}
+                RETURNING id
+              `,
           "create",
         );
         if (inserted.length === 0) {
@@ -411,10 +438,9 @@ export const sqlSessionStore = (
 
     findByMessage: (messageId) =>
       run(
-        client.unsafe<{ readonly id: string }>(
-          `SELECT id FROM ${TABLE} WHERE message_id = ? LIMIT 1`,
-          [messageId],
-        ),
+        client<{ readonly id: string }>`
+          SELECT id FROM ${client(TABLE)} WHERE message_id = ${messageId} LIMIT 1
+        `,
         "findByMessage",
       ).pipe(Effect.map((rows) => Option.fromNullishOr(rows[0]?.id))),
 
@@ -439,14 +465,13 @@ export const sqlSessionStore = (
         const limit = sessionPageLimit(options.limit);
         const after = options.cursor ?? "";
         const rows = yield* run(
-          client.unsafe<{ readonly id: string }>(
-            `SELECT id FROM ${TABLE}
-               WHERE (status = 'closed' OR (expires_at IS NOT NULL AND expires_at <= ?))
-                 AND id > ?
-               ORDER BY id
-               LIMIT ?`,
-            [now, after, limit],
-          ),
+          client<{ readonly id: string }>`
+            SELECT id FROM ${client(TABLE)}
+              WHERE (status = 'closed' OR (expires_at IS NOT NULL AND expires_at <= ${now}))
+                AND id > ${after}
+              ORDER BY id
+              LIMIT ${limit}
+          `,
           "sweep",
         );
         const ids = rows.map((row) => row.id);
@@ -468,14 +493,13 @@ export const sqlSessionStore = (
         const limit = sessionPageLimit(options.limit);
         const after = options.cursor ?? "";
         return run(
-          client.unsafe<Row>(
-            `SELECT ${COLUMNS} FROM ${TABLE}
-               WHERE status != 'closed' AND (expires_at IS NULL OR expires_at > ?)
-                 AND id > ?
-               ORDER BY id
-               LIMIT ?`,
-            [clock(), after, limit],
-          ),
+          client<Row>`
+            SELECT ${client.unsafe(COLUMNS)} FROM ${client(TABLE)}
+              WHERE status != 'closed' AND (expires_at IS NULL OR expires_at > ${clock()})
+                AND id > ${after}
+              ORDER BY id
+              LIMIT ${limit}
+          `,
           "listActive",
         ).pipe(
           Effect.flatMap((rows) =>

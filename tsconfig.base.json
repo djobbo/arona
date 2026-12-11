@@ -28,6 +28,17 @@
       "@arona/store-cloudflare/migrations": ["./packages/store-cloudflare/src/migrations.ts"],
       "@arona/store-sqlite": ["./packages/store-sqlite/src/index.ts"],
       "@arona/store-sqlite/migrations": ["./packages/store-sqlite/src/migrations.ts"],
+      "@arona/store-postgres": ["./packages/store-postgres/src/index.ts"],
+      "@arona/store-postgres/migrations": ["./packages/store-postgres/src/migrations.ts"],
+      "@arona/store-conformance": ["./packages/store-conformance/src/index.ts"],
+      "@arona/tenancy": ["./packages/tenancy/src/index.ts"],
+      "@arona/platform-teams": ["./packages/platform-teams/src/index.ts"],
+      "@arona/platform-teams/card": ["./packages/platform-teams/src/card/index.ts"],
+      "@arona/platform-teams/testing": ["./packages/platform-teams/src/testing/index.ts"],
+      "@arona/platform-teams/transport": ["./packages/platform-teams/src/transport/index.ts"],
+      "@arona/platform-teams/transport/testing": [
+        "./packages/platform-teams/src/transport/testing.ts"
+      ],
       "@arona/deploy-cloudflare": ["./packages/deploy-cloudflare/src/index.ts"],
       "@arona/platform-discord": ["./packages/platform-discord/src/index.ts"],
       "@arona/platform-discord/testing": ["./packages/platform-discord/src/testing/index.ts"],
