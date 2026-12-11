@@ -79,6 +79,7 @@ catalog:
   "@effect/platform-node": 4.2.0
   "@effect/vitest": 4.2.0
   "@effect/sql-d1": 4.2.0
+  "@effect/sql-pg": 4.2.0
   "@effect/sql-sqlite-node": 4.2.0
   "@effect/ai-openai": 4.2.0
   "@effect/ai-typesafe": 4.2.0

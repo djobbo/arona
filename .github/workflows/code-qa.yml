@@ -24,3 +24,34 @@ jobs:
       - run: vp install --frozen-lockfile
       - name: ${{ matrix.name }}
         run: ${{ matrix.action }}
+
+  postgres-store:
+    name: PostgreSQL store
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: arona
+          POSTGRES_PASSWORD: arona
+          POSTGRES_DB: arona
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arona -d arona"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version: "26"
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vpr --filter '@arona/*' build
+      - name: Store conformance against PostgreSQL
+        run: vpr --filter @arona/store-postgres test
+        env:
+          ARONA_TEST_POSTGRES_URL: postgres://arona:arona@localhost:5432/arona
