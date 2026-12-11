@@ -12,8 +12,10 @@ import {
 import {
   MessageTarget,
   SlackHost,
+  SlackHostError,
   makeSlackMessageTarget,
   type SlackActionPayload,
+  type SlackInteractionPayload,
   type SlackMessage,
   type SlackMessageRef,
   type SlackMessageRoot,
@@ -42,12 +44,22 @@ export const SlackPayload = Schema.Struct({
 
 export type SlackPayload = typeof SlackPayload.Type;
 
+/** One `views.open` request captured by the fake client. */
+export const SlackOpenView = Schema.Struct({
+  trigger_id: Schema.String,
+  view: Schema.JsonObject,
+});
+
+export type SlackOpenView = typeof SlackOpenView.Type;
+
 /** A Slack harness for one mounted message. */
 export interface SlackHarness extends Harness<"slack", SlackPayload> {
   readonly message: SlackMessage;
   readonly root: SlackMessageRoot;
   /** Whether the last dispatched action was acknowledged. */
   readonly acknowledged: Effect.Effect<boolean>;
+  /** Modal views opened by the rendered tree, in order. */
+  readonly opened: Effect.Effect<ReadonlyArray<SlackOpenView>>;
 }
 
 export interface SlackHarnessOptions<LayerR = never, LayerE = never> {
@@ -63,10 +75,17 @@ export interface SlackHarnessOptions<LayerR = never, LayerE = never> {
 const decodePayload = (value: unknown): SlackPayload =>
   Schema.decodeUnknownSync(SlackPayload)(jsonOf(value));
 
-const makeSlackFake = (capture: MessageCapture<SlackPayload>): SlackWebClientShape => {
-  let counter = 0;
-  return {
-    chat: {
+interface SlackFake {
+  readonly client: SlackWebClientShape;
+  readonly opened: Ref.Ref<ReadonlyArray<SlackOpenView>>;
+}
+
+const makeSlackFake = (capture: MessageCapture<SlackPayload>): Effect.Effect<SlackFake> =>
+  Effect.gen(function* () {
+    const opened = yield* Ref.make<ReadonlyArray<SlackOpenView>>([]);
+    let counter = 0;
+    const client: SlackWebClientShape = {
+      chat: {
       postMessage: (request) =>
         Effect.gen(function* () {
           counter += 1;
@@ -81,20 +100,34 @@ const makeSlackFake = (capture: MessageCapture<SlackPayload>): SlackWebClientSha
           yield* capture.recordSend(payload);
           return { ok: true, channel: request.channel, ts };
         }),
-      update: (request) =>
-        Effect.gen(function* () {
-          const payload = decodePayload({
-            channel: request.channel,
-            ts: request.ts,
-            blocks: request.blocks,
-            ...(request.text === undefined ? {} : { text: request.text }),
-          });
-          yield* capture.recordEdit(payload);
-          return { ok: true, channel: request.channel, ts: request.ts };
-        }),
-    },
-  };
-};
+        update: (request) =>
+          Effect.gen(function* () {
+            const payload = decodePayload({
+              channel: request.channel,
+              ts: request.ts,
+              blocks: request.blocks,
+              ...(request.text === undefined ? {} : { text: request.text }),
+            });
+            yield* capture.recordEdit(payload);
+            return { ok: true, channel: request.channel, ts: request.ts };
+          }),
+      },
+      views: {
+        open: (request) =>
+          Effect.gen(function* () {
+            const view = yield* Schema.decodeUnknownEffect(Schema.JsonObject)(
+              jsonOf(request.view),
+            ).pipe(Effect.orDie);
+            yield* Ref.update(opened, (current) => [
+              ...current,
+              { trigger_id: request.trigger_id, view },
+            ]);
+            return { ok: true };
+          }),
+      },
+    };
+    return { client, opened };
+  });
 
 /** The text a reader sees in a Block Kit payload. */
 export const slackPayloadText = (payload: SlackPayload): string =>
@@ -147,9 +180,9 @@ export const mountSlack = <
       }),
     );
     const capture = yield* makeMessageCapture<SlackPayload>("slack", recorder);
-    const client = makeSlackFake(capture);
+    const fake = yield* makeSlackFake(capture);
     const target = makeSlackMessageTarget(
-      client,
+      fake.client,
       ref,
       options.replyInThread === undefined ? {} : { replyInThread: options.replyInThread },
     );
@@ -160,6 +193,20 @@ export const mountSlack = <
         target.fail(
           messageTargetError(reason, new Error(reason), MessageErrorCode.send, MessageRepair.send),
         ),
+      openModal: (request) =>
+        fake.client.views.open({ trigger_id: request.triggerId, view: request.view }).pipe(
+          Effect.asVoid,
+          Effect.mapError(
+            (cause) =>
+              new SlackHostError({
+                operation: "views.open",
+                message: "Slack modal could not be opened",
+                cause,
+                code: "slack/view",
+                repair: "Open the modal from a fresh interaction trigger and check views:write.",
+              }),
+          ),
+        ),
     });
     const base = SlackHost.layerFrom(host).pipe(
       Layer.provideMerge(MessageTarget.layerFrom(target)),
@@ -169,7 +216,7 @@ export const mountSlack = <
       SlackHost,
       SlackMessage,
       SlackSnapshot,
-      SlackActionPayload,
+      SlackInteractionPayload,
       Props,
       LayerR,
       LayerE
@@ -203,6 +250,7 @@ export const mountSlack = <
         Effect.map((payload) => (payload === undefined ? "" : slackPayloadText(payload))),
       ),
       acknowledged: Ref.get(acknowledged),
+      opened: Ref.get(fake.opened),
       dispatch: (interaction) =>
         dispatchSlack(recorder, mounted.root, target, acknowledged, interaction),
       click: (customId) =>
@@ -262,6 +310,7 @@ const dispatchSlack = (
         type: "block_actions",
         actions: [action],
         user: { id: "user-1", username: "tester" },
+        trigger_id: "trigger-1",
       },
       ack: Ref.set(acknowledged, true),
     };
