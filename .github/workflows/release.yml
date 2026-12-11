@@ -1,15 +1,20 @@
 name: Release
 
-# Publishes a stable v* tag to npm under `latest` and attaches package
-# tarballs to the GitHub Release. Each package needs release.yml as a trusted
-# publisher.
+# Publishes every package under packages/* at the tagged version with `latest`,
+# and attaches the tarballs to the GitHub Release. Each package needs
+# release.yml configured as a trusted publisher on npm.
 #
 #   git tag v0.0.1
 #   git push origin v0.0.1
+#
+# workflow_dispatch is a dry run: it audits, builds, and packs every package
+# without publishing. Real publishes only come from a v* tag so provenance
+# stays tied to the commit.
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -24,6 +29,8 @@ jobs:
     name: Publish release
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -40,23 +47,31 @@ jobs:
       - name: Test
         run: vpr test
 
+      - name: Audit package contract
+        run: vpx scripts/verify.ts --audit-only
+
       - name: Validate release
         id: release
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          if [[ "$version" == "$GITHUB_REF_NAME" ]]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} must start with v."
-            exit 1
-          fi
-          if [[ "$version" == *-* ]]; then
-            echo "::error::Release tags must be stable versions. Use the nightly workflow for prereleases."
-            exit 1
-          fi
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            version="$(node -p "require('./package.json').version")"
+          else
+            version="${GITHUB_REF_NAME#v}"
+            if [[ "$version" == "$GITHUB_REF_NAME" ]]; then
+              echo "::error::Tag ${GITHUB_REF_NAME} must start with v."
+              exit 1
+            fi
+            if [[ "$version" == *-* ]]; then
+              echo "::error::Release tags must be stable versions. Use the nightly workflow for prereleases."
+              exit 1
+            fi
 
-          git fetch origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::Tag ${GITHUB_REF_NAME} is not on main."
-            exit 1
+            git fetch origin main
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::Tag ${GITHUB_REF_NAME} is not on main."
+              exit 1
+            fi
           fi
 
           root_version="$(node -p "require('./package.json').version")"
@@ -73,13 +88,15 @@ jobs:
             fi
           done
 
-          for manifest in packages/*/package.json; do
-            name="$(node -p "require('./${manifest}').name")"
-            if ! npm view "$name" name >/dev/null 2>&1; then
-              echo "::error file=${manifest}::${name} is not on npm. Bootstrap it before a release."
-              exit 1
-            fi
-          done
+          if [[ "$DRY_RUN" != "true" ]]; then
+            for manifest in packages/*/package.json; do
+              name="$(node -p "require('./${manifest}').name")"
+              if ! npm view "$name" name >/dev/null 2>&1; then
+                echo "::error file=${manifest}::${name} is not on npm. Bootstrap it before a release."
+                exit 1
+              fi
+            done
+          fi
 
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -91,9 +108,27 @@ jobs:
       - name: Publish packages
         env:
           ARONA_TEMPLATE_PACKAGE_VERSION: ${{ steps.release.outputs.version }}
-        run: vpr publish:packages latest --skip-existing
+        run: |
+          set -euo pipefail
+          args=(latest --skip-existing)
+          if [[ "$DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+            echo "Dry run: every package is packed and planned; nothing is published."
+          fi
+          vpr publish:packages "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/publish.log"
+
+      - name: Report publish failures
+        if: failure()
+        run: |
+          if [[ -f "$RUNNER_TEMP/publish.log" ]]; then
+            echo "::group::publish log (last 80 lines)"
+            tail -n 80 "$RUNNER_TEMP/publish.log"
+            echo "::endgroup::"
+            echo "::error::Publishing failed. The report above names each package and its last error."
+          fi
 
       - name: Pack release tarballs
+        if: github.event_name == 'push'
         env:
           ARONA_TEMPLATE_PACKAGE_VERSION: ${{ steps.release.outputs.version }}
         run: |
@@ -103,6 +138,7 @@ jobs:
           done
 
       - name: Create GitHub release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

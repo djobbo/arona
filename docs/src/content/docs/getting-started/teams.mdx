@@ -1,0 +1,215 @@
+---
+title: Microsoft Teams
+description: Render Adaptive Cards and route adaptiveCard/action invokes back to a component.
+---
+
+Microsoft Teams renders Adaptive Cards. A card is only half a bot: Teams sends
+`adaptiveCard/action` invokes, needs stable action ids across edits, and expects
+a stale press to be rejected. `@arona/platform-teams` adds that lifecycle on top
+of the shared Arona host.
+
+The package ships a typed card vocabulary, an Adaptive Card serializer, an
+in-place edit target, invoke routing, and an Effect-native `TeamsTransport`.
+
+## Install
+
+```bash
+pnpm add @arona/platform-teams effect @arona/core
+```
+
+## Define a card
+
+```ts
+import {
+  Actions,
+  Card,
+  Fact,
+  FactSet,
+  Image,
+  Input,
+  Submit,
+  Text,
+  component,
+} from "@arona/platform-teams";
+import { UiSchema } from "effect/ui";
+import { Schema } from "effect";
+
+const AppMessage = UiSchema.TaggedEnum({ Pressed: {} });
+
+export const App = component({
+  name: "BuildStatus",
+  model: Schema.Struct({ count: Schema.Finite }),
+  message: AppMessage,
+}).make({
+  init: () => ({ count: 0 }),
+  update: { Pressed: ($) => $.evolve({ count: (n) => n + 1 }) },
+  view: (h, model) =>
+    Card(h, {
+      children: [
+        Text(h, `Retries: ${model.count}`),
+        FactSet(h, {
+          children: [Fact(h, { title: "Branch", children: ["main"] })],
+        }),
+        Image(h, { url: "https://example.com/logo.png", altText: "logo" }),
+        Input(h, { id: "comment", label: "Comment", multiline: true }),
+        Actions(h, {
+          children: [
+            Submit(h, {
+              actionId: "retry",
+              onSubmit: AppMessage.Pressed(),
+              children: ["Retry"],
+            }),
+          ],
+        }),
+      ],
+    }),
+});
+```
+
+`Text`, `FactSet`, `Image`, and `Input` are body elements. `Actions` owns
+card-level buttons; `Submit` renders `Action.Execute`, which Teams turns into an
+`adaptiveCard/action` invoke. A `Submit` with a `url` renders `Action.OpenUrl` at
+the same call site.
+
+## Mount and route
+
+`mountMessage` sends the card and returns the root. The invoke from your Bot
+Framework adapter goes through the same `interactionListener` as every other
+platform.
+
+```ts
+import {
+  makeTeamsInvokePayload,
+  mountMessage,
+  type TeamsConversationReference,
+} from "@arona/platform-teams";
+import {
+  decodeAdaptiveCardInvoke,
+  layer as teamsTransportLayer,
+} from "@arona/platform-teams/transport";
+import { NodeRuntime } from "@effect/platform-node";
+import { Config, Effect, Layer, Option, Redacted } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { App } from "./app";
+
+const Transport = teamsTransportLayer({
+  accessToken: Redacted.value(Effect.runSync(Config.Redacted("TEAMS_ACCESS_TOKEN"))),
+}).pipe(Layer.provide(FetchHttpClient.layer));
+
+const reference: TeamsConversationReference = {
+  activityId: "activity-inbound",
+  user: { id: "user-1" },
+  bot: { id: "bot-1" },
+  conversation: { id: "conversation-1", tenantId: "tenant-1" },
+  channelId: "msteams",
+  serviceUrl: "https://smba.trafficmanager.net/teams",
+};
+
+const program = Effect.gen(function* () {
+  const { root } = yield* mountMessage(reference, App, {});
+  // `invokeActivity` is the invoke your Bot Framework adapter received.
+  const invoke = decodeAdaptiveCardInvoke(invokeActivity);
+  if (Option.isSome(invoke)) {
+    yield* root.interactionListener(makeTeamsInvokePayload(invoke.value, Effect.void));
+  }
+});
+
+NodeRuntime.runMain(program.pipe(Effect.provide(Transport)));
+```
+
+`ack` is where your adapter writes the Bot Framework invoke response. Returning
+it stops Teams from retrying the action.
+
+## Bot Framework setup
+
+Arona renders and routes. It does not run the Bot Framework channel or validate
+Bot Framework JWTs. A production app supplies those around it:
+
+1. Create an Azure Bot resource and enable the Microsoft Teams channel. Keep the
+   Microsoft App ID and client secret.
+2. Expose `POST /api/messages` (or your equivalent) and point the Azure Bot
+   resource at it. Validate the inbound JWT and parse the activity with the Bot
+   Framework SDK, outside Arona.
+3. In the activity handler, branch on `activity.type === "invoke"` and
+   `activity.name === "adaptiveCard/action"`. Decode with
+   `decodeAdaptiveCardInvoke` and pass the action to `root.interactionListener`.
+4. Respond with HTTP 200 and a Bot Framework invoke response, for example
+   `{ "statusCode": 200, "type": "application/vnd.microsoft.activity.message", "value": "Done" }`.
+5. Add the bot to the Teams app manifest with the matching bot id and the
+   `personal`, `team`, or `groupChat` scopes you support.
+
+Build the reference from the inbound activity:
+
+```ts
+const reference: TeamsConversationReference = {
+  activityId: activity.id,
+  user: activity.from,
+  bot: activity.recipient,
+  conversation: activity.conversation,
+  channelId: activity.channelId,
+  serviceUrl: activity.serviceUrl,
+};
+```
+
+`serviceUrl` is per conversation, not global. Store the reference with the
+message so an edit after a restart targets the same conversation.
+
+## Action ids and stale presses
+
+Action ids are generated by the host. Without a resumable session they are the
+host-generated node ids. With a session they are
+`ar1.<session>.<version>.<key>`. An invoke whose session matches but whose
+version is older than the rendered message is reported as `"stale"` and never
+reaches `update`.
+
+The card id is a structural fingerprint of the rendered tree, so a repeated
+render of the same tree produces the same card id and the message target can
+skip a duplicate edit.
+
+## What Teams cannot render
+
+Adaptive Cards cannot represent every Arona node. The serializer skips unknown
+tags and records them in `unsupported`; the host also exposes `onUnsupported`.
+Build a tree with only the Teams vocabulary when the card must be exact.
+Otherwise the known parts still render.
+
+`Input` values arrive in the invoke's `action.data` alongside the action id, so
+a handler can read both.
+
+## Testing
+
+`@arona/platform-teams/testing` provides a deterministic `FakeTeamsTransport`,
+a conversation reference, and card helpers:
+
+```ts
+import { mountMessage } from "@arona/platform-teams";
+import {
+  FakeTeamsTransport,
+  actionIdsOf,
+  cardOf,
+  fakeConversationReference,
+  fakeInvoke,
+} from "@arona/platform-teams/testing";
+
+const transport = new FakeTeamsTransport();
+const { root } =
+  yield *
+  mountMessage(fakeConversationReference(), App, {}).pipe(
+    Effect.provideService(TeamsTransport, transport),
+  );
+
+const actionId = actionIdsOf(cardOf(transport.sent[0]?.activity))[0];
+if (actionId === undefined) throw new Error("The card has no action");
+const { payload } = fakeInvoke(actionId);
+yield * root.interactionListener(payload);
+```
+
+## Boundaries
+
+- The transport calls
+  `POST /v3/conversations/{id}/activities` and
+  `PUT /v3/conversations/{id}/activities/{activityId}`. Arona never reads,
+  caches, or refreshes credentials; you supply the access token.
+- The package does not validate Bot Framework JWTs.
+- Teams is an Adaptive Cards surface, not a Components V2 clone. See the
+  [platform parity matrix](../platform-parity/).

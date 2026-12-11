@@ -1,8 +1,26 @@
 import { Telemetry } from "@arona/core";
-import { AronaSlackClient, renderMessage, runtime } from "@arona/platform-slack";
+import {
+  AronaSlackClient,
+  renderMessage,
+  runtime,
+  SlackCommand,
+  SlackWebClient,
+} from "@arona/platform-slack";
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Layer, Stream } from "effect";
 import { App } from "./app";
+
+const ping = SlackCommand.make(
+  "ping",
+  { description: "Check that the bot is awake" },
+  ({ payload }) =>
+    Effect.gen(function* () {
+      const client = yield* SlackWebClient;
+      const channel = payload.body.channel_id;
+      if (channel === undefined) return;
+      yield* client.chat.postMessage({ channel, blocks: [], text: ":wave: pong" });
+    }),
+);
 
 const program = Effect.gen(function* () {
   const config = yield* Config.all({
@@ -27,6 +45,7 @@ const program = Effect.gen(function* () {
       AronaSlackClient.layerSocketMode({
         token: config.token,
         appToken: config.appToken,
+        commands: [ping],
       }).pipe(Layer.provide(runtime.node)),
     ),
   );

@@ -13,6 +13,53 @@ type Op = Data.TaggedEnum<{
 
 const Op = Data.taggedEnum<Op>();
 
+/**
+ * The fingerprint walk as it was first written: one character per step and
+ * `Object.keys(...).sort()` for every node. The shipped implementation must
+ * stay byte-identical to it while being cheaper per commit.
+ */
+const referenceMix = (hash: number, text: string): number => {
+  let next = hash;
+  for (let index = 0; index < text.length; index += 1) {
+    next ^= text.charCodeAt(index);
+    next = Math.imul(next, 0x01000193);
+  }
+  return next >>> 0;
+};
+
+const referenceValue = (value: unknown): string => {
+  if (value === undefined) return "undefined";
+  if (value === null) return "null";
+  const kind = typeof value;
+  if (kind === "string" || kind === "number" || kind === "boolean" || kind === "bigint") {
+    return `${kind}:${String(value)}`;
+  }
+  try {
+    return `json:${JSON.stringify(value)}`;
+  } catch {
+    return `object:${String(value)}`;
+  }
+};
+
+const referenceFingerprint = (nodes: ReadonlyArray<BotNode>): string => {
+  let hash = 0x811c9dc5;
+  for (const node of nodes) {
+    hash = referenceMix(hash, node.tag);
+    hash = referenceMix(hash, node.id);
+    hash = referenceMix(hash, node.text);
+    hash = referenceMix(hash, node.explicitCustomId ?? "");
+    hash = referenceMix(hash, node.customId ?? "");
+    for (const name of Object.keys(node.attrs).sort()) {
+      hash = referenceMix(hash, `a:${name}=${node.attrs[name] ?? ""}`);
+    }
+    for (const name of Object.keys(node.props).sort()) {
+      hash = referenceMix(hash, `p:${name}=${referenceValue(node.props[name])}`);
+    }
+    hash = referenceMix(hash, "|");
+  }
+  return hash.toString(16).padStart(8, "0");
+};
+
 const index = fc.nat({ max: 6 });
 const opArb: fc.Arbitrary<Op> = fc.oneof(
   fc.record({ parent: index, child: index }).map(Op.append),
@@ -131,6 +178,35 @@ describe("bot node tree invariants", () => {
   });
 });
 
+describe("tree walk", () => {
+  it("visits nodes in document order and concatenates text", () => {
+    const root = new BotNode("#root", "root");
+    const left = new BotNode("container", "left");
+    const leftText = new BotNode("#text", "left-a", true);
+    leftText.text = "a";
+    const nested = new BotNode("container", "left-b");
+    const nestedText = new BotNode("#text", "left-b-text", true);
+    nestedText.text = "b";
+    nested.append(nestedText);
+    const right = new BotNode("#text", "right", true);
+    right.text = "c";
+    root.append(left);
+    left.append(leftText);
+    left.append(nested);
+    root.append(right);
+
+    expect([...root.descendants()].map((node) => node.id)).toEqual([
+      "root",
+      "left",
+      "left-a",
+      "left-b",
+      "left-b-text",
+      "right",
+    ]);
+    expect(root.textContent()).toBe("abc");
+  });
+});
+
 describe("tree fingerprint", () => {
   const tree = () => {
     const root = new BotNode("#root", "root");
@@ -180,6 +256,31 @@ describe("tree fingerprint", () => {
     second.button.props = { style: "Primary", label: "Press" };
     expect(fingerprintNodes([...first.root.descendants()])).toBe(
       fingerprintNodes([...second.root.descendants()]),
+    );
+  });
+
+  it("keeps the established fingerprint for a fixture tree", () => {
+    const { root } = tree();
+    expect(fingerprintNodes([...root.descendants()])).toBe("e04b61ef");
+  });
+
+  it("matches the reference FNV walk over arbitrary text and props", () => {
+    fc.assert(
+      fc.property(fc.string(), fc.string(), fc.string(), (left, right, label) => {
+        const root = new BotNode("#root", "root");
+        const first = new BotNode("#text", "t1", true);
+        first.text = left;
+        const second = new BotNode("#text", "t2", true);
+        second.text = right;
+        const button = new BotNode("button", "b1");
+        button.props = { label, style: "Primary" };
+        button.customId = label;
+        root.append(first);
+        root.append(second);
+        root.append(button);
+        const nodes = [...root.descendants()];
+        expect(fingerprintNodes(nodes)).toBe(referenceFingerprint(nodes));
+      }),
     );
   });
 });

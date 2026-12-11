@@ -28,7 +28,7 @@ import {
 const TABLE = "arona_message_sessions";
 const MIGRATIONS_TABLE = "arona_sql_migrations";
 const COLUMNS =
-  "id, version, status, component, build, props, state, message_id, channel_id, guild_id, ephemeral, created_at, updated_at, expires_at, last_interaction_id";
+  "id, version, status, component, build, props, state, timers, message_id, channel_id, guild_id, ephemeral, created_at, updated_at, expires_at, last_interaction_id";
 
 const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS ${TABLE} (
   id TEXT PRIMARY KEY,
@@ -38,6 +38,7 @@ const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS ${TABLE} (
   build TEXT NOT NULL,
   props TEXT NOT NULL,
   state TEXT,
+  timers TEXT,
   message_id TEXT,
   channel_id TEXT,
   guild_id TEXT,
@@ -55,6 +56,7 @@ const CREATE_INDEXES = [
 
 const ADD_LEASE_OWNER = `ALTER TABLE ${TABLE} ADD COLUMN lease_owner TEXT`;
 const ADD_LEASE_UNTIL = `ALTER TABLE ${TABLE} ADD COLUMN lease_until INTEGER`;
+const ADD_TIMERS = `ALTER TABLE ${TABLE} ADD COLUMN timers TEXT`;
 
 const createSessions = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -70,9 +72,17 @@ const addLeases = Effect.gen(function* () {
   if (!names.has("lease_until")) yield* sql.unsafe(ADD_LEASE_UNTIL);
 });
 
+const addTimers = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const columns = yield* sql.unsafe<{ readonly name: string }>(`PRAGMA table_info(${TABLE})`);
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has("timers")) yield* sql.unsafe(ADD_TIMERS);
+});
+
 const sessionMigrations = Migrator.fromRecord({
   "1_message_sessions": createSessions,
   "2_session_leases": addLeases,
+  "3_session_timers": addTimers,
 });
 
 const runSessionMigrations = Migrator.make({});
@@ -85,6 +95,7 @@ interface Row {
   readonly build: string;
   readonly props: string;
   readonly state: string | null;
+  readonly timers: string | null;
   readonly message_id: string | null;
   readonly channel_id: string | null;
   readonly guild_id: string | null;
@@ -121,6 +132,8 @@ const rowToSession = (row: Row): Effect.Effect<MessageSession, SessionStoreError
     const props = yield* parseJson(row.props, "props");
     const state =
       row.state === null || row.state === "" ? undefined : yield* parseJson(row.state, "state");
+    const timers =
+      row.timers === null || row.timers === "" ? undefined : yield* parseJson(row.timers, "timers");
     return yield* Schema.decodeUnknownEffect(MessageSessionSchema)({
       id: row.id,
       version: row.version,
@@ -129,6 +142,7 @@ const rowToSession = (row: Row): Effect.Effect<MessageSession, SessionStoreError
       build: row.build,
       props,
       state,
+      timers,
       ...(message === undefined ? {} : { message }),
       ephemeral: row.ephemeral === 1,
       createdAt: row.created_at,
@@ -140,6 +154,9 @@ const rowToSession = (row: Row): Effect.Effect<MessageSession, SessionStoreError
 
 const encodedState = (session: MessageSession): string | null =>
   session.state === undefined ? null : JSON.stringify(session.state);
+
+const encodedTimers = (session: MessageSession): string | null =>
+  session.timers === undefined ? null : JSON.stringify(session.timers);
 
 const messageField = (session: MessageSession, key: "id" | "channelId" | "guildId"): unknown =>
   session.message?.[key] ?? null;
@@ -189,21 +206,40 @@ export const applySqlSessionSchema = (
     if (!names.has("lease_until")) {
       yield* run(client.unsafe(ADD_LEASE_UNTIL), "migrate");
     }
+    if (!names.has("timers")) {
+      yield* run(client.unsafe(ADD_TIMERS), "migrate");
+    }
   });
 
+/** How a dialect inserts-and-ignores a duplicate primary key. */
+export type SessionInsertIgnore = "insert-or-ignore" | "on-conflict-do-nothing";
+
+/** Dialect details the shared SQL store cannot infer from Effect SQL. */
+export interface SessionSqlOptions {
+  /**
+   * The no-op-on-conflict syntax. SQLite and D1 use `INSERT OR IGNORE`;
+   * PostgreSQL uses `ON CONFLICT (id) DO NOTHING`. Defaults to SQLite.
+   */
+  readonly insertIgnore?: SessionInsertIgnore | undefined;
+}
+
 /**
- * The session store for a SQLite-compatible Effect SQL client.
+ * The session store for a SQL-compatible Effect SQL client.
  *
- * SQLite and D1 share the same compiler and placeholders, so both stores get
- * the same compare-and-swap, pagination and lease rules from this one
- * implementation.
+ * SQLite, D1 and PostgreSQL share compare-and-swap, pagination and lease rules
+ * from this one implementation. Every statement is a dialect-agnostic tagged
+ * template, so the client's compiler chooses `?` or `$n` placeholders.
  */
 export const sqlSessionStore = (
   client: SqlClient.SqlClient,
   clock: () => number = nowMillis,
+  options: SessionSqlOptions = {},
 ): StrongMessageSessionStore => {
   const getRow = (id: string): Effect.Effect<Option.Option<MessageSession>, SessionStoreError> =>
-    run(client.unsafe<Row>(`SELECT ${COLUMNS} FROM ${TABLE} WHERE id = ?`, [id]), "get").pipe(
+    run(
+      client<Row>`SELECT ${client.unsafe(COLUMNS)} FROM ${client(TABLE)} WHERE id = ${id}`,
+      "get",
+    ).pipe(
       Effect.flatMap((rows) =>
         rows[0] === undefined ? Effect.succeedNone : rowToSession(rows[0]).pipe(Effect.asSome),
       ),
@@ -244,6 +280,7 @@ export const sqlSessionStore = (
         build = ${next.build},
         props = ${JSON.stringify(next.props ?? null)},
         state = ${encodedState(next)},
+        timers = ${encodedTimers(next)},
         message_id = ${messageField(next, "id")},
         channel_id = ${messageField(next, "channelId")},
         guild_id = ${messageField(next, "guildId")},
@@ -257,29 +294,41 @@ export const sqlSessionStore = (
     consistency: "strong",
     create: (session) =>
       Effect.gen(function* () {
+        const row = client`
+          VALUES (
+            ${session.id},
+            ${session.version},
+            ${session.status},
+            ${session.component},
+            ${session.build},
+            ${JSON.stringify(session.props ?? null)},
+            ${encodedState(session)},
+            ${encodedTimers(session)},
+            ${messageField(session, "id")},
+            ${messageField(session, "channelId")},
+            ${messageField(session, "guildId")},
+            ${session.ephemeral ? 1 : 0},
+            ${session.createdAt},
+            ${session.updatedAt},
+            ${optional(session.expiresAt)},
+            ${optional(session.lastInteractionId)}
+          )
+        `;
         const inserted = yield* run(
-          client`
-            INSERT OR IGNORE INTO ${client(TABLE)}
-              (${client.unsafe(COLUMNS)})
-            VALUES (
-              ${session.id},
-              ${session.version},
-              ${session.status},
-              ${session.component},
-              ${session.build},
-              ${JSON.stringify(session.props ?? null)},
-              ${encodedState(session)},
-              ${messageField(session, "id")},
-              ${messageField(session, "channelId")},
-              ${messageField(session, "guildId")},
-              ${session.ephemeral ? 1 : 0},
-              ${session.createdAt},
-              ${session.updatedAt},
-              ${optional(session.expiresAt)},
-              ${optional(session.lastInteractionId)}
-            )
-            RETURNING id
-          `,
+          options.insertIgnore === "on-conflict-do-nothing"
+            ? client`
+                INSERT INTO ${client(TABLE)}
+                  (${client.unsafe(COLUMNS)})
+                ${row}
+                ON CONFLICT (id) DO NOTHING
+                RETURNING id
+              `
+            : client`
+                INSERT OR IGNORE INTO ${client(TABLE)}
+                  (${client.unsafe(COLUMNS)})
+                ${row}
+                RETURNING id
+              `,
           "create",
         );
         if (inserted.length === 0) {
@@ -389,10 +438,9 @@ export const sqlSessionStore = (
 
     findByMessage: (messageId) =>
       run(
-        client.unsafe<{ readonly id: string }>(
-          `SELECT id FROM ${TABLE} WHERE message_id = ? LIMIT 1`,
-          [messageId],
-        ),
+        client<{ readonly id: string }>`
+          SELECT id FROM ${client(TABLE)} WHERE message_id = ${messageId} LIMIT 1
+        `,
         "findByMessage",
       ).pipe(Effect.map((rows) => Option.fromNullishOr(rows[0]?.id))),
 
@@ -417,14 +465,13 @@ export const sqlSessionStore = (
         const limit = sessionPageLimit(options.limit);
         const after = options.cursor ?? "";
         const rows = yield* run(
-          client.unsafe<{ readonly id: string }>(
-            `SELECT id FROM ${TABLE}
-               WHERE (status = 'closed' OR (expires_at IS NOT NULL AND expires_at <= ?))
-                 AND id > ?
-               ORDER BY id
-               LIMIT ?`,
-            [now, after, limit],
-          ),
+          client<{ readonly id: string }>`
+            SELECT id FROM ${client(TABLE)}
+              WHERE (status = 'closed' OR (expires_at IS NOT NULL AND expires_at <= ${now}))
+                AND id > ${after}
+              ORDER BY id
+              LIMIT ${limit}
+          `,
           "sweep",
         );
         const ids = rows.map((row) => row.id);
@@ -446,14 +493,13 @@ export const sqlSessionStore = (
         const limit = sessionPageLimit(options.limit);
         const after = options.cursor ?? "";
         return run(
-          client.unsafe<Row>(
-            `SELECT ${COLUMNS} FROM ${TABLE}
-               WHERE status != 'closed' AND (expires_at IS NULL OR expires_at > ?)
-                 AND id > ?
-               ORDER BY id
-               LIMIT ?`,
-            [clock(), after, limit],
-          ),
+          client<Row>`
+            SELECT ${client.unsafe(COLUMNS)} FROM ${client(TABLE)}
+              WHERE status != 'closed' AND (expires_at IS NULL OR expires_at > ${clock()})
+                AND id > ${after}
+              ORDER BY id
+              LIMIT ${limit}
+          `,
           "listActive",
         ).pipe(
           Effect.flatMap((rows) =>

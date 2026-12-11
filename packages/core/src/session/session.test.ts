@@ -162,6 +162,34 @@ describe("MessageSessionStore", () => {
     }),
   );
 
+  it.live("keeps paged ids sorted after writes invalidate the cache", () =>
+    Effect.gen(function* () {
+      const store = yield* MemoryStore.make(() => 5_000);
+      for (const id of ["b", "d", "f"]) yield* store.create(session(id));
+
+      const first = yield* store.listActive({ limit: 2 });
+      expect(first.sessions.map((entry) => entry.id)).toEqual(["b", "d"]);
+      expect(first.cursor).toBe("d");
+
+      // Insert before the cursor after the id list was cached.
+      yield* store.create(session("a"));
+      yield* store.create(session("c"));
+
+      const second = yield* store.listActive({ limit: 2, cursor: first.cursor });
+      expect(second.sessions.map((entry) => entry.id)).toEqual(["f"]);
+
+      yield* store.close("d");
+      yield* store.close("f");
+      const swept = yield* store.sweep(10_000, { limit: 10 });
+      expect(swept.removed).toBe(2);
+      expect((yield* store.listActive({ limit: 10 })).sessions.map((entry) => entry.id)).toEqual([
+        "a",
+        "b",
+        "c",
+      ]);
+    }),
+  );
+
   it.effect("rejects a write when the caller does not hold the lease", () =>
     Effect.gen(function* () {
       const store = yield* MemoryStore.make(() => 5_000);

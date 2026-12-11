@@ -3,8 +3,16 @@ import { Data, Effect, Layer } from "effect";
 import { describe, expect, it, vi } from "@effect/vitest";
 import { SlackHost } from "./index";
 import { makeSlackMessageTarget, MessageTarget } from "./target";
-import { FakeSlackClient, fakeAction, messageRef } from "../testing";
+import {
+  FakeSlackClient,
+  fakeAction,
+  fakeOptions,
+  fakeViewClosed,
+  fakeViewSubmission,
+  messageRef,
+} from "../testing";
 import { Host } from "../vocabulary";
+import type { SlackModalView } from "../types";
 
 type InteractionMessage = Data.TaggedEnum<{ Clicked: {} }>;
 
@@ -105,6 +113,137 @@ describe("SlackHost", () => {
 
     expect(host.handles(button.customId as string)).toBe(false);
   });
+
+  it.live("routes select changes to the change handler", () =>
+    Effect.gen(function* () {
+      const host = new SlackHost({ prefix: "test" });
+      const actions = host.createElement("actions");
+      const select = host.createElement("select");
+      host.setAttr(select, "actionId", "character");
+      const message = InteractionMessage.Clicked();
+      const dispatch = vi.fn(() => true);
+      host.setEvents(select, { change: message }, dispatch, {});
+      host.insertBefore(actions, select, undefined);
+      host.insertBefore(host.container, actions, undefined);
+      host.commit();
+
+      expect(host.handles("character")).toBe(true);
+
+      const { payload, acks } = fakeAction("character", "static_select");
+      expect(yield* host.dispatchInteraction(payload)).toBe(true);
+      expect(dispatch).toHaveBeenCalledWith("change", message, payload);
+      expect(acks).toHaveLength(1);
+    }),
+  );
+
+  it.effect("opens a modal rendered by an interaction handler", () =>
+    Effect.gen(function* () {
+      const opened: Array<{ triggerId: string; view: SlackModalView }> = [];
+      const host = new SlackHost({
+        prefix: "test",
+        openModal: (request) =>
+          Effect.sync(() => {
+            opened.push({ triggerId: request.triggerId, view: request.view });
+          }),
+      });
+      const button = host.createElement("button");
+      host.insertBefore(button, host.createText("Edit"), undefined);
+      const dispatch = () => {
+        const modal = host.createElement("modal");
+        host.setAttr(modal, "title", "Edit profile");
+        const input = host.createElement("input");
+        host.setAttr(input, "label", "Name");
+        const textInput = host.createElement("textInput");
+        host.insertBefore(input, textInput, undefined);
+        host.insertBefore(modal, input, undefined);
+        host.insertBefore(host.container, modal, undefined);
+        host.commit();
+        return true;
+      };
+      host.setEvents(button, { click: InteractionMessage.Clicked() }, dispatch, {});
+      host.insertBefore(host.container, button, undefined);
+      host.commit();
+
+      const { payload, acks } = fakeAction(button.customId as string);
+      expect(yield* host.dispatchInteraction(payload)).toBe(true);
+      expect(acks).toHaveLength(1);
+      expect(opened).toHaveLength(1);
+      expect(opened[0]?.triggerId).toBe("trigger-1");
+      expect(opened[0]?.view).toMatchObject({
+        type: "modal",
+        title: { text: "Edit profile" },
+        blocks: [{ type: "input", label: { text: "Name" } }],
+      });
+    }),
+  );
+
+  it.live("routes a modal submission with its values", () =>
+    Effect.gen(function* () {
+      const host = new SlackHost({ prefix: "test" });
+      const modal = host.createElement("modal");
+      host.setAttr(modal, "title", "Profile");
+      const message = InteractionMessage.Clicked();
+      const dispatch = vi.fn(() => true);
+      host.setEvents(modal, { submit: message }, dispatch, {});
+      host.insertBefore(host.container, modal, undefined);
+      host.commit();
+
+      const callbackId = modal.customId as string;
+      expect(host.handles(callbackId)).toBe(true);
+
+      const { payload, acks } = fakeViewSubmission(callbackId, {
+        "input-1": { name: { type: "plain_text_input", value: "Ada" } },
+      });
+      expect(yield* host.dispatchInteraction(payload)).toBe(true);
+      expect(acks).toHaveLength(1);
+      expect(dispatch).toHaveBeenCalledWith(
+        "submit",
+        message,
+        expect.objectContaining({
+          payload,
+          values: { name: { type: "plain_text_input", value: "Ada" } },
+        }),
+      );
+    }),
+  );
+  it.live("routes external-select options to the options handler", () =>
+    Effect.gen(function* () {
+      const host = new SlackHost({ prefix: "test" });
+      const actions = host.createElement("actions");
+      const select = host.createElement("externalSelect");
+      host.setAttr(select, "actionId", "city");
+      const message = InteractionMessage.Clicked();
+      const dispatch = vi.fn(() => true);
+      host.setEvents(select, { options: message }, dispatch, {});
+      host.insertBefore(actions, select, undefined);
+      host.insertBefore(host.container, actions, undefined);
+      host.commit();
+
+      const { payload, acks } = fakeOptions("city", "lon");
+      expect(yield* host.dispatchInteraction(payload)).toBe(true);
+      expect(acks).toHaveLength(1);
+      expect(dispatch).toHaveBeenCalledWith("options", message, payload);
+    }),
+  );
+
+  it.live("routes a modal close to the close handler", () =>
+    Effect.gen(function* () {
+      const host = new SlackHost({ prefix: "test" });
+      const modal = host.createElement("modal");
+      host.setAttr(modal, "title", "Profile");
+      const message = InteractionMessage.Clicked();
+      const dispatch = vi.fn(() => true);
+      host.setEvents(modal, { close: message }, dispatch, {});
+      host.insertBefore(host.container, modal, undefined);
+      host.commit();
+
+      const callbackId = modal.customId as string;
+      const { payload, acks } = fakeViewClosed(callbackId);
+      expect(yield* host.dispatchInteraction(payload)).toBe(true);
+      expect(acks).toHaveLength(1);
+      expect(dispatch).toHaveBeenCalledWith("close", message, { payload });
+    }),
+  );
 });
 
 describe("Slack layers", () => {

@@ -84,12 +84,29 @@ export class BotNode {
   /** The text of this node and its text children. */
   textContent(): string {
     if (this.isText) return this.text;
-    return this.children.map((child) => child.textContent()).join("");
+    let out = "";
+    for (const child of this.children) out += child.textContent();
+    return out;
   }
 
+  /**
+   * Every node below this one, in pre-order.
+   *
+   * The visit uses an explicit stack: one generator per node made a commit walk
+   * allocate a generator chain as deep as the tree. Pushing children in reverse
+   * keeps the same document order.
+   */
   *descendants(): Generator<BotNode> {
-    yield this;
-    for (const child of this.children) yield* child.descendants();
+    const stack: Array<BotNode> = [this];
+    while (stack.length > 0) {
+      const node = stack.pop();
+      if (node === undefined) continue;
+      yield node;
+      for (let index = node.children.length - 1; index >= 0; index--) {
+        const child = node.children[index];
+        if (child !== undefined) stack.push(child);
+      }
+    }
   }
 }
 
@@ -102,10 +119,15 @@ const FNV_PRIME = 0x01000193;
 
 const mixText = (hash: number, text: string): number => {
   let next = hash;
-  for (let index = 0; index < text.length; index += 1) {
-    next ^= text.charCodeAt(index);
-    next = Math.imul(next, FNV_PRIME);
+  const length = text.length;
+  let index = 0;
+  // Two characters per step: the hash is a serial multiply chain, and one
+  // branch per character was the dominant cost on long ids and text.
+  for (; index + 1 < length; index += 2) {
+    next = Math.imul(next ^ text.charCodeAt(index), FNV_PRIME);
+    next = Math.imul(next ^ text.charCodeAt(index + 1), FNV_PRIME);
   }
+  if (index < length) next = Math.imul(next ^ text.charCodeAt(index), FNV_PRIME);
   return next >>> 0;
 };
 
@@ -134,16 +156,26 @@ const stableValue = (value: unknown): string => {
  */
 export const fingerprintNodes = (nodes: ReadonlyArray<BotNode>): string => {
   let hash = FNV_OFFSET;
-  for (const node of nodes) {
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index];
+    if (node === undefined) continue;
     hash = mixText(hash, node.tag);
     hash = mixText(hash, node.id);
     hash = mixText(hash, node.text);
     hash = mixText(hash, node.explicitCustomId ?? "");
     hash = mixText(hash, node.customId ?? "");
-    for (const name of Object.keys(node.attrs).sort()) {
+    const attrNames = Object.keys(node.attrs);
+    if (attrNames.length > 1) attrNames.sort();
+    for (let position = 0; position < attrNames.length; position++) {
+      const name = attrNames[position];
+      if (name === undefined) continue;
       hash = mixText(hash, `a:${name}=${node.attrs[name] ?? ""}`);
     }
-    for (const name of Object.keys(node.props).sort()) {
+    const propNames = Object.keys(node.props);
+    if (propNames.length > 1) propNames.sort();
+    for (let position = 0; position < propNames.length; position++) {
+      const name = propNames[position];
+      if (name === undefined) continue;
       hash = mixText(hash, `p:${name}=${stableValue(node.props[name])}`);
     }
     hash = mixText(hash, "|");

@@ -351,7 +351,7 @@ const exercise = (
             }
           }),
         advance: (op) =>
-          Effect.gen(function* () {
+          Effect.sync(() => {
             clock.now += op.ms;
           }),
       });

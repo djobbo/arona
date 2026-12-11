@@ -25,6 +25,7 @@ import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry"
 import { CodedErrorFields } from "../error";
 import type { AnyComponent } from "../component";
 import type { HostSession } from "../host";
+import type { TimersShape } from "./timers";
 
 /** The renderer could not be mounted or its first target message failed. */
 export class MessageMountError extends Schema.TaggedError<
@@ -139,6 +140,8 @@ export interface MountBotMessageOptions<
   readonly state?: Renderer.State | undefined;
   /** Binds the root and host to a resumable message session. */
   readonly session?: RootSession | undefined;
+  /** Durable timers attached to this mounted component, for inspection. */
+  readonly timers?: TimersShape | undefined;
   /** Sends a historical state to the platform message for time travel. */
   readonly paint?:
     | ((
@@ -278,17 +281,28 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
         target,
         client,
         interaction: onInteraction,
+        // Timer declarations are typed by the platform component, but
+        // `AnyComponent` erases `Msg` here. The component's own message
+        // Schema is the authority, so validate before dispatching.
+        send: (message) => {
+          if (!Schema.is(options.component.message)(message)) return false;
+          rendered.send(message);
+          return true;
+        },
+        ...(options.timers === undefined ? {} : { timers: options.timers }),
         snapshot: rendered.snapshot,
         ...(isCommittable(host) ? { refresh: () => host.commit() } : {}),
         ...(options.session === undefined ? {} : { session: options.session }),
       });
 
       if (controllables.enabled) {
+        const timers = options.timers;
         const unregister = controllables.register(
           toControllable(rendered, {
             pause: () => root.pause(),
             resume: () => root.resume(),
             paint: options.paint,
+            ...(timers === undefined ? {} : { timers: () => timers.pending() }),
           }),
         );
         yield* Scope.addFinalizer(scope, Effect.sync(unregister));

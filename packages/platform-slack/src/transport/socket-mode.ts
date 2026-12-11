@@ -8,6 +8,7 @@ import {
   Exit,
   Layer,
   Option,
+  Predicate,
   Queue,
   Redacted,
   Ref,
@@ -18,8 +19,22 @@ import {
 import * as HttpClient from "effect/http/HttpClient";
 import * as Socket from "effect/socket/Socket";
 import { SlackError, slackError } from "./errors";
-import { SlackActionBodySchema, SlackEnvelopeSchema, SlackEventSchema } from "./schema";
-import type { SlackActionPayload, SlackEvent, SlackMessageEvent } from "./types";
+import {
+  SlackBlockActionBodySchema,
+  SlackBlockSuggestionBodySchema,
+  SlackCommandBodySchema,
+  SlackEnvelopeSchema,
+  SlackEventSchema,
+  SlackViewClosedBodySchema,
+  SlackViewSubmissionBodySchema,
+} from "./schema";
+import {
+  SlackCommandPayload,
+  SlackOptionsPayload,
+  SlackViewClosedPayload,
+  SlackViewSubmissionPayload,
+} from "./types";
+import type { SlackEvent, SlackInteractionPayload, SlackMessageEvent } from "./types";
 import { makeSlackApi, SlackTimeout, type SlackApiShape } from "./web-api";
 
 export interface SocketModeOptions {
@@ -42,7 +57,7 @@ export interface SocketModeClientShape {
   /** Message events, filtered from `events`. */
   readonly messages: Stream.Stream<SlackMessageEvent>;
   /** Block actions waiting for an acknowledgement and a handler. */
-  readonly interactions: Stream.Stream<SlackActionPayload>;
+  readonly interactions: Stream.Stream<SlackInteractionPayload>;
   /** Connects and resolves when Slack sends `hello`. Idempotent. */
   readonly start: Effect.Effect<void, SlackError>;
   /** Closes the connection. Idempotent. */
@@ -55,8 +70,52 @@ const decodeEnvelope = (text: string): typeof SlackEnvelopeSchema.Type | undefin
 const decodeEvent = (value: unknown): SlackEvent | undefined =>
   Option.getOrUndefined(Schema.decodeUnknownOption(SlackEventSchema)(value));
 
-const decodeActionBody = (value: unknown): typeof SlackActionBodySchema.Type | undefined =>
-  Option.getOrUndefined(Schema.decodeUnknownOption(SlackActionBodySchema)(value));
+const decodeCommand = (value: unknown): typeof SlackCommandBodySchema.Type | undefined =>
+  Option.getOrUndefined(Schema.decodeUnknownOption(SlackCommandBodySchema)(value));
+
+/**
+ * Decodes an interactive payload envelope.
+ *
+ * Slack labels the wire type on the body, so the tag is read from a decoded
+ * Schema union rather than by comparing strings in the transport.
+ */
+const decodeInteraction = (
+  value: unknown,
+):
+  | {
+      readonly kind: "action";
+      readonly body: typeof SlackBlockActionBodySchema.Type;
+    }
+  | {
+      readonly kind: "view_submission";
+      readonly body: typeof SlackViewSubmissionBodySchema.Type;
+    }
+  | {
+      readonly kind: "view_closed";
+      readonly body: typeof SlackViewClosedBodySchema.Type;
+    }
+  | {
+      readonly kind: "options";
+      readonly body: typeof SlackBlockSuggestionBodySchema.Type;
+    }
+  | undefined => {
+  const action = Option.getOrUndefined(
+    Schema.decodeUnknownOption(SlackBlockActionBodySchema)(value),
+  );
+  if (action !== undefined) return { kind: "action", body: action };
+  const submitted = Option.getOrUndefined(
+    Schema.decodeUnknownOption(SlackViewSubmissionBodySchema)(value),
+  );
+  if (submitted !== undefined) return { kind: "view_submission", body: submitted };
+  const closed = Option.getOrUndefined(
+    Schema.decodeUnknownOption(SlackViewClosedBodySchema)(value),
+  );
+  if (closed !== undefined) return { kind: "view_closed", body: closed };
+  const options = Option.getOrUndefined(
+    Schema.decodeUnknownOption(SlackBlockSuggestionBodySchema)(value),
+  );
+  return options === undefined ? undefined : { kind: "options", body: options };
+};
 
 const isMessageEvent = (event: SlackEvent): event is SlackMessageEvent =>
   event.type === "message" &&
@@ -83,13 +142,11 @@ const ackFrame = (
         ),
       );
 
-type FrameOutcome = "ignore" | "refresh";
-
 const handleFrame = Effect.fnUntraced(function* (
   text: string,
   writer: Socket.Writer,
   events: EventHub<SlackEvent>,
-  interactions: EventHub<SlackActionPayload>,
+  interactions: EventHub<SlackInteractionPayload>,
   ready: Deferred.Deferred<void, SlackError>,
   resetAttempts: Effect.Effect<void>,
 ) {
@@ -132,27 +189,80 @@ const handleFrame = Effect.fnUntraced(function* (
   }
 
   if (envelope.type === "interactive") {
-    const body = decodeActionBody(envelope.payload);
-    if (body === undefined || body.type !== "block_actions") {
+    const interaction = decodeInteraction(envelope.payload);
+    if (interaction === undefined) {
       yield* ackFrame(writer, envelope.envelope_id);
       return "ignore";
     }
-    const action = body.actions?.[0];
-    if (action === undefined) {
-      yield* ackFrame(writer, envelope.envelope_id);
+
+    if (interaction.kind === "action") {
+      const action = interaction.body.actions?.[0];
+      if (action === undefined) {
+        yield* ackFrame(writer, envelope.envelope_id);
+        return "ignore";
+      }
+      yield* interactions.publish({
+        action,
+        body: interaction.body,
+        payload: action,
+        ack: ackFrame(writer, envelope.envelope_id),
+      });
       return "ignore";
     }
-    yield* interactions.publish({
-      action,
-      body,
-      payload: action,
-      ack: ackFrame(writer, envelope.envelope_id),
-    });
+
+    if (interaction.kind === "view_submission") {
+      yield* interactions.publish(
+        new SlackViewSubmissionPayload({
+          body: interaction.body,
+          payload: interaction.body.view ?? {},
+          ack: ackFrame(writer, envelope.envelope_id),
+        }),
+      );
+      return "ignore";
+    }
+
+    if (interaction.kind === "view_closed") {
+      yield* interactions.publish(
+        new SlackViewClosedPayload({
+          body: interaction.body,
+          payload: interaction.body.view ?? {},
+          ack: ackFrame(writer, envelope.envelope_id),
+        }),
+      );
+      return "ignore";
+    }
+
+    yield* interactions.publish(
+      new SlackOptionsPayload({
+        body: interaction.body,
+        ack: ackFrame(writer, envelope.envelope_id),
+      }),
+    );
     return "ignore";
   }
 
-  // Slash commands, shortcuts and view interactions are acknowledged so
-  // Slack does not retry them. The adapter only routes block actions today.
+  if (envelope.type === "slash_commands") {
+    const command = decodeCommand(
+      Predicate.isObject(envelope.payload)
+        ? { ...envelope.payload, type: "slash_command" }
+        : envelope.payload,
+    );
+    if (command === undefined) {
+      yield* ackFrame(writer, envelope.envelope_id);
+      return "ignore";
+    }
+    const payload = new SlackCommandPayload({
+      command: command.command,
+      text: command.text,
+      body: command,
+      ack: ackFrame(writer, envelope.envelope_id),
+    });
+    yield* interactions.publish(payload);
+    return "ignore";
+  }
+
+  // Shortcuts and unreadable frames are acknowledged so Slack does not retry
+  // them. Arona only routes block actions, views and commands today.
   yield* ackFrame(writer, envelope.envelope_id);
   return "ignore";
 });
@@ -200,7 +310,7 @@ export class SocketModeClient extends Context.Service<SocketModeClient, SocketMo
         });
 
         const eventBusRef = yield* Ref.make<EventHub<SlackEvent> | undefined>(undefined);
-        const interactionBusRef = yield* Ref.make<EventHub<SlackActionPayload> | undefined>(
+        const interactionBusRef = yield* Ref.make<EventHub<SlackInteractionPayload> | undefined>(
           undefined,
         );
         const controller = yield* Ref.make<Scope.Closeable | undefined>(undefined);
@@ -248,7 +358,7 @@ export class SocketModeClient extends Context.Service<SocketModeClient, SocketMo
           signal: Deferred.Deferred<void, SlackError>,
           retiring: Ref.Ref<boolean>,
           eventBus: EventHub<SlackEvent>,
-          interactionBus: EventHub<SlackActionPayload>,
+          interactionBus: EventHub<SlackInteractionPayload>,
           refresh: Queue.Queue<void>,
         ): Effect.Effect<void, SlackError> =>
           Effect.gen(function* () {
@@ -314,7 +424,7 @@ export class SocketModeClient extends Context.Service<SocketModeClient, SocketMo
           signal: Deferred.Deferred<void, SlackError>,
           retiring: Ref.Ref<boolean>,
           eventBus: EventHub<SlackEvent>,
-          interactionBus: EventHub<SlackActionPayload>,
+          interactionBus: EventHub<SlackInteractionPayload>,
           refresh: Queue.Queue<void>,
         ): Effect.Effect<void> =>
           consumeConnection(signal, retiring, eventBus, interactionBus, refresh).pipe(
@@ -356,7 +466,7 @@ export class SocketModeClient extends Context.Service<SocketModeClient, SocketMo
           scope: Scope.Scope,
           signal: Deferred.Deferred<void, SlackError>,
           eventBus: EventHub<SlackEvent>,
-          interactionBus: EventHub<SlackActionPayload>,
+          interactionBus: EventHub<SlackInteractionPayload>,
           refresh: Queue.Queue<void>,
         ): Effect.Effect<void, SlackError> =>
           Effect.gen(function* () {
@@ -399,7 +509,7 @@ export class SocketModeClient extends Context.Service<SocketModeClient, SocketMo
           const eventBus = yield* makeEventHub<SlackEvent>({
             capacity: 1_024,
           }).pipe(Effect.provideService(Scope.Scope, scope));
-          const interactionBus = yield* makeEventHub<SlackActionPayload>({
+          const interactionBus = yield* makeEventHub<SlackInteractionPayload>({
             capacity: Number.POSITIVE_INFINITY,
           }).pipe(Effect.provideService(Scope.Scope, scope));
 

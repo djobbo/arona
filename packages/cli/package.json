@@ -1,0 +1,61 @@
+{
+  "name": "@arona/cli",
+  "version": "0.0.3",
+  "description": "One command to create, run, preview, diagnose and deploy an Arona bot",
+  "keywords": [
+    "arona",
+    "cli",
+    "devtools",
+    "discord",
+    "effect",
+    "scaffold",
+    "slack"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/djobbo/arona.git"
+  },
+  "bin": {
+    "arona": "bin/arona.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "templates"
+  ],
+  "type": "module",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "vp pack && vpx scripts/copy-templates.ts",
+    "dev": "vp pack --watch",
+    "test": "vp test",
+    "check:types": "effect-tsgo tsrs --noEmit",
+    "check:lint": "effect-tsgo vp lint",
+    "prepublishOnly": "vpx scripts/copy-templates.ts"
+  },
+  "dependencies": {
+    "@arona/devtools": "workspace:*",
+    "@arona/platform-discord": "workspace:*",
+    "@arona/platform-slack": "workspace:*",
+    "@effect/platform-node": "catalog:",
+    "@effect/ui-devtools": "catalog:",
+    "dotenv": "catalog:",
+    "effect": "catalog:",
+    "vite": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+  }
+}

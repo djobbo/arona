@@ -3,24 +3,28 @@ title: Installation
 description: Requirements, scaffolding, environment variables, and the first run.
 ---
 
-Arona needs Node.js and a package manager. The CLI creates a working bot from a
-template.
+Arona needs Node.js and a package manager. The `arona` CLI creates a working
+bot from a template, starts it, and diagnoses the usual setup mistakes.
 
 ## Requirements
 
 - Node.js `^22.18.0`, `^24.11.0`, or `>=26.0.0`.
 - pnpm, npm, yarn, or bun.
-- A Discord application, a Slack app, or both. The next two pages create them.
+- A Discord application, a Slack app, a Microsoft Teams bot, or a combination.
+  The platform pages create them.
+
+For the shortest path, see [First five minutes](../first-five-minutes/). This
+page is the reference for requirements, templates, and environment variables.
 
 ## Create the app
 
-Run the scaffolding CLI:
+Run the CLI:
 
 ```bash
-pnpm create arona-app my-bot
+npx @arona/cli create my-bot
 ```
 
-The CLI asks three questions:
+It asks three questions:
 
 1. Project name. It must not exist yet.
 2. Template.
@@ -28,7 +32,7 @@ The CLI asks three questions:
 
 Templates:
 
-- `default`: a Discord bot with one command and a telemetry layer.
+- `default`: a Discord bot with one command, telemetry, and DevTools wired.
 - `counter`: the smallest bot, one slash command and one button.
 - `simple`: selects, modals, and form fields.
 - `rick-and-morty`: an API-backed command with a character browser.
@@ -36,15 +40,28 @@ Templates:
 - `serverless`: HTTP interactions for a serverless runtime.
 - `alchemy`: a Discord Worker deployed with Alchemy.
 
-Then install and start:
+Then start everything with one command:
 
 ```bash
 cd my-bot
-pnpm install
-pnpm dev
+arona dev
 ```
 
-`pnpm dev` builds with Vite+ and watches the source.
+`arona dev` starts the bot in watch mode, the DevTools server and viewer, and
+sets `ARONA_DEVTOOLS_URL` for the bot. It prints the DevTools and MCP URLs and
+stops all of it on Ctrl-C. The scaffold installs `@arona/cli` as a dev
+dependency, so the `arona` binary is available to the project's scripts and
+`pnpm dev` runs the same command. Install it globally with
+`npm install -g @arona/cli` if you want the bare `arona` command in any
+directory.
+
+Run `arona doctor` whenever a token or permission looks wrong. It names the
+missing env var or permission and the exact command that fixes it. Use
+`arona doctor --online` to validate tokens and install scopes against Discord
+or Slack.
+
+Older scripts that call `pnpm create arona-app` still work: that package prints
+a notice and delegates to `arona create`.
 
 ## Environment variables
 
@@ -63,6 +80,12 @@ Slack:
 - `SLACK_BOT_TOKEN`: the bot token, starts with `xoxb-`.
 - `SLACK_APP_TOKEN`: the app-level token for Socket Mode, starts with `xapp-`.
 
+Microsoft Teams:
+
+- `TEAMS_ACCESS_TOKEN`: the Bot Framework access token the transport uses for
+  send and edit. The Teams guide owns the Azure Bot and JWT setup; Arona does
+  not read or refresh the token.
+
 ## Project layout
 
 A scaffolded app is small:
@@ -78,11 +101,21 @@ my-bot/
     index.ts     the client and the command
 ```
 
-The `default` template splits the component into `counter.ts` and keeps the
-client in `index.ts`. Larger templates split commands, queries, and components
-into folders.
+## The CLI
 
-## Next
+```text
+arona create     scaffold a new app
+arona dev        bot + DevTools server + viewer + optional tunnel
+arona preview    render one component in the browser, no token required
+arona doctor     env vars, permissions, platform limits, schema drift
+arona deploy     Alchemy, Wrangler, or the project's deploy script
+```
 
-- [Create a Discord bot](../discord/).
-- [Create a Slack bot](../slack/).
+`arona preview src/counter.ts` opens an inert browser preview with the same
+Discord or Slack vocabulary the component uses. Pass `--platform slack` for a
+Slack component and `--props '{"start":5}'` for props.
+
+- Create a [Discord](../discord/) or [Slack](../slack/) host, or read the
+  [Teams](../teams/) guide.
+- [Choose your deployment](../choose-your-deployment/).
+- Read the [platform parity matrix](../platform-parity/).

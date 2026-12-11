@@ -229,9 +229,12 @@ export function channel(
 ): Schema.optional<typeof DiscordChannelOption>;
 export function channel(options: SlashCommandChannelOptionOptions): Schema.Codec<unknown>;
 export function channel(options: SlashCommandChannelOptionOptions): Schema.Codec<unknown> {
-  return optionOf(DiscordChannelOption, ApplicationCommandOptionType.Channel, options, {
-    ...(options.channelTypes === undefined ? {} : { channel_types: options.channelTypes }),
-  });
+  return optionOf(
+    DiscordChannelOption,
+    ApplicationCommandOptionType.Channel,
+    options,
+    options.channelTypes === undefined ? {} : { channel_types: options.channelTypes },
+  );
 }
 
 export function role(options: RequiredOptions<SlashCommandRoleOptionOptions>): Schema.Unknown;

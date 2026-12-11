@@ -1,9 +1,11 @@
+import { Reliability } from "@arona/core";
 import * as dfx from "../transport/types";
 import { MessageFlags } from "../transport/types";
 import {
   Bytes,
   Cause,
   Context,
+  DateTime,
   Deferred,
   Duration,
   Effect,
@@ -12,7 +14,7 @@ import {
   Layer,
   Option,
   Ref,
-  Semaphore,
+  Schema,
   Stream,
 } from "effect";
 import { InteractionsClient, type InteractionsClientShape } from "../client/core";
@@ -28,6 +30,15 @@ import { verifyDiscordSignature } from "../transport/signature";
 
 const EPHEMERAL_FLAG = MessageFlags.Ephemeral;
 
+/** A response body could not be read to store a replayable interaction reply. */
+class ResponseBodyError extends Schema.TaggedError<
+  ResponseBodyError,
+  { readonly brand: unique symbol }
+>()("ResponseBodyError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
 /**
  * Discord interaction payloads are small. Reject larger bodies before
  * signature verification so an unauthenticated caller cannot make the Worker
@@ -37,6 +48,17 @@ const EPHEMERAL_FLAG = MessageFlags.Ephemeral;
 const DEFAULT_MAX_INTERACTION_BODY_BYTES = 1_048_576;
 
 /**
+ * How old a signed Discord request may be.
+ *
+ * The Ed25519 signature covers the timestamp and the body, but it does not
+ * expire: without a freshness check a captured request can be replayed later.
+ * The interaction token inside the body expires quickly, yet the handler still
+ * runs the command or component before Discord rejects the response, so the
+ * business action would repeat. Five minutes matches Slack's receiver.
+ */
+const DEFAULT_MAX_SIGNATURE_AGE_MS = 5 * 60_000;
+
+/**
  * How long inline mode may spend producing its first response before it
  * acknowledges with a deferred callback. Discord's callback deadline is three
  * seconds; leaving roughly a second for the round trip and a slow component
@@ -44,10 +66,45 @@ const DEFAULT_MAX_INTERACTION_BODY_BYTES = 1_048_576;
  */
 const DEFAULT_FIRST_FRAME_TIMEOUT_MS = 2_000;
 
+/**
+ * Interactions the admission gate lets execute at once by default.
+ *
+ * One permit is not a correctness requirement: the session lease and
+ * compare-and-set serialize the state an interaction shares, and unrelated
+ * interactions were never serialized on the gateway transport. A single permit
+ * here reintroduces the process-wide lock that let one slow request block every
+ * other interaction, so the default is a bound, not a queue of one.
+ */
+const DEFAULT_INTERACTION_CONCURRENCY = 8;
+
 const BodyReadError = {
   tooLarge: "arona/http/body-too-large",
   unreadable: "arona/http/body-unreadable",
 } as const;
+
+/** A response captured so a redelivered interaction can replay it. */
+export interface StoredResponse {
+  readonly status: number;
+  readonly headers: ReadonlyArray<readonly [string, string]>;
+  readonly body: string;
+}
+
+/**
+ * Deduplicates interaction work by interaction id.
+ *
+ * This is the process-local delivery ledger: the first delivery for an id runs
+ * the route and its response is replayed to later or concurrent deliveries.
+ * It is not the durable authority. A session interaction also commits
+ * `lastInteractionId` under the session lease, which covers a cold process or a
+ * second isolate where this ledger is empty.
+ */
+export type InteractionDedupe = Reliability.SingleFlight<string, StoredResponse, never>;
+
+/** Bounds how many interactions are executing or queued at once. */
+export type InteractionGate = Reliability.Gate;
+
+/** Tracks detached interaction work so shutdown can wait for it. */
+export type InteractionDrain = Reliability.Drain;
 
 /** The public HTTP handler options. */
 export interface DiscordInteractionsHandlerOptions {
@@ -86,10 +143,30 @@ export interface DiscordInteractionsHandlerOptions {
   readonly onError?: ((error: unknown) => void) | undefined;
   /** Maximum body bytes accepted before signature verification. Defaults to 1 MiB. */
   readonly maxBodyBytes?: number | undefined;
+  /**
+   * Maximum age of the `X-Signature-Timestamp` header. Defaults to five
+   * minutes. Pass `false` only for a runtime that enforces replay protection in
+   * front of the handler.
+   */
+  readonly maxSignatureAgeMs?: number | false | undefined;
   /** Handles autocomplete interactions; return the suggested choices. */
   readonly autocomplete?: (
     interaction: RestInteraction,
   ) => Effect.Effect<ReadonlyArray<{ readonly name: string; readonly value: string | number }>>;
+  /**
+   * Deduplicates redelivered interactions by id and replays the first response.
+   * Discord retries a callback it did not see; without this the command runs a
+   * second time.
+   *
+   * Build it once per process or isolate. Session interactions additionally
+   * record their id durably, so a cold process still refuses a duplicate after
+   * this in-memory ledger is lost.
+   */
+  readonly dedupe?: InteractionDedupe | undefined;
+  /** Bounds executing and queued interactions; full gates answer `429`. */
+  readonly gate?: InteractionGate | undefined;
+  /** Tracks detached work so a graceful shutdown can wait for it. */
+  readonly drain?: InteractionDrain | undefined;
 }
 
 const json = (body: unknown, status = 200): Response =>
@@ -97,6 +174,50 @@ const json = (body: unknown, status = 200): Response =>
     status,
     headers: { "Content-Type": "application/json" },
   });
+
+const captureResponse = (response: Response): Effect.Effect<StoredResponse> =>
+  Effect.tryPromise({
+    try: () => response.text(),
+    catch: (cause) =>
+      new ResponseBodyError({
+        message: "Failed to read an interaction response body for dedupe",
+        cause,
+      }),
+  }).pipe(
+    Effect.orDie,
+    Effect.map((body) => ({
+      status: response.status,
+      headers: Array.from(response.headers.entries()).map(
+        ([name, value]) => [name, value] as const,
+      ),
+      body,
+    })),
+  );
+
+const restoreResponse = (stored: StoredResponse): Response => {
+  const headers = new Headers();
+  for (const [name, value] of stored.headers) headers.append(name, value);
+  return new Response(stored.body, { status: stored.status, headers });
+};
+
+/** Answers a full gate with `429` so Discord retries instead of dropping it. */
+const shedResponse = (): Response =>
+  new Response(null, { status: 429, headers: { "Retry-After": "1" } });
+
+/** Registers work with the drain, dropping it once shutdown started. */
+const admitted = <A, E, R>(
+  options: DiscordInteractionsHandlerOptions,
+  work: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  options.drain === undefined
+    ? work
+    : options.drain.track(work).pipe(
+        Effect.catchIf(
+          (error: E | Reliability.DrainClosed): error is Reliability.DrainClosed =>
+            error instanceof Reliability.DrainClosed,
+          (error) => Effect.logWarning(error.message).pipe(Effect.andThen(Effect.interrupt)),
+        ),
+      );
 
 const defaultResponse = (raw: RawDiscordInteraction): DiscordInteractionResponse =>
   raw.type === 2
@@ -162,16 +283,19 @@ const deferredResponse = (
       respond: () => Effect.void,
       initialResponseSent: true,
     });
-    const work = options.client.handleInteraction(interaction, { fresh: true }).pipe(
-      Effect.ensuring(
-        options.client.closeRoots.pipe(
-          Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
+    const work = admitted(
+      options,
+      options.client.handleInteraction(interaction, { fresh: true }).pipe(
+        Effect.ensuring(
+          options.client.closeRoots.pipe(
+            Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
+          ),
         ),
-      ),
-      Effect.catchCause((cause) =>
-        Effect.sync(() => {
-          onError(Cause.squash(cause));
-        }),
+        Effect.catchCause((cause) =>
+          Effect.sync(() => {
+            onError(Cause.squash(cause));
+          }),
+        ),
       ),
     );
     yield* options.background === undefined
@@ -205,16 +329,18 @@ const runInteractionWork = (
   interaction: RestInteraction,
   onError: RequestErrorHandler,
 ): Effect.Effect<Exit.Exit<void>> =>
-  options.client
-    .handleInteraction(interaction, { fresh: true })
-    .pipe(
-      Effect.ensuring(
-        options.client.closeRoots.pipe(
-          Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
+  admitted(
+    options,
+    options.client
+      .handleInteraction(interaction, { fresh: true })
+      .pipe(
+        Effect.ensuring(
+          options.client.closeRoots.pipe(
+            Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
+          ),
         ),
       ),
-      Effect.exit,
-    );
+  ).pipe(Effect.exit);
 
 const inlineResponse = (
   options: DiscordInteractionsHandlerOptions,
@@ -314,10 +440,29 @@ const readInteraction = (
       return new Response("Payload Too Large", { status: 413 });
     }
 
-    const body = yield* readBody(request, limit);
-    if (body === undefined) return new Response("Payload Too Large", { status: 413 });
     const signature = request.headers.get("x-signature-ed25519") ?? "";
     const timestamp = request.headers.get("x-signature-timestamp") ?? "";
+
+    const maxAge =
+      options.maxSignatureAgeMs === undefined
+        ? DEFAULT_MAX_SIGNATURE_AGE_MS
+        : options.maxSignatureAgeMs;
+    if (maxAge !== false) {
+      const signedAt = Number(timestamp);
+      if (!Number.isFinite(signedAt)) {
+        return new Response("invalid request signature", { status: 401 });
+      }
+      // A wall clock, not the Effect test clock: this is an external signature
+      // header minted by Discord, so it has to be compared with real time even
+      // when the handler runs under a controlled clock.
+      const now = DateTime.toEpochMillis(DateTime.nowUnsafe());
+      if (Math.abs(Math.floor(now / 1000) - signedAt) > Math.floor(maxAge / 1000)) {
+        return new Response("invalid request signature", { status: 401 });
+      }
+    }
+
+    const body = yield* readBody(request, limit);
+    if (body === undefined) return new Response("Payload Too Large", { status: 413 });
     const verifyRequest = options.verify ?? verifyDiscordSignature;
     const valid = yield* verifyRequest({
       publicKey: options.publicKey,
@@ -364,31 +509,131 @@ export const createInteractionsHandler =
       const rest = yield* DiscordRest;
       const raw = yield* readInteraction(options, request);
       if (raw instanceof Response) return raw;
-      return yield* routeInteraction(options, rest, raw, requestErrorHandler(options));
+
+      const onError = requestErrorHandler(options);
+      const route = (): Effect.Effect<Response> => routeInteraction(options, rest, raw, onError);
+
+      // Dedupe is the single authority for running an interaction: the first
+      // delivery for an id runs the route and its response is stored; a
+      // concurrent duplicate joins that run, and a later duplicate replays the
+      // stored response. Work is never started from a duplicate.
+      const dedupe = options.dedupe;
+      const respond =
+        dedupe === undefined || raw.type === dfx.InteractionTypes.PING
+          ? route
+          : () =>
+              dedupe
+                .run(raw.id, route().pipe(Effect.flatMap(captureResponse)))
+                .pipe(Effect.map(restoreResponse));
+
+      // Admission wraps the delivery path, so a shed response is produced
+      // outside dedupe and can never be cached and replayed to a retry.
+      const work = respond();
+
+      if (options.gate === undefined) return yield* work;
+      return yield* options.gate
+        .run(work)
+        .pipe(
+          Effect.catchTag("GateOverflow", (error) =>
+            Effect.logWarning(error.message).pipe(Effect.as(shedResponse())),
+          ),
+        );
     });
 
 /** The HTTP interactions handler as a service. */
-interface InteractionsShape {
+export interface InteractionsShape {
   handle(request: Request): Effect.Effect<Response>;
 }
+
+/** Tuning for the per-process dedupe, admission, and drain. */
+export interface InteractionReliabilityOptions {
+  /**
+   * Interactions allowed to execute at once. Defaults to 8.
+   *
+   * This is not a serialization switch. A process-wide lock made one slow
+   * request block every other interaction even before authentication; each
+   * session's lease and compare-and-set already serialize the state they
+   * share, so independent interactions should run together. The bound exists
+   * to cap concurrency, and `capacity` caps the whole admitted population.
+   */
+  readonly concurrency?: number | undefined;
+  /** Interactions allowed to execute or queue. Defaults to 64. */
+  readonly capacity?: number | undefined;
+  /** Dedupe entries retained. Defaults to 1000. */
+  readonly dedupeCapacity?: number | undefined;
+  /** How long a replayed interaction response stays valid. Defaults to 15 minutes. */
+  readonly dedupeTtl?: Duration.Input | undefined;
+  /** How long shutdown waits for detached interaction work. Defaults to 10 seconds. */
+  readonly drainTimeout?: Duration.Input | undefined;
+}
+
+/** The reliability state an HTTP endpoint builds once and reuses per request. */
+export interface InteractionReliability {
+  readonly gate: InteractionGate;
+  readonly dedupe: InteractionDedupe;
+  readonly drain: InteractionDrain;
+}
+
+/**
+ * Builds the gate, dedupe cache, and drain an HTTP endpoint should keep for its
+ * whole lifetime. Build it once per process or Cloudflare isolate; rebuilding
+ * it per request forgets which interactions were already answered.
+ */
+export const makeInteractionReliability = (
+  options: InteractionReliabilityOptions = {},
+): Effect.Effect<InteractionReliability> =>
+  Effect.gen(function* () {
+    const gate = yield* Reliability.makeGate({
+      concurrency: options.concurrency ?? DEFAULT_INTERACTION_CONCURRENCY,
+      capacity: options.capacity ?? 64,
+    });
+    const dedupe = yield* Reliability.makeSingleFlight<string, StoredResponse, never>({
+      capacity: options.dedupeCapacity ?? 1_000,
+      timeToLive: options.dedupeTtl ?? Duration.minutes(15),
+    });
+    const drain = yield* Reliability.makeDrain({
+      timeout: options.drainTimeout ?? Duration.seconds(10),
+    });
+    return { gate, dedupe, drain };
+  });
+
+/** Tuning for the layer's dedupe, admission, and drain in one place. */
+export interface InteractionsLayerOptions
+  extends
+    Omit<DiscordInteractionsHandlerOptions, "client" | "dedupe" | "gate" | "drain">,
+    InteractionReliabilityOptions {}
 
 export class Interactions extends Context.Service<Interactions, InteractionsShape>()(
   "@arona/platform-discord/http/Interactions",
 ) {
-  /** Builds the handler from the client and REST services. */
+  /**
+   * Builds the handler from the client and REST services, with per-process
+   * interaction dedupe, bounded admission, and a drain on shutdown.
+   */
   static readonly layer = (
-    options: Omit<DiscordInteractionsHandlerOptions, "client">,
+    options: InteractionsLayerOptions,
   ): Layer.Layer<Interactions, never, InteractionsClient | DiscordRest> =>
     Layer.effect(
       Interactions,
       Effect.gen(function* () {
         const client = yield* InteractionsClient;
         const rest = yield* DiscordRest;
-        const handler = createInteractionsHandler({ ...options, client });
-        const lock = Semaphore.makeUnsafe(1);
+        const { gate, dedupe, drain } = yield* makeInteractionReliability(options);
+        yield* Effect.addFinalizer(() => drain.drain);
+
+        // There is deliberately no process-wide lock around the handler. Body
+        // reading and signature verification run outside the gate, so a slow or
+        // unauthenticated request cannot serialize the endpoint; the gate only
+        // bounds admitted interaction work and sheds beyond its capacity.
+        const handler = createInteractionsHandler({
+          ...options,
+          client,
+          gate,
+          dedupe,
+          drain,
+        });
         return Interactions.of({
-          handle: (request) =>
-            lock.withPermits(1)(handler(request).pipe(Effect.provideService(DiscordRest, rest))),
+          handle: (request) => handler(request).pipe(Effect.provideService(DiscordRest, rest)),
         });
       }),
     );

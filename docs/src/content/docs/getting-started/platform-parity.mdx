@@ -1,0 +1,93 @@
+---
+title: Platform parity
+description: What the same Arona component renders on each chat surface.
+---
+
+One component model does not mean every platform has the same controls. Each
+Arona platform package owns a native vocabulary and reports what it cannot
+express. This page is the honest comparison.
+
+| Capability             | Discord                             | Slack                          | Microsoft Teams                       | Telegram (preview)           |
+| ---------------------- | ----------------------------------- | ------------------------------ | ------------------------------------- | ---------------------------- |
+| Render model           | Components V2                       | Block Kit                      | Adaptive Cards                        | text + inline keyboard       |
+| Send and edit in place | Yes                                 | Yes                            | Yes                                   | Yes                          |
+| Interactive buttons    | `Button`, `LinkButton`              | `Button`                       | `Submit` (`Action.Execute`/`OpenUrl`) | `Button` (callback or URL)   |
+| Native selects         | String, user, role, channel         | Not in the vocabulary          | Not in the vocabulary                 | No                           |
+| Modal forms            | `Modal` with typed fields           | Not in the vocabulary          | `Input` inside the card               | No                           |
+| Text and markdown      | `Text`                              | `Text`, `Markdown`             | `Text`                                | `Text`, `Markdown`           |
+| Dividers and layout    | `Container`, `Section`, `Separator` | `Blocks`, `Section`, `Divider` | `Card`, `FactSet`, `Image`            | `Message`, `Keyboard`, `Row` |
+| Ephemeral responses    | Yes                                 | Not exposed by the host        | Not exposed by the host               | Not exposed by the host      |
+| Command registration   | `SlashCommand`                      | App-level events and actions   | Not applicable (invoke)               | Not applicable               |
+| Durable sessions       | Store-backed, platform-neutral      | Store-backed, platform-neutral | Store-backed, platform-neutral        | Store-backed                 |
+| Testing fakes          | `FakeChannel`                       | `FakeSlackClient`              | `FakeTeamsTransport`                  | `messageRef`, fake callback  |
+| Degradation signal     | Serialization error                 | Serialization error            | `unsupported` + `onUnsupported`       | Skipped nodes                |
+
+## How to read the gaps
+
+- **Slack does not ship select menus or modals.** The vocabulary is `Blocks`,
+  `Section`, `Text`, `Markdown`, `Actions`, `Button`, and `Divider`. A workflow
+  that needs a picker on Slack should use a button per option, or keep the
+  picker on Discord and send a link.
+- **Teams cards are not Discord containers.** Adaptive Cards support text, fact
+  sets, images, inputs, and submit actions. Unknown nodes are skipped and
+  reported, so a shared component can still render its known parts.
+- **Telegram is intentionally small.** Inline keyboards carry callbacks; there
+  are no modals or selects. `callback_data` is limited to 64 bytes, and Arona
+  fails a button whose custom id would not fit rather than sending it and
+  letting Telegram reject it.
+- **Discord is the widest surface.** Modals, every select type, ephemeral
+  responses, and both gateway and HTTP interaction profiles are available.
+- **Durability is not a platform feature.** Sessions, leases, and compare-and-
+  swap live in `@arona/core` and the store package, so the same store works for
+  every platform.
+
+## Capabilities are typed
+
+A transport exposes a literal `capabilities` record. The type changes with the
+mode, so a feature that only exists on a push connection is absent from the HTTP
+client type rather than failing at runtime:
+
+```ts
+const client = yield * AronaClient;
+if (client.mode === "gateway") {
+  yield * client.start;
+  yield * client.messages.pipe(Stream.runForEach(handleMessage));
+}
+```
+
+On Discord, `transport.gateway(...)` and `transport.http(...)` produce the same
+bot manifest with different capability matrices. On Slack, Socket Mode exposes
+`messages`, `interactions`, and `start`; the HTTP client exposes `handler`.
+`requireCapability` turns a dynamic check into a typed
+`TransportUnsupportedError`.
+
+## Writing one component for several platforms
+
+Keep platform-neutral state in the model and branch only in the view:
+
+```ts
+const Counter = Discord.component({ ... });
+
+// Slack
+const SlackCounter = Slack.component({
+  ...same model and message...
+  view: (h, model) =>
+    Blocks(h, {
+      children: [
+        Section(h, { children: [Text(h, `Count: ${model.count}`)] }),
+        Actions(h, {
+          children: [Button(h, { onClick: Message.Clicked(), children: ["+1"] })],
+        }),
+      ],
+    }),
+});
+```
+
+The state machine, update rules, and store record are identical. The view is
+where the platform's composition rules apply.
+
+## Next
+
+- [Choose your deployment](../choose-your-deployment/).
+- [Discord](../discord/), [Slack](../slack/), or [Teams](../teams/).
+- [Telegram (preview)](../telegram/).

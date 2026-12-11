@@ -1,0 +1,135 @@
+---
+title: Inspector
+description: Query production sessions, errors, and latency, with redaction and alerts.
+sidebar:
+  badge:
+    text: preview
+    variant: note
+---
+
+`@arona/inspector` is a production debugging surface for Arona chat UIs. It
+records structured events into a bounded in-memory store, queries them by
+session, component, platform, error code, or time window, evaluates alert rules,
+and serves a JSON API plus a plain HTML dashboard.
+
+It is a library, not a hosted service. The package is landing on the integration
+branch; see
+`docs/notes/SWARM-DOCS.md`.
+
+## Why
+
+A button that fails in production leaves a trace in three places: the platform
+message, the session record, and the bot's logs. The inspector joins them. A
+record has the session id, component, platform, interaction id, duration,
+outcome, error code, and redacted payload.
+
+Secrets are redacted before an event reaches the store, not when it is read.
+
+## Record an event
+
+```ts
+import { InspectorStore, memoryLayer } from "@arona/inspector";
+import { Effect } from "effect";
+
+const program = Effect.gen(function* () {
+  const store = yield* InspectorStore;
+  yield* store.record({
+    kind: "interaction",
+    sessionId: "ses_123",
+    component: "Counter",
+    platform: "discord",
+    interactionId: "ar1.ses_123.2.a0",
+    outcome: "ok",
+    durationMs: 12,
+    payload: { customId: "ar1.ses_123.2.a0" },
+  });
+
+  const page = yield* store.query({ sessionId: "ses_123", limit: 50 });
+  return page.items;
+});
+
+const runnable = program.pipe(Effect.provide(memoryLayer()));
+```
+
+`memoryLayer({ capacity })` bounds the buffer. The default capacity is 5,000
+events. `redact: false` stores payloads verbatim; use it only in tests.
+
+## Wrap an interaction
+
+`observe` traces an Effect with the core span tree and records inspector events
+from the same execution:
+
+```ts
+import { observe } from "@arona/inspector";
+
+yield *
+  observe(root.interactionListener(payload), {
+    name: "counter.interaction",
+    sessionId: "ses_123",
+    component: "Counter",
+    platform: "discord",
+    interactionId: payload.customId,
+  });
+```
+
+A latency event is recorded after the span ends. A failure records one error
+event before the original cause is re-raised, and the operation keeps its
+original error channel. No second span tree is created.
+
+## Query
+
+| Method        | Returns                                                              |
+| ------------- | -------------------------------------------------------------------- |
+| `query`       | Events by session, component, platform, error code, kind, or window. |
+| `get`         | One event by id.                                                     |
+| `sessions`    | Session summaries with counts and the last event.                    |
+| `errorGroups` | Errors grouped by code with a count and latest timestamp.            |
+| `latency`     | Per-component p50/p95/max and sample count.                          |
+| `stats`       | Buffer and window counts, capacity, oldest, newest.                  |
+| `clear`       | Drops every buffered event, for privacy requests or tests.           |
+
+Pages default to 50 and cap at 500. `pageLimit` and `pageOffset` clamp untrusted
+input from the HTTP layer.
+
+## Dashboard and API
+
+`routes({ title, alerts })` returns Effect HTTP routes for the dashboard and JSON
+API. `dashboardHtml`, `dashboardCss`, and `dashboardJs` are self-contained; the
+page sends a strict content security policy and `no-store` headers.
+
+```ts
+const App = HttpRouter.serve(routes({ alerts: rules })).pipe(Layer.provide(memoryLayer()));
+```
+
+Set a `title`, mount the routes behind your existing auth, and keep the
+dashboard off the public internet. The inspector shows session ids and payloads
+even after redaction.
+
+## Alerts
+
+`evaluateRules(rules, options)` returns fired alerts. Rules are:
+
+- **error-rate**: errors divided by interactions, commands, and errors in a
+  lookback window, with a minimum sample count;
+- **latency**: p50 or p95 above a threshold;
+- **stale-session**: sessions with no activity for longer than a threshold.
+
+`evaluateAndNotify` evaluates and delivers through a notifier;
+`notifierLayerNoop` is the default for tests. Alert ids are deterministic per
+rule and timestamp, so a repeated evaluation can be deduplicated downstream.
+
+## Store lifecycle
+
+The in-memory store is a ring buffer, not durable storage. For a long-lived
+process, record events through the same `InspectorStore` interface backed by
+your own store, or export the JSON API to a log pipeline. An event that matters
+after a restart belongs in the platform's existing telemetry backend.
+
+## Boundaries
+
+- The inspector is an in-process debugging aid. It does not replace OTLP
+  telemetry.
+- Redaction is key- and value-based; it cannot detect a secret with no known
+  shape.
+- The dashboard has no built-in authentication. Put it behind your own.
+- The package is a preview. Its source is the current contract.

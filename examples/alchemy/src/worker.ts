@@ -1,6 +1,6 @@
 import { Worker, decodeEnv, type CloudflareRuntime } from "@arona/deploy-cloudflare";
 import { D1 } from "@arona/store-cloudflare";
-import { bot, transport, worker } from "@arona/platform-discord/worker";
+import { bot, makeInteractionReliability, transport, worker } from "@arona/platform-discord/worker";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { Effect, Layer, Option, Redacted, Schema } from "effect";
 import { counter } from "./counter.ts";
@@ -30,6 +30,13 @@ const alchemyBot = bot({
   commands: [counter],
 });
 
+/**
+ * Built once per isolate so dedupe and the admission gate survive across
+ * requests. The Worker runtime has no shutdown hook, so the drain is only used
+ * when a caller provides it explicitly.
+ */
+const reliability = Effect.runSync(makeInteractionReliability());
+
 /** Decodes the runtime bindings once per Worker module. */
 const app = (runtime: CloudflareRuntime) =>
   Effect.gen(function* () {
@@ -44,6 +51,7 @@ const app = (runtime: CloudflareRuntime) =>
       runtime: FetchHttpClient.layer,
       publicKey: values.DISCORD_PUBLIC_KEY,
       build: Option.fromNullishOr(values.BUILD_ID),
+      reliability,
     });
   });
 

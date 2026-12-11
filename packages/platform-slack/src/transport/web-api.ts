@@ -1,10 +1,16 @@
-import { Context, Duration, Effect, Layer, Option, Redacted, Schedule, Schema } from "effect";
+import { Reliability } from "@arona/core";
+import { Context, Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { slackError, type SlackError } from "./errors";
 import { SlackApiResponseSchema } from "./schema";
-import type { SlackApiResponse, SlackPostMessageRequest, SlackUpdateRequest } from "./types";
+import type {
+  SlackApiResponse,
+  SlackOpenViewArguments,
+  SlackPostMessageRequest,
+  SlackUpdateRequest,
+} from "./types";
 
 /** How long one Slack Web API call may wait. */
 export const SlackTimeout = Context.Reference<Duration.Duration>(
@@ -18,11 +24,30 @@ export interface SlackApiOptions {
   /** Defaults to `https://slack.com/api`. */
   readonly baseUrl?: string | undefined;
   readonly timeout?: Duration.Input | undefined;
+  /**
+   * Rate-limit-aware retry budget for Web API calls. `maxAttempts: 1`
+   * disables retries. Retrying a new message only happens when Slack proves it
+   * refused the call; updates and other idempotent calls retry transient
+   * failures too.
+   */
+  readonly retry?: Reliability.RetryPolicy | undefined;
 }
 
 /** The low-level form-encoded Web API caller. */
 export interface SlackApiShape {
+  /**
+   * Calls a Slack method, retrying only when the failure proves the provider
+   * did not accept the request (a rate limit). Use this for any method.
+   */
   readonly call: (
+    method: string,
+    body: Readonly<Record<string, unknown>>,
+  ) => Effect.Effect<SlackApiResponse, SlackError>;
+  /**
+   * Calls a method that can be replayed safely, such as `chat.update`, and
+   * retries transient failures as well as rate limits.
+   */
+  readonly callIdempotent: (
     method: string,
     body: Readonly<Record<string, unknown>>,
   ) => Effect.Effect<SlackApiResponse, SlackError>;
@@ -34,6 +59,9 @@ export interface SlackWebApiShape {
   readonly chat: {
     postMessage(request: SlackPostMessageRequest): Effect.Effect<SlackApiResponse, SlackError>;
     update(request: SlackUpdateRequest): Effect.Effect<SlackApiResponse, SlackError>;
+  };
+  readonly views: {
+    open(request: SlackOpenViewArguments): Effect.Effect<SlackApiResponse, SlackError>;
   };
 }
 
@@ -66,6 +94,8 @@ export const makeSlackApi = (
     options.timeout === undefined
       ? Duration.seconds(30)
       : Duration.fromInputUnsafe(options.timeout);
+
+  const retryPolicy = options.retry ?? Reliability.defaultRetryPolicy;
 
   const callOnce = Effect.fnUntraced(function* (
     method: string,
@@ -140,16 +170,11 @@ export const makeSlackApi = (
     return decoded;
   });
 
-  const call = (
+  const attempt = (
     method: string,
     body: Readonly<Record<string, unknown>>,
   ): Effect.Effect<SlackApiResponse, SlackError> =>
     callOnce(method, body).pipe(
-      Effect.retry({
-        schedule: Schedule.exponential(Duration.millis(500)),
-        while: (error) => error.retryable,
-        times: 3,
-      }),
       Effect.timeoutOrElse({
         duration: timeout,
         orElse: () =>
@@ -169,7 +194,27 @@ export const makeSlackApi = (
       }),
     );
 
-  return { call };
+  /** Retries only when the provider proves it never accepted the request. */
+  const call = (
+    method: string,
+    body: Readonly<Record<string, unknown>>,
+  ): Effect.Effect<SlackApiResponse, SlackError> =>
+    Reliability.retryTransient(attempt(method, body), {
+      policy: retryPolicy,
+      isRetryable: Reliability.isRateLimitedError,
+    });
+
+  /** Retries transient failures too, for calls that can be replayed. */
+  const callIdempotent = (
+    method: string,
+    body: Readonly<Record<string, unknown>>,
+  ): Effect.Effect<SlackApiResponse, SlackError> =>
+    Reliability.retryTransient(attempt(method, body), {
+      policy: retryPolicy,
+      isRetryable: Reliability.isRetryableError,
+    });
+
+  return { call, callIdempotent };
 };
 
 /** A Web API client as an Effect service. */
@@ -184,11 +229,18 @@ const makeWebApi = (api: SlackApiShape): SlackWebApiShape => ({
         ...(request.text === undefined ? {} : { text: request.text }),
       }),
     update: (request) =>
-      api.call("chat.update", {
+      api.callIdempotent("chat.update", {
         channel: request.channel,
         ts: request.ts,
         blocks: request.blocks,
         ...(request.text === undefined ? {} : { text: request.text }),
+      }),
+  },
+  views: {
+    open: (request) =>
+      api.call("views.open", {
+        trigger_id: request.trigger_id,
+        view: request.view,
       }),
   },
 });

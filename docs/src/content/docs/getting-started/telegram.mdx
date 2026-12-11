@@ -1,0 +1,160 @@
+---
+title: Telegram (preview)
+description: Render text and inline keyboards with the Telegram Bot API.
+sidebar:
+  badge:
+    text: preview
+    variant: note
+---
+
+`@arona/platform-telegram` is the Telegram Bot API host. The same component that
+renders a Discord Components V2 message or a Slack Block Kit message renders here
+as Telegram text plus an inline keyboard.
+
+This package is landing on the integration branch. The API below is the package
+README and source; expect names to move before release. Follow-ups are tracked
+in `docs/notes/SWARM-DOCS.md`.
+
+## Setup
+
+1. Talk to [@BotFather](https://t.me/BotFather), run `/newbot`, and copy the
+   token.
+2. Set `TELEGRAM_BOT_TOKEN`.
+3. Deliver updates by webhook or long polling. Arona owns rendering, callback
+   routing, and edits in place; the receiver stays yours.
+
+```ts
+import {
+  AronaTelegramClient,
+  Button,
+  Keyboard,
+  Message,
+  Row,
+  Text,
+  component,
+  mountMessage,
+} from "@arona/platform-telegram";
+import { TelegramTransport } from "@arona/platform-telegram/transport";
+import { NodeRuntime } from "@effect/platform-node";
+import { Config, Effect, Layer, Schema } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { UiSchema } from "effect/ui";
+
+const CounterMessage = UiSchema.TaggedEnum({ Pressed: {} });
+
+const Counter = component({
+  name: "Counter",
+  model: Schema.Struct({ count: Schema.Finite }),
+  message: CounterMessage,
+}).make({
+  init: () => ({ count: 0 }),
+  update: { Pressed: ($) => $.evolve({ count: (n) => n + 1 }) },
+  view: (h, model) =>
+    Message(h, {
+      children: [
+        Text(h, `Count: ${model.count}`),
+        Keyboard(h, {
+          children: [
+            Row(h, {
+              children: [Button(h, { onClick: CounterMessage.Pressed(), children: ["+1"] })],
+            }),
+          ],
+        }),
+      ],
+    }),
+});
+
+const token = Effect.runSync(Config.Redacted("TELEGRAM_BOT_TOKEN"));
+
+const Transport = TelegramTransport.layerBotApi({ token }).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const App = AronaTelegramClient.layerFromTransport().pipe(Layer.provide(Transport));
+
+const program = Effect.gen(function* () {
+  const client = yield* AronaTelegramClient;
+  yield* mountMessage({ chatId: "4242" }, Counter, { typing: true });
+  yield* client.chatAction("4242");
+});
+
+NodeRuntime.runMain(program.pipe(Effect.provide(App)));
+```
+
+`mountMessage` sends the first render and edits the same message when the model
+changes. Pass `typing: true` to show “typing…” before the first send,
+`messageId` in the reference to edit an existing message, and
+`replyToMessageId` to post as a reply.
+
+## Receive callbacks
+
+A Telegram bot receives updates by webhook or long polling. Arona does not own
+that receiver, so a Worker, Node server, or poller turns one update into one
+interaction:
+
+```ts
+import { TelegramUpdateSchema } from "@arona/platform-telegram/transport";
+import { Effect, Schema } from "effect";
+
+const handleUpdate = (body: unknown) =>
+  Effect.gen(function* () {
+    const client = yield* AronaTelegramClient;
+    const update = yield* Schema.decodeUnknownEffect(TelegramUpdateSchema)(body);
+    if (update.callback_query === undefined) return;
+    yield* client.handleInteraction(client.callbackQuery(update.callback_query));
+  });
+```
+
+`handleInteraction` finds the root that produced the button, answers the
+callback (stopping the spinner), dispatches the click, and edits the message. A
+button whose message is gone, or whose root was closed, is answered and ignored,
+so a stale callback never leaves a spinner turning.
+
+## Callback data and ids
+
+Telegram limits `callback_data` to 64 bytes. Every Arona button carries:
+
+```text
+tg1.<root>.<key>
+```
+
+- `tg1` versions the encoding.
+- `root` is the message root's 8-character host key.
+- `key` is the interaction id Arona assigned: `<root>-<n>` without a session, or
+  the core session id `ar1.<session>.<version>.<key>` with a session.
+
+`encodeCallbackData` returns a `Result`; a button whose data would exceed 64
+bytes fails at commit with a message that names the limit instead of reaching the
+API and being rejected. `decodeCallbackData` returns `undefined` for foreign or
+malformed data, so a tampered callback is ignored.
+
+## Vocabulary
+
+Telegram is deliberately small: `Message`, `Text`, `Markdown`, `Keyboard`,
+`Row`, `Button`.
+
+- `Text` is literal; the host escapes MarkdownV2 reserved characters.
+- `Markdown` is passed through and switches the message to
+  `parse_mode: "MarkdownV2"`.
+- `Button` is either a callback (`onClick`, optional `customId`) or a URL
+  (`url`).
+
+## Testing
+
+`@arona/platform-telegram/testing` exports `messageRef`, `keyboardOf`, and
+`fakeCallbackQuery` for payload assertions without a network.
+
+```ts
+import { keyboardOf, messageRef } from "@arona/platform-telegram/testing";
+
+const ref = messageRef({ chatId: "4242" });
+const buttons = keyboardOf(payload);
+```
+
+## Boundaries
+
+- Telegram has no selects or modals. Use one button per choice.
+- The host does not run a webhook or poller. You provide the HTTP receiver or
+  the long-poll loop.
+- Telegram is a preview platform. The [parity matrix](../platform-parity/) lists
+  the surfaces it does not cover.

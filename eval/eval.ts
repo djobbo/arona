@@ -208,7 +208,6 @@ const extractHead = Effect.fnUntraced(function* (
 
 const setup = Effect.fnUntraced(function* () {
   const cfg = yield* config();
-  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
   yield* Console.log(`copying the working tree to ${cfg.evalRoot}/base`);
@@ -376,7 +375,6 @@ const inspectFile = Effect.fnUntraced(function* (transcript: string) {
 
 const run = Effect.fnUntraced(function* () {
   const cfg = yield* config();
-  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
   for (const item of ORDER) {

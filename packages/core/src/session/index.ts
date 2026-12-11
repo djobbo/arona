@@ -29,6 +29,8 @@ export {
   SessionRepair,
   SessionStoreError,
   SessionStoreInconsistent,
+  TimerKind,
+  TimerRecord,
   asStrongStore,
   encodeInteractionId,
   isStrongStore,
@@ -46,6 +48,7 @@ export {
   type Consistency,
   type MessageSession,
   type MessageSessionStoreShape,
+  type MutationError,
   type SessionPage,
   type SessionPageOptions,
   type SessionSweepPage,
@@ -62,6 +65,7 @@ export {
 } from "./advance";
 
 export { applySqlSessionSchema, migrateSqlSessionStore, sqlSessionStore } from "./sql";
+export type { SessionInsertIgnore, SessionSqlOptions } from "./sql";
 
 /** A per-process store, useful for tests and a single process. */
 export const MemoryStore = {

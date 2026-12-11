@@ -18,6 +18,28 @@ export type SessionMessageRef = typeof SessionMessageRef.Type;
 /** The encoded Effect UI model tree persisted for one message. */
 export const MessageSessionState = Schema.Record(Schema.String, Schema.Unknown);
 
+/** How a durable timer repeats. */
+export const TimerKind = Schema.Literals(["after", "every", "at"]);
+export type TimerKind = typeof TimerKind.Type;
+
+/**
+ * One durable timer, persisted with its session.
+ *
+ * `dueAt` is an absolute epoch millisecond so a restart can fire an overdue
+ * timer immediately. `firedAt` marks a completed one-shot; `every` records
+ * keep their next `dueAt` instead. `message` is the encoded component message
+ * the timer dispatches.
+ */
+export const TimerRecord = Schema.Struct({
+  id: Schema.String,
+  kind: TimerKind,
+  dueAt: Schema.Finite,
+  intervalMs: Schema.optional(Schema.Finite),
+  message: Schema.Unknown,
+  firedAt: Schema.optional(Schema.Finite),
+});
+export type TimerRecord = typeof TimerRecord.Type;
+
 /**
  * Everything needed to rebuild one rendered message in another process.
  *
@@ -35,6 +57,8 @@ export const MessageSessionSchema = Schema.Struct({
   build: Schema.String,
   props: Schema.Unknown,
   state: Schema.optional(MessageSessionState),
+  /** Durable timers attached to the mounted component. */
+  timers: Schema.optional(Schema.Array(TimerRecord)),
   message: Schema.optional(SessionMessageRef),
   ephemeral: Schema.Boolean,
   createdAt: Schema.Finite,
@@ -304,7 +328,15 @@ export const makeSessionId = (): string =>
 export const encodeInteractionId = (sessionId: string, version: number, key: string): string =>
   `${INTERACTION_ID_PREFIX}.${sessionId}.${version.toString(36)}.${key}`;
 
-const interactionIdPattern = /^ar1\.([A-Za-z0-9_-]+)\.([0-9a-z]+)\.(.+)$/s;
+/**
+ * Bounded shape of an interaction id.
+ *
+ * The id is attacker-visible (it travels in message components) and arrives as
+ * a custom id from the platform. Bounding each part keeps a forged id from
+ * becoming an unbounded store key or a multi-megabyte regex match; the session
+ * id is still only a routing key and is checked against the stored message.
+ */
+const interactionIdPattern = /^ar1\.([A-Za-z0-9_-]{1,64})\.([0-9a-z]{1,11})\.([\s\S]{1,200})$/;
 
 /** Reads an Arona interaction id, or `undefined` for a foreign id. */
 export const parseInteractionId = (

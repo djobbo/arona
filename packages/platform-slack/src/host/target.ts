@@ -44,7 +44,6 @@ export const makeSlackMessageTarget = (
         if (!current) {
           const threadTs = options.replyInThread === false ? undefined : (ref.thread_ts ?? ref.ts);
 
-          // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- Slack's SDK types chat.postMessage failures as unknown; the error is mapped to MessageTargetError in this pipe.
           return client.chat
             .postMessage({
               channel: ref.channel,
@@ -80,7 +79,6 @@ export const makeSlackMessageTarget = (
             );
         }
 
-        // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- Slack's SDK types chat.update failures as unknown; the error is mapped to MessageTargetError in this pipe.
         return client.chat
           .update({
             channel: current.channel,
