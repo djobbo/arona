@@ -86,20 +86,20 @@ const makeSlackFake = (capture: MessageCapture<SlackPayload>): Effect.Effect<Sla
     let counter = 0;
     const client: SlackWebClientShape = {
       chat: {
-      postMessage: (request) =>
-        Effect.gen(function* () {
-          counter += 1;
-          const ts = `ts-${counter}`;
-          const payload = decodePayload({
-            channel: request.channel,
-            ...(request.thread_ts === undefined ? {} : { thread_ts: request.thread_ts }),
-            blocks: request.blocks,
-            ...(request.text === undefined ? {} : { text: request.text }),
-            ts,
-          });
-          yield* capture.recordSend(payload);
-          return { ok: true, channel: request.channel, ts };
-        }),
+        postMessage: (request) =>
+          Effect.gen(function* () {
+            counter += 1;
+            const ts = `ts-${counter}`;
+            const payload = decodePayload({
+              channel: request.channel,
+              ...(request.thread_ts === undefined ? {} : { thread_ts: request.thread_ts }),
+              blocks: request.blocks,
+              ...(request.text === undefined ? {} : { text: request.text }),
+              ts,
+            });
+            yield* capture.recordSend(payload);
+            return { ok: true, channel: request.channel, ts };
+          }),
         update: (request) =>
           Effect.gen(function* () {
             const payload = decodePayload({

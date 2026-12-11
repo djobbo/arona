@@ -115,11 +115,11 @@ uses `Date.now` through `@arona/core`'s `nowMillis`.
 One table holds both sessions and the message index. The table key is `pk`
 (string).
 
-| Row             | `pk`                       | Other attributes                                                     |
-| --------------- | -------------------------- | -------------------------------------------------------------------- |
+| Row             | `pk`                       | Other attributes                                                               |
+| --------------- | -------------------------- | ------------------------------------------------------------------------------ |
 | Session         | `session#<session id>`     | `id`, `version`, `status`, `component`, `build`, `props`, `state`, `timers`, … |
-| Message pointer | `message#<platform id>`    | `sessionId`, optional `ttl`, optional `swept`                        |
-| Swept tombstone | same `pk` as the row above | original attributes plus `swept: true` and a short `ttl`             |
+| Message pointer | `message#<platform id>`    | `sessionId`, optional `ttl`, optional `swept`                                  |
+| Swept tombstone | same `pk` as the row above | original attributes plus `swept: true` and a short `ttl`                       |
 
 `props`, `state` and the durable `timers` ledger are stored as JSON strings.
 Numbers, booleans and strings stay native numbers, booleans and strings.

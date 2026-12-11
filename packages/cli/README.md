@@ -22,12 +22,15 @@ npx @arona/cli dev
 ## Templates
 
 - `alchemy` - Cloudflare Worker deployment of Arona with Alchemy, D1, and KV
+- `approval` - An approval card with approve, reject, and a comment modal
 - `counter` - The smallest Arona Discord bot: one slash command with a counter button
 - `default` - A basic Arona app setup with essential features
+- `poll` - A live poll with one vote per reader and a close control
 - `rick-and-morty` - An example app that demonstrates API integration with the Rick and Morty API
 - `serverless` - HTTP interactions with resumable Discord messages
 - `simple` - A basic Arona app setup with essential features
 - `slack` - A Slack bot with interactive Block Kit messages
+- `ticket-triage` - A ticket triage card with assignment, escalation, and resolve
 
 ## Local development
 

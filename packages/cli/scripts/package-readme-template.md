@@ -1,4 +1,4 @@
-# arona
+# @arona/cli
 
 Create, run, preview, diagnose and deploy an [Arona](https://github.com/djobbo/arona)
 bot from one command.
