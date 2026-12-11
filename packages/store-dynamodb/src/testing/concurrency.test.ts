@@ -25,10 +25,7 @@ const errorOf = <A, E>(exit: Exit.Exit<A, E>): E | undefined =>
   Exit.isSuccess(exit) ? undefined : Option.getOrUndefined(Cause.findErrorOption(exit.cause));
 
 const withStore = <A, E>(
-  run: (
-    store: ReturnType<typeof make>,
-    clock: { now: number },
-  ) => Effect.Effect<A, E>,
+  run: (store: ReturnType<typeof make>, clock: { now: number }) => Effect.Effect<A, E>,
 ): Effect.Effect<A, E> =>
   Effect.gen(function* () {
     const fake = yield* makeFakeDynamo();
@@ -46,9 +43,7 @@ describe("dynamodb conditional-write concurrency", () => {
         const exits = yield* Effect.forEach(
           writers,
           (writer) =>
-            Effect.exit(
-              store.update("s", 0, (session) => ({ ...session, props: { writer } })),
-            ),
+            Effect.exit(store.update("s", 0, (session) => ({ ...session, props: { writer } }))),
           { concurrency: "unbounded" },
         );
 
@@ -71,11 +66,9 @@ describe("dynamodb conditional-write concurrency", () => {
       Effect.gen(function* () {
         yield* store.create(fixture("s", clock.now));
         const owners = writers.map((index) => `owner-${index.toString()}`);
-        const results = yield* Effect.forEach(
-          owners,
-          (owner) => store.acquire("s", owner, 1_000),
-          { concurrency: "unbounded" },
-        );
+        const results = yield* Effect.forEach(owners, (owner) => store.acquire("s", owner, 1_000), {
+          concurrency: "unbounded",
+        });
 
         expect(results.filter((acquired) => acquired)).toHaveLength(1);
 
@@ -85,9 +78,7 @@ describe("dynamodb conditional-write concurrency", () => {
         if (winnerName === undefined) return;
 
         const loser = owners.find((owner) => owner !== winnerName) ?? winnerName;
-        const foreign = yield* Effect.exit(
-          store.update("s", 0, (session) => session, loser),
-        );
+        const foreign = yield* Effect.exit(store.update("s", 0, (session) => session, loser));
         expect(errorOf(foreign)).toBeInstanceOf(SessionLeaseLost);
 
         const owned = yield* store.update("s", 0, (session) => session, winnerName);

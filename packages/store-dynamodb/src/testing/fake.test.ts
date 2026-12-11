@@ -1,10 +1,6 @@
 import { Cause, Effect, Exit, Option } from "effect";
 import { describe, expect, it } from "@effect/vitest";
-import {
-  DEFAULT_ACTIVE_INDEX,
-  DEFAULT_TABLE_NAME,
-  DynamoConditionalFailure,
-} from "../types";
+import { DEFAULT_ACTIVE_INDEX, DEFAULT_TABLE_NAME, DynamoConditionalFailure } from "../types";
 import { makeFakeDynamo } from "./fake";
 
 const errorOf = <A, E>(exit: Exit.Exit<A, E>): E | undefined =>

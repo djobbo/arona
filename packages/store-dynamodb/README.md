@@ -30,9 +30,7 @@ PostgreSQL, SQLite and D1 stores.
 ## Use it
 
 ```ts
-import {
-  DynamoDBClient,
-} from "@aws-sdk/client-dynamodb";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import {
   DynamoDBDocumentClient,
   GetCommand,
@@ -117,11 +115,11 @@ uses `Date.now` through `@arona/core`'s `nowMillis`.
 One table holds both sessions and the message index. The table key is `pk`
 (string).
 
-| Row              | `pk`                       | Other attributes                                                         |
-| ---------------- | -------------------------- | ------------------------------------------------------------------------ |
-| Session          | `session#<session id>`     | `id`, `version`, `status`, `component`, `build`, `props`, `state`, …      |
-| Message pointer  | `message#<platform id>`    | `sessionId`, optional `ttl`, optional `swept`                             |
-| Swept tombstone  | same `pk` as the row above | original attributes plus `swept: true` and a short `ttl`                 |
+| Row             | `pk`                       | Other attributes                                                     |
+| --------------- | -------------------------- | -------------------------------------------------------------------- |
+| Session         | `session#<session id>`     | `id`, `version`, `status`, `component`, `build`, `props`, `state`, … |
+| Message pointer | `message#<platform id>`    | `sessionId`, optional `ttl`, optional `swept`                        |
+| Swept tombstone | same `pk` as the row above | original attributes plus `swept: true` and a short `ttl`             |
 
 `props` and `state` are stored as JSON strings. Numbers, booleans and strings
 stay native numbers, booleans and strings.
@@ -225,7 +223,7 @@ A fake Dynamo is included so a store can be tested without an AWS account:
 import { make } from "@arona/store-dynamodb";
 import { makeFakeDynamo } from "@arona/store-dynamodb/testing";
 
-const fake = yield* makeFakeDynamo();
+const fake = yield * makeFakeDynamo();
 const store = make(fake.dynamo, { clock: () => 1_000 });
 ```
 

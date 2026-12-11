@@ -495,9 +495,7 @@ export const make = (
             ExpressionAttributeNames: expressionNames(["pk", "swept"]),
             ExpressionAttributeValues: { ":swept": true },
           }),
-        ).pipe(
-          Effect.catchTag("DynamoConditionalFailure", () => sessionAlreadyExists(session.id)),
-        );
+        ).pipe(Effect.catchTag("DynamoConditionalFailure", () => sessionAlreadyExists(session.id)));
         yield* writeMessagePointer(session.id, session.message, session.expiresAt);
       }),
 
@@ -521,13 +519,7 @@ export const make = (
         if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
         const next = advanced.session;
         const expression = sessionUpdate(next);
-        const conditionNames: Array<NameKey> = [
-          "version",
-          "pk",
-          "status",
-          "expiresAt",
-          "swept",
-        ];
+        const conditionNames: Array<NameKey> = ["version", "pk", "status", "expiresAt", "swept"];
         if (leaseOwner !== undefined) conditionNames.push("leaseOwner", "leaseUntil");
         const result = yield* attempt(
           "update",
@@ -739,8 +731,7 @@ export const make = (
           "sweep",
           dynamo.scan({
             TableName: tableName,
-            FilterExpression:
-              `(${NAMES.status} = :closed OR (attribute_exists(${NAMES.expiresAt}) AND ${NAMES.expiresAt} <= :now)) AND ${notSwept}`,
+            FilterExpression: `(${NAMES.status} = :closed OR (attribute_exists(${NAMES.expiresAt}) AND ${NAMES.expiresAt} <= :now)) AND ${notSwept}`,
             ExpressionAttributeNames: expressionNames(["status", "expiresAt", "swept"]),
             ExpressionAttributeValues: { ":closed": "closed", ":now": now, ":notSwept": false },
             Limit: limit,
@@ -821,8 +812,7 @@ export const make = (
             TableName: tableName,
             Key: sessionKey(id),
             UpdateExpression: `SET ${NAMES.leaseOwner} = :owner, ${NAMES.leaseUntil} = :until`,
-            ConditionExpression:
-              `${writable} AND (attribute_not_exists(${NAMES.leaseOwner}) OR attribute_not_exists(${NAMES.leaseUntil}) OR ${NAMES.leaseUntil} <= :now OR ${NAMES.leaseOwner} = :owner)`,
+            ConditionExpression: `${writable} AND (attribute_not_exists(${NAMES.leaseOwner}) OR attribute_not_exists(${NAMES.leaseUntil}) OR ${NAMES.leaseUntil} <= :now OR ${NAMES.leaseOwner} = :owner)`,
             ExpressionAttributeNames: expressionNames([
               "pk",
               "status",
@@ -905,4 +895,7 @@ export const layer = (
   dynamo: DynamoLike,
   options: DynamoStoreOptions = {},
 ): Layer.Layer<MessageSessionStore> =>
-  Layer.effect(MessageSessionStore, Effect.succeed<MessageSessionStoreShape>(make(dynamo, options)));
+  Layer.effect(
+    MessageSessionStore,
+    Effect.succeed<MessageSessionStoreShape>(make(dynamo, options)),
+  );

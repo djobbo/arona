@@ -132,11 +132,7 @@ const attributeValue = (token: Token, context: ExpressionContext): unknown => {
 const attributeOf = (context: ExpressionContext, name: string): unknown =>
   context.item === undefined ? undefined : context.item[name];
 
-const compare = (
-  operator: string,
-  left: unknown,
-  right: unknown,
-): boolean => {
+const compare = (operator: string, left: unknown, right: unknown): boolean => {
   if (left === undefined) return false;
   if (operator === "=") return left === right;
   if (operator === "<>") return left !== right;
@@ -250,7 +246,10 @@ const evaluateCondition = (expression: string, context: ExpressionContext): bool
       return result;
     }
 
-    if (token.kind === "word" && (token.text === "attribute_exists" || token.text === "attribute_not_exists")) {
+    if (
+      token.kind === "word" &&
+      (token.text === "attribute_exists" || token.text === "attribute_not_exists")
+    ) {
       const fn = token.text;
       index += 1;
       expectLparen();
@@ -413,9 +412,7 @@ export interface FakeDynamo {
  * `ExclusiveStartKey` pagination the store emits, and it yields between
  * operations so concurrent fibers interleave like real round trips.
  */
-export const makeFakeDynamo = (
-  config: FakeDynamoConfig = {},
-): Effect.Effect<FakeDynamo> =>
+export const makeFakeDynamo = (config: FakeDynamoConfig = {}): Effect.Effect<FakeDynamo> =>
   Effect.gen(function* () {
     const tableName = config.tableName ?? DEFAULT_TABLE_NAME;
     const activeIndexName = config.activeIndexName ?? DEFAULT_ACTIVE_INDEX;
@@ -554,9 +551,7 @@ export const makeFakeDynamo = (
         const cursor = request.ExclusiveStartKey;
         const startPk = cursor === undefined ? undefined : stringAttribute(cursor, "pk");
         const candidates =
-          startPk === undefined
-            ? all
-            : all.filter((item) => (primaryKeyOf(item) ?? "") > startPk);
+          startPk === undefined ? all : all.filter((item) => (primaryKeyOf(item) ?? "") > startPk);
 
         const limit = request.Limit ?? candidates.length;
         const items: Array<DynamoItem> = [];
@@ -668,8 +663,6 @@ export const makeFakeDynamo = (
 
     return {
       dynamo,
-      items: Ref.get(store).pipe(
-        Effect.map((items) => [...HashMap.values(items)].map(cloneItem)),
-      ),
+      items: Ref.get(store).pipe(Effect.map((items) => [...HashMap.values(items)].map(cloneItem))),
     };
   });

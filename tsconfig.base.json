@@ -53,6 +53,28 @@
       "@arona/agent/testing": ["./packages/agent/src/testing.ts"],
       "@arona/store-redis": ["./packages/store-redis/src/index.ts"],
       "@arona/i18n": ["./packages/i18n/src/index.ts"],
+      "@arona/platform-telegram": ["./packages/platform-telegram/src/index.ts"],
+      "@arona/platform-telegram/testing": ["./packages/platform-telegram/src/testing/index.ts"],
+      "@arona/platform-telegram/transport": ["./packages/platform-telegram/src/transport/index.ts"],
+      "@arona/platform-telegram/transport/types": [
+        "./packages/platform-telegram/src/transport/types.ts"
+      ],
+      "@arona/platform-telegram/transport/bot-api": [
+        "./packages/platform-telegram/src/transport/bot-api.ts"
+      ],
+      "@arona/platform-telegram/transport/testing": [
+        "./packages/platform-telegram/src/transport/testing.ts"
+      ],
+      "@arona/workflow": ["./packages/workflow/src/index.ts"],
+      "@arona/marketplace": ["./packages/marketplace/src/index.ts"],
+      "@arona/enterprise": ["./packages/enterprise/src/index.ts"],
+      "@arona/inspector": ["./packages/inspector/src/index.ts"],
+      "@arona/store-dynamodb": ["./packages/store-dynamodb/src/index.ts"],
+      "@arona/store-dynamodb/testing": ["./packages/store-dynamodb/src/testing/index.ts"],
+      "@arona/kit": ["./packages/kit/src/index.ts"],
+      "@arona/kit/discord": ["./packages/kit/src/discord/index.ts"],
+      "@arona/kit/slack": ["./packages/kit/src/slack/index.ts"],
+      "@arona/kit/testing": ["./packages/kit/src/testing/index.ts"],
       "@arona/deploy-cloudflare": ["./packages/deploy-cloudflare/src/index.ts"],
       "@arona/platform-discord": ["./packages/platform-discord/src/index.ts"],
       "@arona/platform-discord/testing": ["./packages/platform-discord/src/testing/index.ts"],
