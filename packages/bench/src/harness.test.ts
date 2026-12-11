@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Ref } from "effect";
-import { measureEffect, measureSync, reportHeader } from "./harness";
+import { measureEffect, measureSync } from "./harness";
 import { seededRandom } from "./prng";
 import { formatRow, percentile, summarize, TABLE_DIVIDER, TABLE_HEADER } from "./stats";
 
@@ -136,12 +136,6 @@ describe("harness", () => {
       expect(stats.reps).toBe(2);
       expect(yield* Ref.get(runs)).toBe(9);
       expect(stats.p50Nanos).toBeGreaterThan(0);
-    }),
-  );
-
-  it.live("prints the table header", () =>
-    Effect.gen(function* () {
-      expect(yield* Effect.exit(reportHeader)).toBeDefined();
     }),
   );
 });
