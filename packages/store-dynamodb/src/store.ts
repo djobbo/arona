@@ -521,6 +521,14 @@ export const make = (
         if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
         const next = advanced.session;
         const expression = sessionUpdate(next);
+        const conditionNames: Array<NameKey> = [
+          "version",
+          "pk",
+          "status",
+          "expiresAt",
+          "swept",
+        ];
+        if (leaseOwner !== undefined) conditionNames.push("leaseOwner", "leaseUntil");
         const result = yield* attempt(
           "update",
           dynamo.updateItem({
@@ -534,15 +542,7 @@ export const make = (
                 : ` AND ${NAMES.leaseOwner} = :leaseOwner AND ${NAMES.leaseUntil} > :now`),
             ExpressionAttributeNames: {
               ...expression.names,
-              ...expressionNames([
-                "version",
-                "pk",
-                "status",
-                "expiresAt",
-                "swept",
-                "leaseOwner",
-                "leaseUntil",
-              ]),
+              ...expressionNames(conditionNames),
             },
             ExpressionAttributeValues: {
               ...expression.values,
