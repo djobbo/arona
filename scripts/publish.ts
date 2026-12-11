@@ -1,7 +1,15 @@
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Console, Duration, Effect, FileSystem, Path, Result, Schedule, Schema } from "effect";
+import { Console, Duration, Effect, Path, Result, Schedule, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { auditWorkspace, formatFindings, loadWorkspace } from "./package-contract.ts";
+import {
+  formatPublishReport,
+  publishArgs,
+  publishFailure,
+  publishPlan,
+  type PublishOutcome,
+} from "./publish-plan.ts";
+import { runInherited, runSucceeds } from "./tooling.ts";
 
 class PublishError extends Schema.TaggedError<PublishError, { readonly brand: unique symbol }>()(
   "PublishError",
@@ -11,211 +19,110 @@ class PublishError extends Schema.TaggedError<PublishError, { readonly brand: un
   },
 ) {}
 
-const PackageManifest = Schema.Struct({
-  name: Schema.String,
-  version: Schema.String,
-});
-
-const readManifest = Effect.fnUntraced(function* (file: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const text = yield* fs
-    .readFileString(file)
-    .pipe(
-      Effect.mapError((cause) => new PublishError({ message: `Could not read ${file}`, cause })),
-    );
-  return yield* Schema.decodeEffect(Schema.fromJsonString(PackageManifest))(text).pipe(
-    Effect.mapError(
-      (cause) => new PublishError({ message: `Invalid package manifest: ${file}`, cause }),
-    ),
-  );
-});
-
 const RETRIES = 2;
 
-const run = Effect.fnUntraced(function* (
-  command: string,
-  args: ReadonlyArray<string>,
-  cwd: string,
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const code = yield* spawner
-    .exitCode(
-      ChildProcess.make(command, args, {
-        cwd,
-        stdin: "inherit",
-        stdout: "inherit",
-        stderr: "inherit",
-      }),
-    )
-    .pipe(
-      Effect.mapError(
-        (cause) =>
-          new PublishError({
-            message: `Could not run ${[command, ...args].join(" ")}`,
-            cause,
-          }),
-      ),
-    );
-  if (code !== ChildProcessSpawner.ExitCode(0)) {
-    return yield* new PublishError({
-      message: `${[command, ...args].join(" ")} exited with ${code}`,
-    });
-  }
-});
-
-const runExitCode = Effect.fnUntraced(function* (
-  command: string,
-  args: ReadonlyArray<string>,
-  cwd: string,
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const code = yield* spawner
-    .exitCode(
-      ChildProcess.make(command, args, {
-        cwd,
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
-      }),
-    )
-    .pipe(
-      Effect.mapError(
-        (cause) =>
-          new PublishError({
-            message: `Could not run ${[command, ...args].join(" ")}`,
-            cause,
-          }),
-      ),
-    );
-  return code === ChildProcessSpawner.ExitCode(0);
-});
-
-const publishPackage = Effect.fnUntraced(function* (directory: string, tag: string, cwd: string) {
-  const publishOnce = Effect.gen(function* () {
-    yield* Console.log(`Publishing ${directory}`);
-    yield* run(
-      "vp",
-      [
-        "pm",
-        "publish",
-        directory,
-        "--tag",
-        tag,
-        "--access",
-        "public",
-        "--no-git-checks",
-        "--provenance",
-      ],
-      cwd,
-    );
-  });
-
-  const schedule = Schedule.recurs(RETRIES).pipe(
-    Schedule.addDelay((metadata) => Effect.succeed(Duration.seconds(5 * (metadata.attempt + 1)))),
-  );
-
-  const result = yield* publishOnce.pipe(
-    Effect.tapError((error) => Console.error(`Publish failed for ${directory}: ${error.message}`)),
-    Effect.retry(schedule),
-    Effect.result,
-  );
-
-  if (Result.isSuccess(result)) {
-    return true;
-  }
-
-  yield* Console.error(`Publish failed for ${directory} after ${RETRIES + 1} attempts.`);
-  return false;
-});
-
-const publish = Effect.fnUntraced(function* (tag: string, skipExisting: boolean) {
-  const fs = yield* FileSystem.FileSystem;
+const repositoryRoot = Effect.fnUntraced(function* () {
   const path = yield* Path.Path;
-  const root = yield* path
+  return yield* path
     .fromFileUrl(new URL("..", import.meta.url))
     .pipe(
       Effect.mapError(
         (cause) => new PublishError({ message: "Could not resolve the repository root.", cause }),
       ),
     );
-  const packagesDirectory = path.join(root, "packages");
-  const entries = yield* fs
-    .readDirectory(packagesDirectory)
-    .pipe(
-      Effect.mapError(
-        (cause) => new PublishError({ message: `Could not read ${packagesDirectory}`, cause }),
-      ),
-    );
+});
 
-  const packages: Array<{
-    readonly directory: string;
-    readonly name: string;
-    readonly version: string;
-  }> = [];
-  for (const entry of entries.sort()) {
-    const directory = path.join("packages", entry);
-    const manifestPath = path.join(root, directory, "package.json");
-    const exists = yield* fs
-      .exists(manifestPath)
-      .pipe(
-        Effect.mapError(
-          (cause) => new PublishError({ message: `Could not inspect ${manifestPath}`, cause }),
-        ),
-      );
-    if (exists) {
-      const manifest = yield* readManifest(manifestPath);
-      packages.push({ directory, ...manifest });
-    }
-  }
+const publish = Effect.fnUntraced(function* (
+  tag: string,
+  options: { readonly skipExisting: boolean; readonly dryRun: boolean },
+) {
+  const root = yield* repositoryRoot();
+  const workspace = yield* loadWorkspace(root);
 
-  if (packages.length === 0) {
+  const findings = auditWorkspace(workspace.packages, workspace.rootVersion);
+  if (findings.length > 0) {
     return yield* new PublishError({
-      message: `No package manifests found under ${packagesDirectory}.`,
+      message: `The package contract failed; fix these before publishing:\n${formatFindings(findings)}`,
     });
   }
 
-  const libraries = packages.filter((pkg) => {
-    const directory = path.basename(pkg.directory);
-    return directory !== "cli" && directory !== "create-arona-app";
-  });
-  // The CLI ships last among the real code packages; the compatibility
-  // `create-arona-app` shim depends on it, so it ships after the CLI.
-  const cli = packages.filter((pkg) => path.basename(pkg.directory) === "cli");
-  const scaffoldAlias = packages.filter(
-    (pkg) => path.basename(pkg.directory) === "create-arona-app",
+  const plan = publishPlan(
+    workspace.packages.map((pkg) => ({
+      directory: pkg.directory,
+      name: pkg.manifest.name,
+      version: pkg.manifest.version,
+      dependencies: pkg.manifest.dependencies,
+    })),
   );
-  const ordered = [...libraries, ...cli, ...scaffoldAlias];
-  const failed: Array<string> = [];
-  let skipped = 0;
+  if (plan.cycle.length > 0) {
+    return yield* new PublishError({
+      message: `Workspace dependencies form a cycle between: ${plan.cycle.join(", ")}`,
+    });
+  }
 
-  for (const pkg of ordered) {
-    if (skipExisting) {
-      const exists = yield* runExitCode(
+  const mode = options.dryRun ? "dry-run" : "publish";
+  const schedule = Schedule.recurs(RETRIES).pipe(
+    Schedule.addDelay((metadata) => Effect.succeed(Duration.seconds(5 * (metadata.attempt + 1)))),
+  );
+
+  yield* Console.log(
+    `${options.dryRun ? "Dry run for" : "Publishing"} ${plan.order.length} package(s) with tag ${tag}.`,
+  );
+
+  const outcomes: Array<PublishOutcome> = [];
+  for (const pkg of plan.order) {
+    if (options.skipExisting) {
+      const exists = yield* runSucceeds(
         "vp",
         ["pm", "view", `${pkg.name}@${pkg.version}`, "version"],
         root,
       );
       if (exists) {
-        skipped += 1;
+        outcomes.push({ name: pkg.name, version: pkg.version, status: "skipped" });
         yield* Console.log(`Skipping ${pkg.name}@${pkg.version} (already published)`);
         continue;
       }
     }
 
-    const published = yield* publishPackage(pkg.directory, tag, root);
-    if (!published) {
-      failed.push(pkg.directory);
-    }
-  }
+    const publishOnce = Effect.gen(function* () {
+      yield* Console.log(`Publishing ${pkg.name}@${pkg.version} from ${pkg.directory}`);
+      yield* runInherited("vp", publishArgs(pkg.directory, tag, mode), root);
+    });
+    const attempt = mode === "dry-run" ? publishOnce : publishOnce.pipe(Effect.retry(schedule));
+    const result = yield* attempt.pipe(
+      Effect.tapError((error) =>
+        Console.error(`Publish failed for ${pkg.name}@${pkg.version}: ${error.message}`),
+      ),
+      Effect.result,
+    );
 
-  if (failed.length > 0) {
-    return yield* new PublishError({
-      message: `Failed to publish after ${RETRIES + 1} attempts: ${failed.join(", ")}`,
+    if (Result.isFailure(result)) {
+      outcomes.push({
+        name: pkg.name,
+        version: pkg.version,
+        status: "failed",
+        detail: result.failure.message,
+      });
+      continue;
+    }
+    outcomes.push({
+      name: pkg.name,
+      version: pkg.version,
+      status: mode === "dry-run" ? "dry-run" : "published",
     });
   }
 
+  yield* Console.log(formatPublishReport(outcomes));
+
+  const failure = publishFailure(outcomes);
+  if (failure !== undefined) {
+    return yield* new PublishError({ message: failure });
+  }
+
   yield* Console.log(
-    `Published ${ordered.length - skipped} packages with tag ${tag} (${skipped} skipped).`,
+    options.dryRun
+      ? "Dry run complete; nothing was published."
+      : `Published ${outcomes.length} package(s) with tag ${tag}.`,
   );
 });
 
@@ -229,9 +136,20 @@ const skipExisting = Flag.Boolean("skip-existing").pipe(
   Flag.withDefault(false),
 );
 
-const command = Command.make("publish", { tag, skipExisting }, ({ tag, skipExisting }) =>
-  publish(tag, skipExisting),
-).pipe(Command.withDescription("Publish every package with two retries"));
+const dryRun = Flag.Boolean("dry-run").pipe(
+  Flag.withDescription("Run the package contract and pack every package without publishing"),
+  Flag.withDefault(false),
+);
+
+const command = Command.make(
+  "publish",
+  { tag, skipExisting, dryRun },
+  ({ tag, skipExisting, dryRun }) => publish(tag, { skipExisting, dryRun }),
+).pipe(
+  Command.withDescription(
+    "Audit and publish every workspace package in dependency order with two retries",
+  ),
+);
 
 const cliVersion = "0.0.0";
 
