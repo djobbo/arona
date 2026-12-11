@@ -24,6 +24,7 @@
       "@arona/core/vite": ["./packages/core/src/vite/index.ts"],
       "@arona/devtools": ["./packages/devtools/src/index.ts"],
       "@arona/devtools/node": ["./packages/devtools/src/node/index.ts"],
+      "@arona/monetization": ["./packages/monetization/src/index.ts"],
       "@arona/store-cloudflare": ["./packages/store-cloudflare/src/index.ts"],
       "@arona/store-cloudflare/migrations": ["./packages/store-cloudflare/src/migrations.ts"],
       "@arona/store-sqlite": ["./packages/store-sqlite/src/index.ts"],
