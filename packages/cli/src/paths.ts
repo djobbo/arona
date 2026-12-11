@@ -64,7 +64,6 @@ export const templatesDirectory = Effect.fnUntraced(function* (moduleUrl: string
 
 /** Reads the CLI manifest from the installed package root. */
 export const packageManifest = Effect.fnUntraced(function* (moduleUrl: string) {
-  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* findPackageRoot(moduleUrl);
   return yield* readManifest(path.join(root, "package.json"));

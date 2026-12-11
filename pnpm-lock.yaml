@@ -204,6 +204,9 @@ catalogs:
     '@effect/sql-d1':
       specifier: 4.2.0
       version: 4.2.0
+    '@effect/sql-pg':
+      specifier: 4.2.0
+      version: 4.2.0
     '@effect/sql-sqlite-node':
       specifier: 4.2.0
       version: 4.2.0
@@ -332,7 +335,7 @@ importers:
         version: 0.0.95
       traits:
         specifier: 'catalog:'
-        version: 0.5.17(@cloudflare/workers-types@5.20261201.1)(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@effect/sql-d1@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-sqlite-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@libsql/client@0.18.0)(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(zod@4.6.7)
+        version: 0.5.17(@cloudflare/workers-types@5.20261201.1)(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@effect/sql-d1@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-pg@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-sqlite-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@libsql/client@0.18.0)(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(zod@4.6.7)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -378,7 +381,7 @@ importers:
     dependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
-        version: 2.0.0-beta.88(@cloudflare/workers-types@5.20261201.1)(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@effect/sql-libsql@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(typescript@7.0.2)
+        version: 2.0.0-beta.88(84e7b6f527d1cff82275941fba608809)
       '@arona/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -401,6 +404,28 @@ importers:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
         version: 5.20261201.1
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  examples/approval:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../../packages/platform-discord
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -448,6 +473,59 @@ importers:
         specifier: 'catalog:'
         version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
     devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  examples/poll:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../../packages/platform-discord
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  examples/production:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../../packages/platform-discord
+      '@arona/store-postgres':
+        specifier: workspace:*
+        version: link:../../packages/store-postgres
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0)
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(vitest@5.1.2)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -552,6 +630,153 @@ importers:
         specifier: 'catalog:'
         version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
 
+  examples/ticket-triage:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../../packages/platform-discord
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/agent:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../platform-discord
+      '@arona/platform-slack':
+        specifier: workspace:*
+        version: link:../platform-slack
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/bench:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../platform-discord
+      '@arona/platform-slack':
+        specifier: workspace:*
+        version: link:../platform-slack
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(vitest@5.1.2)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/cli:
+    dependencies:
+      '@arona/devtools':
+        specifier: workspace:*
+        version: link:../devtools
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../platform-discord
+      '@arona/platform-slack':
+        specifier: workspace:*
+        version: link:../platform-slack
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0)
+      '@effect/ui-devtools':
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=22ad36757502fa25e2f69f989407a44f88b662bd43bf8e2ab85ffa126d8e1eef)(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
+      dotenv:
+        specifier: 'catalog:'
+        version: 18.0.10
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+      vite:
+        specifier: 'catalog:'
+        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1)'
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/cloud:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(vitest@5.1.2)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/copilot:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../platform-discord
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(vitest@5.1.2)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
   packages/core:
     dependencies:
       '@effect/platform-node':
@@ -585,6 +810,9 @@ importers:
 
   packages/create-arona-app:
     dependencies:
+      '@arona/cli':
+        specifier: workspace:*
+        version: link:../cli
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0)
@@ -603,7 +831,7 @@ importers:
     dependencies:
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
-        version: 2.0.0-beta.88(@cloudflare/workers-types@5.20261201.1)(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@effect/sql-libsql@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(typescript@7.0.2)
+        version: 2.0.0-beta.88(84e7b6f527d1cff82275941fba608809)
       '@arona/store-cloudflare':
         specifier: workspace:*
         version: link:../store-cloudflare
@@ -636,6 +864,126 @@ importers:
         specifier: 'catalog:'
         version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
     devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/enterprise:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(vitest@5.1.2)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/i18n:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/inspector:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(vitest@5.1.2)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/kit:
+    dependencies:
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../platform-discord
+      '@arona/platform-slack':
+        specifier: workspace:*
+        version: link:../platform-slack
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(vitest@5.1.2)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/marketplace:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(vitest@5.1.2)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/monetization:
+    dependencies:
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../platform-discord
+      '@arona/platform-slack':
+        specifier: workspace:*
+        version: link:../platform-slack
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -677,6 +1025,28 @@ importers:
         specifier: 'catalog:'
         version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
 
+  packages/platform-google-chat:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
   packages/platform-slack:
     dependencies:
       '@arona/core':
@@ -692,6 +1062,78 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/platform-teams:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/platform-telegram:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/playground:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../platform-discord
+      '@arona/platform-slack':
+        specifier: workspace:*
+        version: link:../platform-slack
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0)
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+      vite:
+        specifier: 'catalog:'
+        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1)'
+    devDependencies:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -724,6 +1166,103 @@ importers:
         specifier: 'catalog:'
         version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
 
+  packages/store-conformance:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(vitest@5.1.2)
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/store-dynamodb:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@arona/store-conformance':
+        specifier: workspace:*
+        version: link:../store-conformance
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(vitest@5.1.2)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/store-postgres:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      '@effect/sql-pg':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@arona/store-conformance':
+        specifier: workspace:*
+        version: link:../store-conformance
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(vitest@5.1.2)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/store-redis:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@arona/store-conformance':
+        specifier: workspace:*
+        version: link:../store-conformance
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
   packages/store-sqlite:
     dependencies:
       '@arona/core':
@@ -739,6 +1278,81 @@ importers:
         specifier: 'catalog:'
         version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
     devDependencies:
+      '@arona/store-conformance':
+        specifier: workspace:*
+        version: link:../store-conformance
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/tenancy:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(vitest@5.1.2)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/testing:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      '@arona/platform-discord':
+        specifier: workspace:*
+        version: link:../platform-discord
+      '@arona/platform-slack':
+        specifier: workspace:*
+        version: link:../platform-slack
+      '@arona/store-conformance':
+        specifier: workspace:*
+        version: link:../store-conformance
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(vitest@5.1.2)
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+
+  packages/workflow:
+    dependencies:
+      '@arona/core':
+        specifier: workspace:*
+        version: link:../core
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
+    devDependencies:
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -1229,6 +1843,11 @@ packages:
 
   '@effect/sql-libsql@4.2.0':
     resolution: {integrity: sha512-g8xiREF//X5+Kug6RPGyeOhLYdT+JKEDv6eKdFOt7IcZIOJEqNPdXSXlUZOluwVCOJCmDlGxnqSdm4kQ6VS4tA==}
+    peerDependencies:
+      effect: ^4.2.0
+
+  '@effect/sql-pg@4.2.0':
+    resolution: {integrity: sha512-NDVY4mmoD3xU2QYH7lfafWYPRkAKwsIJWjEY1bEl0FybMqrjDBs+/P2jxbSpH9yoPu7Luq8/E9b+4sAefelTzQ==}
     peerDependencies:
       effect: ^4.2.0
 
@@ -4449,12 +5068,12 @@ snapshots:
       - proxy-agent
       - typescript
 
-  '@alchemy.run/cloudflare@2.0.0-beta.88(@cloudflare/workers-types@5.20261201.1)(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@effect/sql-libsql@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(typescript@7.0.2)':
+  '@alchemy.run/cloudflare@2.0.0-beta.88(84e7b6f527d1cff82275941fba608809)':
     dependencies:
       '@alchemy.run/acme': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
       '@alchemy.run/cloudflare-runtime': 2.0.0-beta.88(@distilled.cloud/cloudflare@1.0.0-rc.23(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@types/node@26.6.11)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(rolldown@1.2.16)(typescript@7.0.2)
       '@alchemy.run/docker': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
-      '@alchemy.run/sql': 2.0.0-beta.88(@effect/sql-libsql@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
+      '@alchemy.run/sql': 2.0.0-beta.88(@effect/sql-libsql@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-pg@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
       '@cloudflare/workers-types': 5.20261201.1
       '@distilled.cloud/aws': 1.0.0-rc.23(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
       '@distilled.cloud/aws4signer': 1.0.0-rc.23(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
@@ -4496,12 +5115,13 @@ snapshots:
 
   '@alchemy.run/sigil@0.1.0-alpha.5': {}
 
-  '@alchemy.run/sql@2.0.0-beta.88(@effect/sql-libsql@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))':
+  '@alchemy.run/sql@2.0.0-beta.88(@effect/sql-libsql@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-pg@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))':
     dependencies:
       alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@7.0.2)(yaml@2.9.1))(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(ws@8.23.1)
       effect: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
     optionalDependencies:
       '@effect/sql-libsql': 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
+      '@effect/sql-pg': 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
 
   '@astrojs/compiler-binding-android-arm64@0.5.3':
     optional: true
@@ -4869,6 +5489,10 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
+
+  '@effect/sql-pg@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))':
+    dependencies:
+      effect: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
 
   '@effect/sql-sqlite-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))':
     dependencies:
@@ -6363,11 +6987,12 @@ snapshots:
       get-tsconfig: 4.14.3
       jiti: 2.7.0
 
-  drizzle-orm@1.0.0-rc.5-ab785fc(@cloudflare/workers-types@5.20261201.1)(@effect/sql-d1@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-libsql@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-sqlite-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@libsql/client@0.18.0)(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(zod@4.6.7):
+  drizzle-orm@1.0.0-rc.5-ab785fc(@cloudflare/workers-types@5.20261201.1)(@effect/sql-d1@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-libsql@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-pg@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-sqlite-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@libsql/client@0.18.0)(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(zod@4.6.7):
     optionalDependencies:
       '@cloudflare/workers-types': 5.20261201.1
       '@effect/sql-d1': 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
       '@effect/sql-libsql': 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
+      '@effect/sql-pg': 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
       '@effect/sql-sqlite-node': 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
       '@libsql/client': 0.18.0
       effect: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
@@ -7400,12 +8025,12 @@ snapshots:
 
   totalist@3.0.1: {}
 
-  traits@0.5.17(@cloudflare/workers-types@5.20261201.1)(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@effect/sql-d1@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-sqlite-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@libsql/client@0.18.0)(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(zod@4.6.7):
+  traits@0.5.17(@cloudflare/workers-types@5.20261201.1)(@effect/platform-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0))(@effect/sql-d1@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-pg@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-sqlite-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@libsql/client@0.18.0)(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(zod@4.6.7):
     dependencies:
       '@effect/platform-node': 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(redis@6.4.0)
       '@effect/sql-libsql': 4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))
       drizzle-kit: 1.0.0-rc.5-ab785fc
-      drizzle-orm: 1.0.0-rc.5-ab785fc(@cloudflare/workers-types@5.20261201.1)(@effect/sql-d1@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-libsql@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-sqlite-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@libsql/client@0.18.0)(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(zod@4.6.7)
+      drizzle-orm: 1.0.0-rc.5-ab785fc(@cloudflare/workers-types@5.20261201.1)(@effect/sql-d1@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-libsql@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-pg@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@effect/sql-sqlite-node@4.2.0(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)))(@libsql/client@0.18.0)(effect@4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92))(zod@4.6.7)
       effect: 4.2.0(patch_hash=e9caeda58aa9cc86571017365a3b1f793a31c00865c19f3f85927f52a2cafb92)
       yaml: 2.9.1
     transitivePeerDependencies:

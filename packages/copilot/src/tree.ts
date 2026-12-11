@@ -93,16 +93,6 @@ const TOP_LEVEL = [TOP, "fragment"];
 /** Children of a container or fragment are ordinary top-level components. */
 const INSIDE_TOP_LEVEL = [TOP, "fragment", "container"];
 
-const discordActionTags = [
-  "button",
-  "linkButton",
-  "select",
-  "userSelect",
-  "roleSelect",
-  "mentionableSelect",
-  "channelSelect",
-] as const;
-
 const discordSelectTags = [
   "select",
   "userSelect",

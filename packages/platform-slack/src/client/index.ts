@@ -15,7 +15,6 @@ import {
   SlackTimeout,
   SlackTransport,
   slackTransportCapabilities,
-  type SlackActionPayload,
   type SlackError,
   type SlackHttpCapabilities,
   type SlackHttpHandler,

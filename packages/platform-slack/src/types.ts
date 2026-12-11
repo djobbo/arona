@@ -9,7 +9,6 @@ import type {
   SlackViewStateValue,
   SlackViewSubmissionPayload,
 } from "./transport";
-import type { SlackActionPayload } from "./transport";
 
 export {
   SlackCommandPayload,

@@ -142,8 +142,6 @@ const ackFrame = (
         ),
       );
 
-type FrameOutcome = "ignore" | "refresh";
-
 const handleFrame = Effect.fnUntraced(function* (
   text: string,
   writer: Socket.Writer,

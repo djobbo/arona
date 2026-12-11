@@ -103,7 +103,6 @@ const exists = (file: string) =>
   snapshot.files.has(absolute(file)) || snapshot.directories.has(absolute(file));
 const readdir = (directory: string) =>
   (snapshot.directories.get(absolute(directory)) ?? []).map((entry) => entry.name);
-const path = { join: (...parts: string[]) => parts.join("/") };
 const skippedDirectories = new Set(["node_modules", "dist", "templates", ".tmp", ".astro"]);
 
 const walk = (directory: string, accept: (file: string) => boolean): Array<string> => {
@@ -122,14 +121,6 @@ const workspacePackages = () =>
   ["packages", ...readdir("packages").map((name) => `packages/${name}`)]
     .filter((path) => exists(`${path}/package.json`))
     .map((path) => ({ path, manifest: readJson<Manifest>(`${path}/package.json`) }));
-
-interface PackageManifest {
-  readonly name?: string;
-  readonly dependencies?: Readonly<Record<string, string>>;
-  readonly peerDependencies?: Readonly<Record<string, string>>;
-  readonly devDependencies?: Readonly<Record<string, string>>;
-  readonly scripts?: Readonly<Record<string, string>>;
-}
 
 /** The top-level `catalog:` map in pnpm-workspace.yaml. */
 const catalog = (): Record<string, string> => {
