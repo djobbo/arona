@@ -39,6 +39,13 @@
       "@arona/platform-teams/transport/testing": [
         "./packages/platform-teams/src/transport/testing.ts"
       ],
+      "@arona/platform-google-chat": ["./packages/platform-google-chat/src/index.ts"],
+      "@arona/platform-google-chat/testing": [
+        "./packages/platform-google-chat/src/testing/index.ts"
+      ],
+      "@arona/platform-google-chat/transport": [
+        "./packages/platform-google-chat/src/transport/index.ts"
+      ],
       "@arona/deploy-cloudflare": ["./packages/deploy-cloudflare/src/index.ts"],
       "@arona/platform-discord": ["./packages/platform-discord/src/index.ts"],
       "@arona/platform-discord/testing": ["./packages/platform-discord/src/testing/index.ts"],
