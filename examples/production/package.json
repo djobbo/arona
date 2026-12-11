@@ -1,0 +1,28 @@
+{
+  "name": "@arona-ex/production",
+  "private": true,
+  "description": "Production Arona starter: PostgreSQL sessions, health checks, OTel and Docker Compose",
+  "type": "module",
+  "module": "index.ts",
+  "scripts": {
+    "dev": "vp build --watch --mode development",
+    "build": "vp build",
+    "start": "node dist/index.js",
+    "test": "vp test",
+    "check:types": "effect-tsgo tsrs --noEmit",
+    "check:lint": "effect-tsgo vp lint"
+  },
+  "dependencies": {
+    "@arona/core": "workspace:*",
+    "@arona/platform-discord": "workspace:*",
+    "@arona/store-postgres": "workspace:*",
+    "@effect/platform-node": "catalog:",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}
