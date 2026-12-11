@@ -108,7 +108,7 @@ export const human = <Context, Answer, R>(config: {
     Schema.decodeEffect(config.response)({
       action: interaction.action,
       ...(interaction.value === undefined ? {} : { value: interaction.value }),
-      ...(interaction.fields ?? {}),
+      ...interaction.fields,
     }).pipe(
       Effect.mapError((cause) =>
         stepFailed(`Response for step "${config.name}" did not decode`, {
