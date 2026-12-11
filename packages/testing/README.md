@@ -79,6 +79,10 @@ expose `sent`, `edits`, `latest`, `text`, `dispatch`, `click`, `advance`, and
 `close`. `sent`/`edits` are captured payloads decoded as JSON, so a snapshot
 assertion never depends on live SDK objects.
 
+The Slack fake implements `views.open` as well as `chat.postMessage` and
+`chat.update`. `harness.opened` lists the modal views the tree asked Slack to
+open, including the interaction's `trigger_id`.
+
 The fake clients record every send and edit. `dispatch` waits for the message
 target to become idle, so an assertion cannot observe a queued edit.
 
