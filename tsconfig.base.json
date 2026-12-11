@@ -19,6 +19,7 @@
     "noPropertyAccessFromIndexSignature": false,
     "declaration": true,
     "paths": {
+      "@arona/cli": ["./packages/cli/src/index.ts"],
       "@arona/core": ["./packages/core/src/index.ts"],
       "@arona/core/node": ["./packages/core/src/session/node.ts"],
       "@arona/core/vite": ["./packages/core/src/vite/index.ts"],

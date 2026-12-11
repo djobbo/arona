@@ -4,28 +4,15 @@ Development transport and control host for Arona.
 
 ## Run a bot with DevTools
 
-Add the DevTools plugin beside the Arona plugin, then run the usual watch
-build. It starts the server, sets `ARONA_DEVTOOLS_URL` for the bot, and stops
-the server with the watcher:
-
-```ts
-import Arona from "@arona/core/vite";
-import { DevToolsVite } from "@arona/devtools/node";
-import { defineConfig } from "vite-plus";
-
-export default defineConfig({
-  plugins: [Arona.plugin({ entry: "./src/index.ts" }), DevToolsVite.plugin({ dispatch: true })],
-});
-```
+Use the CLI:
 
 ```sh
-vp build --watch --mode development
+arona dev
 ```
 
-`DevToolsVite.plugin` mirrors `DevToolsVite.plugin` from
-`@effect/ui-devtools/node`: it accepts the `DevToolsServer` options (`port`,
-`size`, `keep`, `dispatch`, `fields`), keeps the server in a scoped fiber, and
-warns instead of failing when the port is taken.
+`arona dev` starts the DevTools server, the viewer, and the bot in watch mode,
+and exports `ARONA_DEVTOOLS_URL` for the bot. It stops all three on Ctrl-C.
+`arona doctor` reports whether the bot can reach the server.
 
 The bot entry must provide the layer:
 
@@ -39,6 +26,27 @@ program.pipe(Effect.provide(Layer.merge(appLayer, layerFromEnv())));
 `layerFromEnv` is `Layer.empty` unless `NODE_ENV=development` and
 `ARONA_DEVTOOLS_URL` is set. `Controllables` has a disabled default, so a
 production bot registers no DevTools roots.
+
+## Vite plugin
+
+`DevToolsVite.plugin` exists for projects that run `vp build --watch` directly
+instead of `arona dev`. It starts the server, sets `ARONA_DEVTOOLS_URL` for the
+bot, and stops the server with the watcher. When `ARONA_DEVTOOLS_URL` is
+already set (the CLI is supervising the server), it stays out of the way.
+
+```ts
+import Arona from "@arona/core/vite";
+import { DevToolsVite } from "@arona/devtools/node";
+import { defineConfig } from "vite-plus";
+
+export default defineConfig({
+  plugins: [Arona.plugin({ entry: "./src/index.ts" }), DevToolsVite.plugin({ dispatch: true })],
+});
+```
+
+It accepts the `DevToolsServer` options (`port`, `size`, `keep`, `dispatch`,
+`fields`), keeps the server in a scoped fiber, and warns instead of failing
+when the port is taken.
 
 ## Time travel and dispatch
 
@@ -55,16 +63,18 @@ held and platform interactions are dropped, so the shown message cannot move
 under you. `Resume` repaints the live tree even when no live edit arrived while
 paused.
 
-Dispatch runs the app's real `update` and Commands, so it is enabled only by
-`arona-devtools serve` and `DevToolsVite.plugin` (which start the server
-with dispatch on), and the
-server listens on loopback only.
+Dispatch runs the app's real `update` and Commands, so it is enabled only when
+the server starts with `dispatch: true` (`arona dev` does), and the server
+listens on loopback only.
 
 ## Server only
+
+`arona dev` supervises the server beside the bot. For a server without a bot
+process, the original binary still works:
 
 ```sh
 arona-devtools serve --port 4774
 ```
 
-The server serves the web inspector and MCP endpoint once the local
-`@effect/ui-devtools` viewer is built.
+The server serves the web inspector and MCP endpoint once the local viewer is
+built.

@@ -66,8 +66,11 @@ SLACK_APP_TOKEN=xapp-your-app-token
 ## Run the bot
 
 ```bash
-pnpm dev
+arona dev
 ```
+
+`arona dev` starts the bot, the DevTools server and viewer, and stops them on
+Ctrl-C. `arona doctor --online` validates both tokens and the bot scopes.
 
 <Code code={clientExample} lang="ts" title="src/index.ts" />
 

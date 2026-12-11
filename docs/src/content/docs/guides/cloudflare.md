@@ -319,3 +319,17 @@ three-second callback budget; the handler still auto-defers at
 `firstFrameTimeout` if the rest of the work is slow.
 
 KV has no compare-and-set and no atomic lease; treat `KV.layer` as best-effort.
+
+## Deploy
+
+Deploy the Alchemy stack through the Arona CLI:
+
+```bash
+arona deploy
+```
+
+The CLI finds `alchemy.run.ts` and runs the project's `alchemy deploy`, so the
+same stack file is the deploy contract for CI and local runs. A project with
+`wrangler.toml` deploys through Wrangler instead, and a project with its own
+`deploy` script keeps that script. Extra arguments are forwarded:
+`arona deploy --stage production`.
