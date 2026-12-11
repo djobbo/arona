@@ -102,10 +102,15 @@ const FNV_PRIME = 0x01000193;
 
 const mixText = (hash: number, text: string): number => {
   let next = hash;
-  for (let index = 0; index < text.length; index += 1) {
-    next ^= text.charCodeAt(index);
-    next = Math.imul(next, FNV_PRIME);
+  const length = text.length;
+  let index = 0;
+  // Two characters per step: the hash is a serial multiply chain, and one
+  // branch per character was the dominant cost on long ids and text.
+  for (; index + 1 < length; index += 2) {
+    next = Math.imul(next ^ text.charCodeAt(index), FNV_PRIME);
+    next = Math.imul(next ^ text.charCodeAt(index + 1), FNV_PRIME);
   }
+  if (index < length) next = Math.imul(next ^ text.charCodeAt(index), FNV_PRIME);
   return next >>> 0;
 };
 
@@ -134,16 +139,26 @@ const stableValue = (value: unknown): string => {
  */
 export const fingerprintNodes = (nodes: ReadonlyArray<BotNode>): string => {
   let hash = FNV_OFFSET;
-  for (const node of nodes) {
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index];
+    if (node === undefined) continue;
     hash = mixText(hash, node.tag);
     hash = mixText(hash, node.id);
     hash = mixText(hash, node.text);
     hash = mixText(hash, node.explicitCustomId ?? "");
     hash = mixText(hash, node.customId ?? "");
-    for (const name of Object.keys(node.attrs).sort()) {
+    const attrNames = Object.keys(node.attrs);
+    if (attrNames.length > 1) attrNames.sort();
+    for (let position = 0; position < attrNames.length; position++) {
+      const name = attrNames[position];
+      if (name === undefined) continue;
       hash = mixText(hash, `a:${name}=${node.attrs[name] ?? ""}`);
     }
-    for (const name of Object.keys(node.props).sort()) {
+    const propNames = Object.keys(node.props);
+    if (propNames.length > 1) propNames.sort();
+    for (let position = 0; position < propNames.length; position++) {
+      const name = propNames[position];
+      if (name === undefined) continue;
       hash = mixText(hash, `p:${name}=${stableValue(node.props[name])}`);
     }
     hash = mixText(hash, "|");
