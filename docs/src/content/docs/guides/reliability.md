@@ -37,9 +37,8 @@ this for you: `chat.postMessage` retries rate limits, while `chat.update`
 retries transient failures because it is idempotent by `ts`.
 
 Raising `maxAttempts` to `1` disables retries. Pass an explicit `policy` through
-the Slack transport: `transport.socketMode({ retry })` or
-`AronaSlackClient.layerSocketMode({ retry })`, and
-`transport.http({ retry })` for the Events API.
+the Slack client layers: `AronaSlackClient.layerSocketMode({ retry })` for
+Socket Mode and `AronaSlackHttpClient.layerHttp({ retry })` for the Events API.
 
 ## Idempotency keys and dedupe
 

@@ -1,0 +1,11 @@
+.git
+node_modules
+**/node_modules
+dist
+**/dist
+.arona
+**/.arona
+.env
+**/.env
+*.log
+.DS_Store
