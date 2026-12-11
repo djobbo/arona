@@ -153,6 +153,22 @@ export interface DiscordRestShape {
   getUser(userId: string): Effect.Effect<Discord.UserResponse, DiscordRestError>;
 }
 
+/**
+ * Interaction tokens are bearer credentials in a webhook path segment.
+ *
+ * Effect's HTTP errors redact headers and query parameters, but the path
+ * `/webhooks/<application>/<token>/...` is not redacted. Arona wraps the
+ * provider error in a `cause` that logs and telemetry preserve, so the path
+ * token is removed before the error leaves this boundary. Only the textual
+ * message is kept: retaining the provider object would keep the unredacted
+ * request reachable through its `request` property.
+ */
+const redactWebhookToken = (text: string): string =>
+  text.replace(/(\/webhooks\/[^/\s]+\/)[^/\s]+/g, "$1<redacted>");
+
+const redactedCause = (cause: unknown): Error =>
+  new Error(redactWebhookToken(cause instanceof Error ? cause.message : String(cause)));
+
 const makeRest = (): Effect.Effect<DiscordRestShape, never, DiscordREST> =>
   Effect.gen(function* () {
     const rest = yield* DiscordREST;
@@ -168,7 +184,7 @@ const makeRest = (): Effect.Effect<DiscordRestShape, never, DiscordREST> =>
             new DiscordRestError({
               operation,
               message: `Discord REST operation ${operation} failed`,
-              cause,
+              cause: redactedCause(cause),
               code: "discord/rest",
               repair: "Check the bot token, permissions and API base, then retry.",
             }),

@@ -330,6 +330,50 @@ export const makeDiscordClient = (
       return isActive(session, now) && sessionMatchesBuild(session) ? session : undefined;
     });
 
+  /**
+   * A session belongs to the platform message it was mounted on.
+   *
+   * The interaction id is only a routing key: it is visible in the message
+   * components and can be replayed from a different message or guild. Before
+   * resuming a session, the stored message reference must match the message
+   * the interaction arrived on. Missing references stay permissive for records
+   * written before a message was attached.
+   */
+  const sessionOwnsInteraction = (
+    session: MessageSession,
+    interaction: DiscordInteraction,
+  ): boolean => {
+    const stored = session.message;
+    if (stored === undefined) return true;
+    const incoming = interaction.message;
+    if (incoming === undefined) return false;
+    if (incoming.id !== stored.id) return false;
+    if (
+      stored.channelId !== undefined &&
+      interaction.channelId !== undefined &&
+      interaction.channelId !== stored.channelId
+    ) {
+      return false;
+    }
+    if (
+      stored.guildId !== undefined &&
+      interaction.guildId !== undefined &&
+      interaction.guildId !== stored.guildId
+    ) {
+      return false;
+    }
+    return true;
+  };
+
+  /** Whether this exact platform interaction already committed to the session. */
+  const isDuplicateInteraction = (
+    session: MessageSession,
+    interaction: DiscordInteraction,
+  ): boolean =>
+    typeof interaction.id === "string" &&
+    interaction.id.length > 0 &&
+    session.lastInteractionId === interaction.id;
+
   const rootForSession = (
     interaction: DiscordInteraction,
     session: MessageSession,
@@ -357,6 +401,19 @@ export const makeDiscordClient = (
       if (sessions === undefined) return false;
       const session = yield* activeSession(sessions, parts);
       if (session === undefined) return false;
+
+      // A duplicate delivery and a component replayed onto another message are
+      // both refused before a root is resumed. Acknowledge them so Discord does
+      // not show the press as failed, and do not fall through to the global
+      // custom-id index: that would reach the same session by another route.
+      if (isDuplicateInteraction(session, interaction)) {
+        yield* acknowledgeStale(interaction);
+        return true;
+      }
+      if (!sessionOwnsInteraction(session, interaction)) {
+        yield* acknowledgeStale(interaction);
+        return true;
+      }
 
       const stale = parts.version !== session.version;
       const root = yield* rootForSession(interaction, session, stale, fresh);

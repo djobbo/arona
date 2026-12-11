@@ -29,7 +29,9 @@ const publicDer = publicKey.export({ format: "der", type: "spki" });
 const publicHex = (Buffer.isBuffer(publicDer) ? publicDer : Buffer.from(publicDer))
   .subarray(-32)
   .toString("hex");
-const timestamp = "1700000000";
+// The handler enforces the five-minute signature freshness window, so the
+// fixture is generated from the current clock instead of a frozen epoch.
+const timestamp = String(Math.floor(Date.now() / 1000));
 
 const signedRequest = (body: string): Request => {
   const signature = sign(null, Buffer.from(timestamp + body), privateKey).toString("hex");

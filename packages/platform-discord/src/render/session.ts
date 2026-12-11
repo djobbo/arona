@@ -239,9 +239,29 @@ const recoverConflict = (context: LeaseContext, sessionId: string, error: Sessio
     return yield* error;
   });
 
+/** The platform interaction id, when a transport supplies one. */
+const interactionIdOf = (interaction: DiscordInteraction): string | undefined =>
+  typeof interaction.id === "string" && interaction.id.length > 0 ? interaction.id : undefined;
+
+/**
+ * Acknowledges an interaction that must not reach the component.
+ *
+ * Duplicate deliveries and stale replays still expect a callback from Discord,
+ * so the press is answered without running the handler.
+ */
+const acknowledgeUnhandled = (interaction: DiscordInteraction): Effect.Effect<void> => {
+  if (!interaction.isRepliable() || interaction.replied || interaction.deferred) return Effect.void;
+  return interaction.deferUpdate.pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Discord session interaction could not be acknowledged", cause),
+    ),
+  );
+};
+
 const runInteraction = (context: LeaseContext) =>
   Effect.gen(function* () {
     const sessionId = (yield* Ref.get(context.cursor)).id;
+    const incomingId = interactionIdOf(context.incoming);
     const claimed = yield* withLeaseWithin(context.store, {
       sessionId,
       leaseTtlMs: context.leaseTtlMs,
@@ -257,6 +277,16 @@ const runInteraction = (context: LeaseContext) =>
           const latest = yield* store.get(sessionId);
           if (Option.isSome(latest)) yield* Ref.set(context.cursor, latest.value);
           const current = yield* Ref.get(context.cursor);
+
+          // Discord (and a proxy in front of the endpoint) can deliver the same
+          // interaction more than once. The record remembers the last id that
+          // committed, so a replay is acknowledged without running the handler
+          // a second time. The check is inside the lease, so two workers racing
+          // the same delivery still run the body once.
+          if (incomingId !== undefined && current.lastInteractionId === incomingId) {
+            yield* acknowledgeUnhandled(incoming);
+            return;
+          }
 
           const before = host.commits;
           host.setSessionVersion(current.version + 1);
@@ -280,6 +310,7 @@ const runInteraction = (context: LeaseContext) =>
             ...session,
             status: "active",
             state,
+            ...(incomingId === undefined ? {} : { lastInteractionId: incomingId }),
           }));
           yield* Ref.set(context.cursor, stored);
           mounted.setSessionVersion(stored.version);

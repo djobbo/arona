@@ -4,6 +4,7 @@ import {
   Bytes,
   Cause,
   Context,
+  DateTime,
   Deferred,
   Duration,
   Effect,
@@ -12,7 +13,6 @@ import {
   Layer,
   Option,
   Ref,
-  Semaphore,
   Stream,
 } from "effect";
 import { InteractionsClient, type InteractionsClientShape } from "../client/core";
@@ -35,6 +35,17 @@ const EPHEMERAL_FLAG = MessageFlags.Ephemeral;
  * Discord limit.
  */
 const DEFAULT_MAX_INTERACTION_BODY_BYTES = 1_048_576;
+
+/**
+ * How old a signed Discord request may be.
+ *
+ * The Ed25519 signature covers the timestamp and the body, but it does not
+ * expire: without a freshness check a captured request can be replayed later.
+ * The interaction token inside the body expires quickly, yet the handler still
+ * runs the command or component before Discord rejects the response, so the
+ * business action would repeat. Five minutes matches Slack's receiver.
+ */
+const DEFAULT_MAX_SIGNATURE_AGE_MS = 5 * 60_000;
 
 /**
  * How long inline mode may spend producing its first response before it
@@ -86,6 +97,12 @@ export interface DiscordInteractionsHandlerOptions {
   readonly onError?: ((error: unknown) => void) | undefined;
   /** Maximum body bytes accepted before signature verification. Defaults to 1 MiB. */
   readonly maxBodyBytes?: number | undefined;
+  /**
+   * Maximum age of the `X-Signature-Timestamp` header. Defaults to five
+   * minutes. Pass `false` only for a runtime that enforces replay protection in
+   * front of the handler.
+   */
+  readonly maxSignatureAgeMs?: number | false | undefined;
   /** Handles autocomplete interactions; return the suggested choices. */
   readonly autocomplete?: (
     interaction: RestInteraction,
@@ -314,10 +331,29 @@ const readInteraction = (
       return new Response("Payload Too Large", { status: 413 });
     }
 
-    const body = yield* readBody(request, limit);
-    if (body === undefined) return new Response("Payload Too Large", { status: 413 });
     const signature = request.headers.get("x-signature-ed25519") ?? "";
     const timestamp = request.headers.get("x-signature-timestamp") ?? "";
+
+    const maxAge =
+      options.maxSignatureAgeMs === undefined
+        ? DEFAULT_MAX_SIGNATURE_AGE_MS
+        : options.maxSignatureAgeMs;
+    if (maxAge !== false) {
+      const signedAt = Number(timestamp);
+      if (!Number.isFinite(signedAt)) {
+        return new Response("invalid request signature", { status: 401 });
+      }
+      // A wall clock, not the Effect test clock: this is an external signature
+      // header minted by Discord, so it has to be compared with real time even
+      // when the handler runs under a controlled clock.
+      const now = DateTime.toEpochMillis(DateTime.nowUnsafe());
+      if (Math.abs(Math.floor(now / 1000) - signedAt) > Math.floor(maxAge / 1000)) {
+        return new Response("invalid request signature", { status: 401 });
+      }
+    }
+
+    const body = yield* readBody(request, limit);
+    if (body === undefined) return new Response("Payload Too Large", { status: 413 });
     const verifyRequest = options.verify ?? verifyDiscordSignature;
     const valid = yield* verifyRequest({
       publicKey: options.publicKey,
@@ -385,10 +421,12 @@ export class Interactions extends Context.Service<Interactions, InteractionsShap
         const client = yield* InteractionsClient;
         const rest = yield* DiscordRest;
         const handler = createInteractionsHandler({ ...options, client });
-        const lock = Semaphore.makeUnsafe(1);
+        // Requests are independent Effects; the per-session lease and each
+        // root's semaphore already serialize the state they share. A single
+        // permit here made one slow (even unauthenticated) request block every
+        // other interaction for the process.
         return Interactions.of({
-          handle: (request) =>
-            lock.withPermits(1)(handler(request).pipe(Effect.provideService(DiscordRest, rest))),
+          handle: (request) => handler(request).pipe(Effect.provideService(DiscordRest, rest)),
         });
       }),
     );
