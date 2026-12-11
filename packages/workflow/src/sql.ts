@@ -442,9 +442,10 @@ export const layerFrom = (
     WorkflowRunStore,
     (options.migrate === true ? migrateSqlWorkflowStore(client) : Effect.void).pipe(
       Effect.as(
-        sqlWorkflowRunStore(client, {
-          ...(options.insertIgnore === undefined ? {} : { insertIgnore: options.insertIgnore }),
-        }),
+        sqlWorkflowRunStore(
+          client,
+          options.insertIgnore === undefined ? {} : { insertIgnore: options.insertIgnore },
+        ),
       ),
     ),
   );
