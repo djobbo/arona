@@ -82,6 +82,14 @@ const dedupe =
 createInteractionsHandler({ client, publicKey, dedupe });
 ```
 
+The ledger is process-local. A session-backed interaction (a button, select or
+modal press on a resumable message) also commits `lastInteractionId` inside its
+session lease. A redelivery to another process or isolate therefore still sees
+the durable record and is acknowledged without running the component again;
+`lastInteractionId` is written by the same compare-and-set that bumps the
+version. Both checks use the same predicate (the platform interaction id), so
+they cannot disagree.
+
 On a Worker, build the bundle once per isolate and pass it to each request:
 
 ```ts
@@ -96,6 +104,13 @@ const result = worker(bot, { transport, store, runtime, publicKey, reliability }
 queued work. A caller beyond `capacity` fails with `GateOverflow` instead of
 adding to an unbounded backlog. `Interactions.layer` turns that into a `429`
 with `Retry-After`, so Discord retries later.
+
+The HTTP layer defaults to `concurrency: 8` and `capacity: 64`. The gate is a
+bound, not a process-wide lock: body reading and signature verification run
+outside it, and independent interactions run together. Raised concurrency is
+safe because a session's lease and compare-and-set serialize the state that
+interaction shares, while the gate still caps total admitted work and sheds the
+rest.
 
 ```ts
 const gate = yield * Reliability.makeGate({ concurrency: 4, capacity: 64 });
