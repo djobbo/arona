@@ -9,7 +9,8 @@ import {
 import { DiscordHost, nodeWire } from "@arona/platform-discord";
 import { SlackHost } from "@arona/platform-slack";
 import { Clock, Console, Effect, Fiber } from "effect";
-import { FIXED_NOW, buildDiscordTree, buildSlackTree, phrase, sessionFixture } from "./fixtures";
+import { baselineFingerprint, baselineNodes, baselinePage, baselineTextContent } from "./baselines";
+import { FIXED_NOW, buildDiscordTree, buildSlackTree, sessionFixture } from "./fixtures";
 import { measureEffect, measureSync, report, reportHeader } from "./harness";
 import { seededRandom, type SeededRandom } from "./prng";
 import { summarize } from "./stats";
@@ -19,6 +20,9 @@ export const BENCH_SEED = 0x5eed_1234;
 
 const ID_ITERATIONS = 20_000;
 const FINGERPRINT_ITERATIONS = 2_000;
+const FINGERPRINT_BASELINE_ITERATIONS = 500;
+const WALK_ITERATIONS = 5_000;
+const TEXT_ITERATIONS = 2_000;
 const TREE_ITERATIONS = 100;
 const SERIALIZE_ITERATIONS = 200;
 const CREATE_ITERATIONS = 500;
@@ -167,25 +171,53 @@ const treeBench = measureSync(
   },
 );
 
+const discordTree = (): DiscordHost => {
+  const host = new DiscordHost({ prefix: "bench" });
+  buildDiscordTree(host, seededRandom(BENCH_SEED), SECTIONS);
+  return host;
+};
+
+const walkBench = measureSync(
+  { name: `node tree: walk (${SECTIONS} sections)`, iterations: WALK_ITERATIONS },
+  discordTree,
+  (host) => {
+    host.nodes();
+  },
+);
+
+const walkBaselineBench = measureSync(
+  {
+    name: `node tree: walk baseline (generator per node, ${SECTIONS} sections)`,
+    iterations: WALK_ITERATIONS,
+  },
+  discordTree,
+  (host) => {
+    baselineNodes(host.container);
+  },
+);
+
 const fingerprintBench = measureSync(
   { name: `node tree: fingerprint (${SECTIONS} sections)`, iterations: FINGERPRINT_ITERATIONS },
-  () => {
-    const host = new DiscordHost({ prefix: "bench" });
-    buildDiscordTree(host, seededRandom(BENCH_SEED), SECTIONS);
-    return host.nodes();
-  },
+  () => discordTree().nodes(),
   (nodes) => {
     fingerprintNodes(nodes);
   },
 );
 
+const fingerprintBaselineBench = measureSync(
+  {
+    name: `node tree: fingerprint baseline (sort + per-char FNV, ${SECTIONS} sections)`,
+    iterations: FINGERPRINT_BASELINE_ITERATIONS,
+  },
+  () => discordTree().nodes(),
+  (nodes) => {
+    baselineFingerprint(nodes);
+  },
+);
+
 const discordSerializeBench = measureSync(
   { name: `discord: serialize (${SECTIONS} sections)`, iterations: SERIALIZE_ITERATIONS },
-  () => {
-    const host = new DiscordHost({ prefix: "bench" });
-    buildDiscordTree(host, seededRandom(BENCH_SEED), SECTIONS);
-    return host;
-  },
+  discordTree,
   (host) => {
     nodeWire.serializeMessage(host.container);
   },
@@ -243,20 +275,35 @@ const coalescingBench: Effect.Effect<void> = Effect.gen(function* () {
 });
 
 const textBench = measureSync(
-  { name: "node tree: textContent (flat text nodes)", iterations: 50_000 },
-  () => {
-    const host = new DiscordHost({ prefix: "bench" });
-    const container = host.createElement("container");
-    host.container.append(container);
-    for (let index = 0; index < 20; index++) {
-      const text = host.createElement("text");
-      text.append(host.createText(phrase(seededRandom(BENCH_SEED + index), 8)));
-      container.append(text);
-    }
-    return container;
+  { name: `node tree: textContent (${SECTIONS} sections)`, iterations: TEXT_ITERATIONS },
+  discordTree,
+  (host) => {
+    host.container.textContent();
   },
-  (container) => {
-    container.textContent();
+);
+
+const textBaselineBench = measureSync(
+  {
+    name: `node tree: textContent baseline (map/join, ${SECTIONS} sections)`,
+    iterations: TEXT_ITERATIONS,
+  },
+  discordTree,
+  (host) => {
+    baselineTextContent(host.container);
+  },
+);
+
+const pageBaselineBench = measureSync(
+  {
+    name: `session store: listActive baseline (sort each page, ${PRELOADED_SESSIONS} sessions)`,
+    iterations: PAGE_ITERATIONS,
+  },
+  () => ({
+    ids: Array.from({ length: PRELOADED_SESSIONS }, (_, index) => sessionId(index)),
+    cursor: { value: undefined as string | undefined },
+  }),
+  (input) => {
+    input.cursor.value = baselinePage(input.ids, input.cursor.value, 50);
   },
 );
 
@@ -267,12 +314,17 @@ export const runBenchmarks: Effect.Effect<void> = Effect.gen(function* () {
   yield* updateBench.pipe(Effect.tap(report), Effect.asVoid);
   yield* getBench.pipe(Effect.tap(report), Effect.asVoid);
   yield* pageBench.pipe(Effect.tap(report), Effect.asVoid);
+  yield* pageBaselineBench.pipe(Effect.tap(report), Effect.asVoid);
   yield* leaseBench.pipe(Effect.tap(report), Effect.asVoid);
   yield* encodeBench.pipe(Effect.tap(report), Effect.asVoid);
   yield* parseBench.pipe(Effect.tap(report), Effect.asVoid);
   yield* treeBench.pipe(Effect.tap(report), Effect.asVoid);
+  yield* walkBench.pipe(Effect.tap(report), Effect.asVoid);
+  yield* walkBaselineBench.pipe(Effect.tap(report), Effect.asVoid);
   yield* fingerprintBench.pipe(Effect.tap(report), Effect.asVoid);
+  yield* fingerprintBaselineBench.pipe(Effect.tap(report), Effect.asVoid);
   yield* textBench.pipe(Effect.tap(report), Effect.asVoid);
+  yield* textBaselineBench.pipe(Effect.tap(report), Effect.asVoid);
   yield* discordSerializeBench.pipe(Effect.tap(report), Effect.asVoid);
   yield* slackSerializeBench.pipe(Effect.tap(report), Effect.asVoid);
   yield* coalescingBench;

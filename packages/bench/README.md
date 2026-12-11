@@ -50,10 +50,11 @@ part of what a caller pays.
 
 ## Baseline A/B in one process
 
-To compare an optimisation with the code it replaces, keep the previous
-implementation as a local fixture in a test (see the copy-on-write store
-baseline in `@arona/core`'s perf test) and measure both with the same options
-and seed. Never compare numbers from different machines or runs.
+`src/baselines.ts` keeps the previous implementation for each optimisation the
+suite measures, and the suite prints a `baseline` row beside the current one.
+Both run on the identical seed and fixture in the same process, so a machine
+that is busy affects both sides. Never compare numbers from different machines
+or runs; use the ratio.
 
 ## What is not measured
 
