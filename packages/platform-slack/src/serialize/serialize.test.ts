@@ -1,4 +1,4 @@
-import { BotNode } from "@arona/core";
+import { BotNode, Reliability } from "@arona/core";
 import { describe, expect, it } from "@effect/vitest";
 import { actionIdOf, serializeBlocks } from "./index";
 
@@ -167,5 +167,95 @@ describe("serializeBlocks", () => {
     const actions = node("actions", "actions-1");
     actions.append(node("button", "empty"));
     expect(() => serializeBlocks(blocksWith(actions))).toThrow(/must contain text/);
+  });
+
+  it("rejects more than 50 blocks with a render budget error", () => {
+    const sections = Array.from({ length: 51 }, (_, index) => {
+      const section = node("section", `section-${index}`);
+      section.append(content("text", `section ${index}`, `text-${index}`));
+      return section;
+    });
+
+    let caught: unknown;
+    try {
+      serializeBlocks(blocksWith(...sections));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Reliability.RenderBudgetError);
+    if (caught instanceof Reliability.RenderBudgetError) {
+      expect(caught.violations).toContainEqual(
+        expect.objectContaining({ code: "too-many-blocks", limit: 50, actual: 51 }),
+      );
+    }
+  });
+
+  it("rejects more than 25 elements in one Actions block", () => {
+    const actions = node("actions", "actions-1");
+    for (let index = 0; index < 26; index += 1) {
+      const button = node("button", `button-${index}`);
+      button.customId = `button-${index}`;
+      button.append(textNode(`button ${index}`));
+      actions.append(button);
+    }
+
+    let caught: unknown;
+    try {
+      serializeBlocks(blocksWith(actions));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Reliability.RenderBudgetError);
+    if (caught instanceof Reliability.RenderBudgetError) {
+      expect(caught.violations).toContainEqual(
+        expect.objectContaining({ code: "too-many-actions-elements", limit: 25, actual: 26 }),
+      );
+    }
+  });
+});
+
+describe("serializeBlocks render budget", () => {
+  it("rejects more than 50 blocks with a render budget error", () => {
+    const sections = Array.from({ length: 51 }, (_, index) => {
+      const section = node("section", `section-${index}`);
+      section.append(content("text", `section ${index}`, `text-${index}`));
+      return section;
+    });
+
+    let caught: unknown;
+    try {
+      serializeBlocks(blocksWith(...sections));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Reliability.RenderBudgetError);
+    if (caught instanceof Reliability.RenderBudgetError) {
+      expect(caught.violations).toContainEqual(
+        expect.objectContaining({ code: "too-many-blocks", limit: 50, actual: 51 }),
+      );
+    }
+  });
+
+  it("rejects more than 25 elements in one Actions block", () => {
+    const actions = node("actions", "actions-1");
+    for (let index = 0; index < 26; index += 1) {
+      const button = node("button", `button-${index}`);
+      button.customId = `button-${index}`;
+      button.append(textNode(`button ${index}`));
+      actions.append(button);
+    }
+
+    let caught: unknown;
+    try {
+      serializeBlocks(blocksWith(actions));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Reliability.RenderBudgetError);
+    if (caught instanceof Reliability.RenderBudgetError) {
+      expect(caught.violations).toContainEqual(
+        expect.objectContaining({ code: "too-many-actions-elements", limit: 25, actual: 26 }),
+      );
+    }
   });
 });

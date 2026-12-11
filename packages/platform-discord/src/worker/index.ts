@@ -38,7 +38,11 @@ import type { DiscordBot, DiscordBotOptions } from "../bot";
 import { clientOptionsOf } from "../bot";
 import type { DiscordInteraction } from "../model";
 import type { HttpTransport } from "../transports";
-import { createInteractionsHandler, type DiscordInteractionsHandlerOptions } from "../http";
+import {
+  createInteractionsHandler,
+  type DiscordInteractionsHandlerOptions,
+  type InteractionReliability,
+} from "../http";
 import {
   DiscordTransport,
   discordTransportCapabilities,
@@ -249,6 +253,12 @@ export interface DiscordWorkerOptions<R, E = never> {
   readonly devGuildId?: Option.Option<string> | undefined;
   /** Extra handler options such as `defer`, `background` or `autocomplete`. */
   readonly handler?: Omit<DiscordInteractionsHandlerOptions, "client" | "publicKey"> | undefined;
+  /**
+   * Per-isolate dedupe, admission, and drain state. Build it once with
+   * `makeInteractionReliability` and reuse it across requests; rebuilding it
+   * per request forgets which interactions were already answered.
+   */
+  readonly reliability?: InteractionReliability | undefined;
 }
 
 /**
@@ -276,6 +286,7 @@ export const worker = <Commands extends readonly ImplementedSlashCommand[], R, E
       return yield* createInteractionsHandler({
         client,
         publicKey: options.publicKey,
+        ...(options.reliability === undefined ? {} : options.reliability),
         ...options.handler,
       })(request);
     });

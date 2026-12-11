@@ -90,6 +90,7 @@ export default defineConfig({
             { label: "Cloudflare D1 and KV", slug: "guides/cloudflare" },
             { label: "SQLite", slug: "guides/sqlite" },
             { label: "Observability", slug: "guides/observability" },
+            { label: "Reliability", slug: "guides/reliability" },
             { label: "Testing", slug: "guides/testing" },
           ],
         },

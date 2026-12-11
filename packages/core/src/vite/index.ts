@@ -2,6 +2,12 @@ import path from "node:path";
 import dotenv from "dotenv";
 import { Effect } from "effect";
 import type { Plugin } from "vite";
+import {
+  formatPreviewFailures,
+  loadPreviews,
+  previewFailures,
+  RenderBudgetBuildError,
+} from "./budget";
 import { aronaBuildConfig } from "./config";
 import { createBotSupervisor, type BotSupervisor } from "./supervisor";
 
@@ -14,6 +20,13 @@ export interface AronaOptions {
   readonly argv?: ReadonlyArray<string> | undefined;
   /** Extra environment for the bot process in watch mode. */
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  /**
+   * A module, relative to the Vite root, that exports
+   * `previews: Array<{ name, platform, payload }>` of serialized messages to
+   * validate against Discord/Slack limits during a production build. Fails the
+   * build when a message would be rejected by the provider.
+   */
+  readonly budgetPreviews?: string | undefined;
 }
 
 /**
@@ -27,6 +40,7 @@ export const plugin = (options: AronaOptions): Plugin => {
   let watching = false;
   let mode = "production";
   let outputFile = "";
+  let root = process.cwd();
   let supervisor: BotSupervisor | undefined;
 
   const currentSupervisor = (): BotSupervisor => {
@@ -56,10 +70,26 @@ export const plugin = (options: AronaOptions): Plugin => {
     configResolved(config) {
       watching = Boolean(config.build.watch);
       mode = config.mode;
+      root = config.root;
       outputFile = path.resolve(config.root, config.build.outDir, "index.js");
     },
     buildStart() {
       if (watching) currentSupervisor();
+      if (watching || options.budgetPreviews === undefined) return;
+      return Effect.runPromise(
+        loadPreviews({ root, module: options.budgetPreviews }).pipe(
+          Effect.flatMap((previews) => {
+            const failures = previewFailures(previews);
+            return failures.length === 0
+              ? Effect.void
+              : Effect.fail(
+                  new RenderBudgetBuildError({
+                    message: formatPreviewFailures(failures),
+                  }),
+                );
+          }),
+        ),
+      );
     },
     closeBundle() {
       if (watching) currentSupervisor().restart();
@@ -73,5 +103,17 @@ export const plugin = (options: AronaOptions): Plugin => {
 
 /** The `@arona/core/vite` namespace. */
 const Arona = { plugin } as const;
+
+export {
+  formatPreviewFailures,
+  loadPreviews,
+  previewFailures,
+  PreviewLoadError,
+  readPreviews,
+  RenderBudgetBuildError,
+  type BudgetPreview,
+  type BudgetPreviewsModule,
+  type PreviewFailure,
+} from "./budget";
 
 export default Arona;

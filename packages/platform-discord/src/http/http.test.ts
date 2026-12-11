@@ -1,6 +1,11 @@
-import { MemoryStore, MessageSessionStore, type MessageSessionStoreShape } from "@arona/core";
+import {
+  MemoryStore,
+  MessageSessionStore,
+  Reliability,
+  type MessageSessionStoreShape,
+} from "@arona/core";
 import { UiSchema } from "effect/ui";
-import { Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import type * as HttpBody from "effect/http/HttpBody";
@@ -14,6 +19,7 @@ import {
   createInteractionsHandler,
   RestModalFields,
   RestOptions,
+  type StoredResponse,
   verifyDiscordSignature,
 } from "./index";
 import { mountSessionMessage } from "../render";
@@ -661,6 +667,117 @@ describe("HTTP interactions", () => {
           body,
         }),
       ).toBe(false);
+    }),
+  );
+});
+
+describe("HTTP interaction reliability", () => {
+  const interactionBody = (id: string): string =>
+    JSON.stringify({
+      id,
+      application_id: "app",
+      type: 2,
+      token: "interaction-token",
+      channel_id: "channel",
+      data: { name: "hello", options: [], resolved: {} },
+    });
+
+  it.effect("processes a redelivered interaction once and replays its response", () =>
+    Effect.gen(function* () {
+      const api = startDiscordApi();
+      let handled = 0;
+      const client: InteractionsClientShape = {
+        handleInteraction: (interaction) =>
+          Effect.gen(function* () {
+            handled += 1;
+            yield* interaction.reply({ components: [] });
+          }).pipe(Effect.ignoreCause),
+        closeRoots: Effect.void,
+        addRoot: () => {},
+        removeInteractionListener: () => {},
+      };
+      const dedupe = yield* Reliability.makeSingleFlight<string, StoredResponse, never>({
+        capacity: 10,
+        timeToLive: "1 minute",
+      });
+      const handler = createInteractionsHandler({
+        client,
+        publicKey: publicHex,
+        dedupe,
+      });
+
+      const body = interactionBody("interaction-dedupe");
+      const first = yield* runHandler(handler, signedRequest(body), api);
+      const firstPayload = yield* jsonOf(first);
+      const second = yield* runHandler(handler, signedRequest(body), api);
+
+      expect(yield* jsonOf(second)).toEqual(firstPayload);
+      expect(handled).toBe(1);
+      expect(api.calls).toHaveLength(0);
+    }),
+  );
+
+  it.effect("answers 429 when the admission gate is full", () =>
+    Effect.gen(function* () {
+      const api = startDiscordApi();
+      const release = yield* Deferred.make<void>();
+      const client: InteractionsClientShape = {
+        handleInteraction: () => Deferred.await(release),
+        closeRoots: Effect.void,
+        addRoot: () => {},
+        removeInteractionListener: () => {},
+      };
+      const gate = yield* Reliability.makeGate({ concurrency: 1, capacity: 1 });
+      const handler = createInteractionsHandler({
+        client,
+        publicKey: publicHex,
+        gate,
+      });
+
+      const first = yield* Effect.forkChild(
+        runHandler(handler, signedRequest(interactionBody("interaction-busy")), api),
+      );
+      for (let attempt = 0; attempt < 100 && (yield* gate.inFlight) === 0; attempt += 1) {
+        yield* Effect.yieldNow;
+      }
+      expect(yield* gate.inFlight).toBe(1);
+
+      const second = yield* runHandler(
+        handler,
+        signedRequest(interactionBody("interaction-shed")),
+        api,
+      );
+      expect(second.status).toBe(429);
+      expect(second.headers.get("retry-after")).toBe("1");
+
+      yield* Deferred.succeed(release, undefined);
+      const firstResponse = yield* Fiber.join(first);
+      expect(firstResponse.status).toBe(200);
+    }),
+  );
+
+  it.effect("answers a failed inline interaction with the failure reply", () =>
+    Effect.gen(function* () {
+      const api = startDiscordApi();
+      const client: InteractionsClientShape = {
+        handleInteraction: () => Effect.die(new Error("component exploded")),
+        closeRoots: Effect.void,
+        addRoot: () => {},
+        removeInteractionListener: () => {},
+      };
+      const handler = createInteractionsHandler({ client, publicKey: publicHex });
+
+      const response = yield* runHandler(
+        handler,
+        signedRequest(interactionBody("interaction-fails")),
+        api,
+      );
+      const payload = yield* jsonOf(response);
+      expect(response.status).toBe(200);
+      expect(payload).toMatchObject({
+        type: 4,
+        data: { content: expect.stringContaining("This interaction failed") },
+      });
     }),
   );
 });
