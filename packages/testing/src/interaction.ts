@@ -47,10 +47,7 @@ export const buttonInteraction = (customId: string): InteractionDescriptor =>
   ButtonInteraction.make({ customId });
 
 /** Constructs a Slack block-action descriptor. */
-export const slackActionInteraction = (
-  actionId: string,
-  value?: string,
-): InteractionDescriptor =>
+export const slackActionInteraction = (actionId: string, value?: string): InteractionDescriptor =>
   SlackActionInteraction.make({
     actionId,
     ...(value === undefined ? {} : { value }),
