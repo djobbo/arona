@@ -30,6 +30,9 @@ export * as Render from "./render";
 export { mountMessage, mountMessageScoped, renderMessage, SlackRenderError } from "./render";
 export type { MountMessageOptions } from "./render";
 
+export { Timer } from "@arona/core";
+export type { PendingTimer, TimerOptions } from "@arona/core";
+
 export { SlackHost } from "./host";
 export { runtime } from "./runtime";
 export { MessageTarget } from "./host/target";

@@ -8,6 +8,7 @@ import type {
   SendableChannels,
 } from "./model";
 import type { Duration, Effect } from "effect";
+import type { TimerOptions } from "@arona/core";
 import type { DiscordNode } from "./node";
 
 /** The structural subset a Worker interaction exposes. */
@@ -29,6 +30,11 @@ export interface MessageRenderOptions {
   readonly ephemeral?: boolean;
   /** Unmount after this many milliseconds. */
   readonly unmountAfter?: Duration.Input | undefined;
+  /**
+   * Durable timers attached to the mounted component. A session mount
+   * persists their due times and fired markers with the session.
+   */
+  readonly timers?: ReadonlyArray<TimerOptions<unknown>> | undefined;
   /** Continue this message instead of creating a new one. */
   readonly resume?: Message | undefined;
   /**

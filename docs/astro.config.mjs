@@ -86,6 +86,7 @@ export default defineConfig({
             { label: "Components", slug: "guides/components" },
             { label: "Sessions", slug: "guides/sessions" },
             { label: "Resumable messages", slug: "guides/resumable-messages" },
+            { label: "Durable timers", slug: "guides/timers" },
             { label: "Transports and runtimes", slug: "guides/transports" },
             { label: "Cloudflare D1 and KV", slug: "guides/cloudflare" },
             { label: "SQLite", slug: "guides/sqlite" },

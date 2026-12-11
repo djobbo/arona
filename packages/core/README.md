@@ -30,6 +30,26 @@ vp build
 Bots are built as Node SSR bundles. Workspace packages stay external so native
 modules and peer singletons resolve at runtime.
 
+## Durable timers
+
+`Timer.after`, `Timer.every`, and `Timer.at` schedule a component message.
+Platform mounts persist the ledger with a resumable session and restore it on
+the next mount, so overdue timers fire even after a restart.
+
+```ts
+import { Timer } from "@arona/core";
+
+const close = Timer.after("close", "10 minutes", Message.Closed());
+const tally = Timer.every("tally", "30 seconds", Message.Tally());
+const escalate = Timer.at("escalate", deadline, Message.Escalated());
+```
+
+Pass the declarations in a mount's `timers` option. Each timer needs a stable
+`id`; it is the key the session ledger uses to skip a fired one-shot and to
+advance an interval. `makeTimers` exposes the runtime directly for hosts that
+wire their own mount, and `PendingTimer` is what the DevTools control contract
+reads.
+
 ## Observability
 
 Arona traces message mounts, sends, edits, interactions, slash commands, Slack

@@ -1,5 +1,6 @@
 import { Context, Data, type Effect, type Schema } from "effect";
 import { Renderer } from "effect/ui";
+import type { PendingTimer } from "./timers";
 import type { MessageTargetError } from "./target";
 
 /** What dispatching one message to an instance did. */
@@ -10,6 +11,20 @@ export type Dispatched = Data.TaggedEnum<{
 }>;
 
 export const Dispatched = Data.taggedEnum<Dispatched>();
+
+/**
+ * What sending a host-side message to a mounted root did.
+ *
+ * `Closed` means the root already stopped; `Rejected` means the root has no
+ * dispatch hook or the message did not fit the component's message schema.
+ */
+export type RootSend = Data.TaggedEnum<{
+  Sent: {};
+  Closed: {};
+  Rejected: {};
+}>;
+
+export const RootSend = Data.taggedEnum<RootSend>();
 
 /** One live instance a DevTools host can dispatch to. */
 export interface ControlledInstance {
@@ -35,6 +50,8 @@ export interface Controllable {
         state: (path: string) => Renderer.Recorded | undefined,
       ) => Effect.Effect<Renderer.Painted, MessageTargetError>)
     | undefined;
+  /** Durable timers waiting on this root, in due order. */
+  readonly timers?: (() => ReadonlyArray<PendingTimer>) | undefined;
 }
 
 export interface ControllableControls {
@@ -45,6 +62,8 @@ export interface ControllableControls {
         state: (path: string) => Renderer.Recorded | undefined,
       ) => Effect.Effect<Renderer.Painted, MessageTargetError>)
     | undefined;
+  /** Durable timers waiting on this root, in due order. */
+  readonly timers?: (() => ReadonlyArray<PendingTimer>) | undefined;
 }
 
 /**

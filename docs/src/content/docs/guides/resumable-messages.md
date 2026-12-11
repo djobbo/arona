@@ -201,10 +201,14 @@ leaves, the next edit carries the recomputed ids.
 ## Restarts and serverless
 
 On the gateway, the warm root map is only a cache. After a restart, the first
-interaction for a session loads the record and resumes lazily. Self-updating
-messages (queries, subscriptions, `unmountAfter`) do not run while the process
-is down; resume them eagerly by paging `listActive` until its cursor is
-absent if that matters.
+interaction for a session loads the record and resumes lazily. Queries,
+subscriptions and `unmountAfter` do not run while the process is down; resume
+the messages you care about eagerly by paging `listActive` until its cursor is
+absent.
+
+Durable timers are different: their schedule and fired markers live in the
+session record, so mounting a resumed session restores them and fires anything
+that came due while the process was down. See [Durable timers](../timers/).
 
 ## HTTP interactions
 
