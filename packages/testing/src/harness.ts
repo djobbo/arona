@@ -2,7 +2,7 @@ import { Duration, Effect, Ref, Schema } from "effect";
 import { assertionError, HarnessAssertionError, UnsupportedInteractionError } from "./error";
 import { jsonOf } from "./json";
 import type { InteractionDescriptor } from "./interaction";
-import type { Recorder, Timeline, TimelineEvent } from "./recorder";
+import { TimelineEventInput, type Recorder, type Timeline, type TimelineEvent } from "./recorder";
 
 /** The typed failures a harness operation can raise. */
 export type HarnessError = HarnessAssertionError | UnsupportedInteractionError;
@@ -30,12 +30,12 @@ export const makeMessageCapture = <Payload>(
       recordSend: (payload) =>
         Effect.gen(function* () {
           yield* Ref.update(sent, (current) => [...current, payload]);
-          yield* recorder.record({ _tag: "Send", platform, payload: jsonOf(payload) });
+          yield* recorder.record(TimelineEventInput.Send({ platform, payload: jsonOf(payload) }));
         }),
       recordEdit: (payload) =>
         Effect.gen(function* () {
           yield* Ref.update(edits, (current) => [...current, payload]);
-          yield* recorder.record({ _tag: "Edit", platform, payload: jsonOf(payload) });
+          yield* recorder.record(TimelineEventInput.Edit({ platform, payload: jsonOf(payload) }));
         }),
       sent: Ref.get(sent),
       edits: Ref.get(edits),
@@ -98,9 +98,7 @@ export const expectSendCount = <Platform extends string, Payload>(
     Effect.flatMap((sent) =>
       sent.length === count
         ? Effect.void
-        : Effect.fail(
-            assertionError("Unexpected number of sent messages", count, sent.length),
-          ),
+        : Effect.fail(assertionError("Unexpected number of sent messages", count, sent.length)),
     ),
   );
 
@@ -113,9 +111,7 @@ export const expectEditCount = <Platform extends string, Payload>(
     Effect.flatMap((edits) =>
       edits.length === count
         ? Effect.void
-        : Effect.fail(
-            assertionError("Unexpected number of message edits", count, edits.length),
-          ),
+        : Effect.fail(assertionError("Unexpected number of message edits", count, edits.length)),
     ),
   );
 

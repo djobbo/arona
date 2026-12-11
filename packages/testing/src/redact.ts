@@ -57,10 +57,7 @@ const redactValue = (
 };
 
 /** Redacts secrets in any JSON payload. */
-export const redactJson = (
-  value: Schema.Json,
-  options: RedactionOptions = {},
-): Schema.Json => {
+export const redactJson = (value: Schema.Json, options: RedactionOptions = {}): Schema.Json => {
   const sensitive = new Set(
     (options.keys ?? DEFAULT_SENSITIVE_KEYS).map((key) => normalizeKey(key)),
   );

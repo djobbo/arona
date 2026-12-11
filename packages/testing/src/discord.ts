@@ -25,10 +25,10 @@ import { advanceHarnessClock } from "./clock";
 import { assertionError, unsupportedInteraction } from "./error";
 import type { Harness, HarnessError, MessageCapture } from "./harness";
 import { makeMessageCapture } from "./harness";
-import type { InteractionDescriptor } from "./interaction";
+import { buttonInteraction, isSlackAction, type InteractionDescriptor } from "./interaction";
 import { collectStrings, findJsonObject, jsonOf } from "./json";
 import type { Recorder } from "./recorder";
-import { Recorder as RecorderService } from "./recorder";
+import { Recorder as RecorderService, TimelineEventInput } from "./recorder";
 import { makeTestInteraction } from "./discord-interaction";
 
 /** The Components V2 shape captured from a fake Discord send or edit. */
@@ -140,19 +140,16 @@ export const mountDiscord = <
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: DiscordHarnessOptions<LayerR, LayerE> = {},
-): Effect.Effect<
-  DiscordHarness,
-  MessageMountError | MessageTargetError | LayerE,
-  LayerR
-> =>
+): Effect.Effect<DiscordHarness, MessageMountError | MessageTargetError | LayerE, LayerR> =>
   Effect.gen(function* () {
     const recorder = options.recorder ?? (yield* RecorderService.make);
-    yield* recorder.record({
-      _tag: "Mount",
-      platform: "discord",
-      component: componentNameOf(component),
-      props: jsonOf(props),
-    });
+    yield* recorder.record(
+      TimelineEventInput.Mount({
+        platform: "discord",
+        component: componentNameOf(component),
+        props: jsonOf(props),
+      }),
+    );
     const capture = yield* makeMessageCapture<DiscordPayload>("discord", recorder);
     const fake = makeDiscordFake(capture);
     const target = makeDiscordMessageTarget(
@@ -222,10 +219,13 @@ export const mountDiscord = <
                 assertionError("No Discord button was rendered", "a button", "no button"),
               );
             }
-            return dispatchDiscord(recorder, mounted.root, target, acknowledged, {
-              _tag: "Button",
-              customId: id,
-            });
+            return dispatchDiscord(
+              recorder,
+              mounted.root,
+              target,
+              acknowledged,
+              buttonInteraction(id),
+            );
           }),
         ),
       advance: (duration) => advanceHarnessClock(recorder, duration),
@@ -241,12 +241,13 @@ const dispatchDiscord = (
   descriptor: InteractionDescriptor,
 ): Effect.Effect<void, HarnessError> =>
   Effect.gen(function* () {
-    yield* recorder.record({
-      _tag: "Interaction",
-      platform: "discord",
-      interaction: jsonOf(descriptor),
-    });
-    if (descriptor._tag === "SlackAction") {
+    yield* recorder.record(
+      TimelineEventInput.Interaction({
+        platform: "discord",
+        interaction: jsonOf(descriptor),
+      }),
+    );
+    if (isSlackAction(descriptor)) {
       return yield* unsupportedInteraction(
         "discord",
         jsonOf(descriptor),
@@ -268,4 +269,3 @@ const dispatchDiscord = (
 
 /** Finds the first select menu custom id in the newest payload. */
 export const firstSelectId = (payload: DiscordPayload): string | undefined => selectId(payload);
-

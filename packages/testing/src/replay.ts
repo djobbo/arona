@@ -43,15 +43,22 @@ export const replayTimeline = <E, R>(
     let interactions = 0;
     let clockSteps = 0;
     for (const event of ordered) {
-      if (event._tag === "Interaction") {
-        const interaction = yield* decodeInteraction(event);
-        yield* options.dispatch(interaction);
-        interactions += 1;
-        continue;
-      }
-      if (event._tag === "Clock") {
-        yield* options.advance(event.advancedBy);
-        clockSteps += 1;
+      switch (event._tag) {
+        case "Interaction": {
+          const interaction = yield* decodeInteraction(event);
+          yield* options.dispatch(interaction);
+          interactions += 1;
+          break;
+        }
+        case "Clock": {
+          yield* options.advance(event.advancedBy);
+          clockSteps += 1;
+          break;
+        }
+        case "Mount":
+        case "Send":
+        case "Edit":
+          break;
       }
     }
     return { interactions, clockSteps };

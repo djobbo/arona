@@ -26,10 +26,10 @@ import { advanceHarnessClock } from "./clock";
 import { assertionError, unsupportedInteraction } from "./error";
 import type { Harness, HarnessError, MessageCapture } from "./harness";
 import { makeMessageCapture } from "./harness";
-import type { InteractionDescriptor } from "./interaction";
+import { isSlackAction, slackActionInteraction, type InteractionDescriptor } from "./interaction";
 import { collectStrings, findJsonObject, jsonOf } from "./json";
 import type { Recorder } from "./recorder";
-import { Recorder as RecorderService } from "./recorder";
+import { Recorder as RecorderService, TimelineEventInput } from "./recorder";
 
 /** The Block Kit payload captured from a fake Slack post or update. */
 export const SlackPayload = Schema.Struct({
@@ -106,7 +106,10 @@ type SnapshotOf<Target> =
 type SlackSnapshot = SnapshotOf<SlackMessageTarget>;
 
 const actionIdOf = (payload: SlackPayload): string | undefined => {
-  const found = findJsonObject(jsonOf(payload), (object) => typeof object["action_id"] === "string");
+  const found = findJsonObject(
+    jsonOf(payload),
+    (object) => typeof object["action_id"] === "string",
+  );
   const id = found?.["action_id"];
   return typeof id === "string" ? id : undefined;
 };
@@ -133,19 +136,16 @@ export const mountSlack = <
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: SlackHarnessOptions<LayerR, LayerE> = {},
-): Effect.Effect<
-  SlackHarness,
-  MessageMountError | MessageTargetError | LayerE,
-  LayerR
-> =>
+): Effect.Effect<SlackHarness, MessageMountError | MessageTargetError | LayerE, LayerR> =>
   Effect.gen(function* () {
     const recorder = options.recorder ?? (yield* RecorderService.make);
-    yield* recorder.record({
-      _tag: "Mount",
-      platform: "slack",
-      component: componentNameOf(component),
-      props: jsonOf(props),
-    });
+    yield* recorder.record(
+      TimelineEventInput.Mount({
+        platform: "slack",
+        component: componentNameOf(component),
+        props: jsonOf(props),
+      }),
+    );
     const capture = yield* makeMessageCapture<SlackPayload>("slack", recorder);
     const client = makeSlackFake(capture);
     const target = makeSlackMessageTarget(
@@ -161,7 +161,9 @@ export const mountSlack = <
           messageTargetError(reason, new Error(reason), MessageErrorCode.send, MessageRepair.send),
         ),
     });
-    const base = SlackHost.layerFrom(host).pipe(Layer.provideMerge(MessageTarget.layerFrom(target)));
+    const base = SlackHost.layerFrom(host).pipe(
+      Layer.provideMerge(MessageTarget.layerFrom(target)),
+    );
     const layer = options.layer === undefined ? base : Layer.merge(base, options.layer);
     const mounted = yield* mountBotMessage<
       SlackHost,
@@ -212,10 +214,13 @@ export const mountSlack = <
                 assertionError("No Slack button was rendered", "a button", "no button"),
               );
             }
-            return dispatchSlack(recorder, mounted.root, target, acknowledged, {
-              _tag: "SlackAction",
-              actionId: id,
-            });
+            return dispatchSlack(
+              recorder,
+              mounted.root,
+              target,
+              acknowledged,
+              slackActionInteraction(id),
+            );
           }),
         ),
       advance: (duration) => advanceHarnessClock(recorder, duration),
@@ -231,12 +236,13 @@ const dispatchSlack = (
   descriptor: InteractionDescriptor,
 ): Effect.Effect<void, HarnessError> =>
   Effect.gen(function* () {
-    yield* recorder.record({
-      _tag: "Interaction",
-      platform: "slack",
-      interaction: jsonOf(descriptor),
-    });
-    if (descriptor._tag !== "SlackAction") {
+    yield* recorder.record(
+      TimelineEventInput.Interaction({
+        platform: "slack",
+        interaction: jsonOf(descriptor),
+      }),
+    );
+    if (!isSlackAction(descriptor)) {
       return yield* unsupportedInteraction(
         "slack",
         jsonOf(descriptor),

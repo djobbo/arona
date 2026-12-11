@@ -1,5 +1,6 @@
-import { MemoryStore } from "@arona/core";
-import { storeContract, transportCapabilityContract } from "./contract";
+import { Effect } from "effect";
+import { describeStoreConformance, transportCapabilityContract } from "./contract";
+import { makeFakeSessionStore } from "./session-store";
 
 const capabilities = { send: true, edit: true, modal: false, upload: false } as const;
 
@@ -15,7 +16,15 @@ transportCapabilityContract({
   ],
 });
 
-storeContract({
-  name: "memory",
-  makeStore: (clock) => MemoryStore.make(clock),
+describeStoreConformance("fake session store", {
+  open: (clock) =>
+    makeFakeSessionStore({
+      clock: {
+        now: Effect.sync(clock),
+        current: clock,
+        advance: () => Effect.void,
+        set: () => Effect.void,
+      },
+    }).pipe(Effect.map((fake) => ({ store: fake.store }))),
+  numRuns: 20,
 });

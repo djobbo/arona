@@ -84,23 +84,21 @@ describe("recorder", () => {
     }),
   );
 
-  it.effect("redacts sensitive keys and literal values without changing shape", () =>
-    Effect.gen(function* () {
-      const redacted = redactTimeline(timeline(), { values: ["Count: 1"] });
-      const send = redacted.events[1];
-      expect(send?._tag).toBe("Send");
-      if (send?._tag === "Send") {
-        expect(send.payload).toEqual({
-          content: "Count: 0",
-          token: "[REDACTED]",
-          nested: { authorization: "[REDACTED]", keep: "visible" },
-        });
-      }
-      const edit = redacted.events[3];
-      if (edit?._tag === "Edit") expect(edit.payload).toEqual({ content: "[REDACTED]" });
-      expect(redacted.events.map((event) => event.seq)).toEqual([0, 1, 2, 3]);
-      expect(encodeTimeline(redacted)).not.toContain("super-secret");
-      expect(encodeTimeline(redacted)).not.toContain("Bearer abc");
-    }),
-  );
+  it("redacts sensitive keys and literal values without changing shape", () => {
+    const redacted = redactTimeline(timeline(), { values: ["Count: 1"] });
+    const send = redacted.events[1];
+    expect(send?._tag).toBe("Send");
+    if (send?._tag === "Send") {
+      expect(send.payload).toEqual({
+        content: "Count: 0",
+        token: "[REDACTED]",
+        nested: { authorization: "[REDACTED]", keep: "visible" },
+      });
+    }
+    const edit = redacted.events[3];
+    if (edit?._tag === "Edit") expect(edit.payload).toEqual({ content: "[REDACTED]" });
+    expect(redacted.events.map((event) => event.seq)).toEqual([0, 1, 2, 3]);
+    expect(encodeTimeline(redacted)).not.toContain("super-secret");
+    expect(encodeTimeline(redacted)).not.toContain("Bearer abc");
+  });
 });

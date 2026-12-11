@@ -21,7 +21,9 @@ export class FakeScheduler extends Context.Service<
     readonly runAll: Effect.Effect<number>;
   }
 >()("@arona/testing/FakeScheduler") {
-  static readonly layer = (options: { readonly maxSteps?: number } = {}): Layer.Layer<FakeScheduler> =>
+  static readonly layer = (
+    options: { readonly maxSteps?: number } = {},
+  ): Layer.Layer<FakeScheduler> =>
     Layer.effect(
       FakeScheduler,
       Effect.gen(function* () {
@@ -49,13 +51,14 @@ export class FakeScheduler extends Context.Service<
             ran += 1;
           }
           return yield* Effect.die(
-            new Error(`FakeScheduler ran more than ${maxSteps} tasks; a task probably reschedules itself`),
+            new Error(
+              `FakeScheduler ran more than ${maxSteps} tasks; a task probably reschedules itself`,
+            ),
           );
         });
 
         return {
-          schedule: (label, run) =>
-            Ref.update(queue, (current) => [...current, { label, run }]),
+          schedule: (label, run) => Ref.update(queue, (current) => [...current, { label, run }]),
           pending: Ref.get(queue).pipe(Effect.map((current) => current.map((task) => task.label))),
           runNext,
           runAll,

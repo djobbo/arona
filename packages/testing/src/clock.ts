@@ -1,6 +1,6 @@
 import { Context, Duration, Effect, Layer, Ref } from "effect";
 import { TestClock } from "effect/testing";
-import { Recorder } from "./recorder";
+import { Recorder, TimelineEventInput } from "./recorder";
 
 /**
  * A mutable clock for code that needs a synchronous `() => number`.
@@ -41,7 +41,7 @@ export const advanceClock = (duration: Duration.Input): Effect.Effect<void, neve
   Effect.gen(function* () {
     const recorder = yield* Recorder;
     yield* TestClock.adjust(duration);
-    yield* recorder.record({ _tag: "Clock", advancedBy: millisOf(duration) });
+    yield* recorder.record(TimelineEventInput.Clock({ advancedBy: millisOf(duration) }));
   });
 
 /** Advances a `TestClock` and records the step on a caller-owned recorder. */
@@ -51,5 +51,5 @@ export const advanceHarnessClock = (
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
     yield* TestClock.adjust(duration);
-    yield* recorder.record({ _tag: "Clock", advancedBy: millisOf(duration) });
+    yield* recorder.record(TimelineEventInput.Clock({ advancedBy: millisOf(duration) }));
   });

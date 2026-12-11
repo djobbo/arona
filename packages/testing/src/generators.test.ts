@@ -18,7 +18,7 @@ describe("generators", () => {
   it("generates JSON that the schema accepts", () => {
     fc.assert(
       fc.property(arbitraryJson(3), (value) => {
-        expect(Schema.decodeUnknownSync(Schema.Json)(value)).toEqual(value);
+        expect(Schema.decodeSync(Schema.Json)(value)).toEqual(value);
       }),
       { numRuns: 100 },
     );
@@ -27,8 +27,8 @@ describe("generators", () => {
   it("generates props and models as JSON objects", () => {
     fc.assert(
       fc.property(arbitraryProps(), arbitraryModel(), (props, model) => {
-        expect(Schema.decodeUnknownSync(Schema.JsonObject)(props)).toEqual(props);
-        expect(Schema.decodeUnknownSync(Schema.JsonObject)(model)).toEqual(model);
+        expect(Schema.decodeSync(Schema.JsonObject)(props)).toEqual(props);
+        expect(Schema.decodeSync(Schema.JsonObject)(model)).toEqual(model);
       }),
       { numRuns: 100 },
     );
@@ -50,7 +50,7 @@ describe("generators", () => {
   it("generates platform-neutral interactions", () => {
     fc.assert(
       fc.property(arbitraryInteraction(), (interaction) => {
-        expect(Schema.decodeUnknownSync(InteractionDescriptor)(interaction)).toEqual(interaction);
+        expect(Schema.decodeSync(InteractionDescriptor)(interaction)).toEqual(interaction);
       }),
       { numRuns: 100 },
     );

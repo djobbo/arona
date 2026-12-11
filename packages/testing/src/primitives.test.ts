@@ -23,8 +23,14 @@ describe("fake scheduler", () => {
     Effect.gen(function* () {
       const scheduler = yield* FakeScheduler.pipe(Effect.provide(FakeScheduler.layer()));
       const ran: Array<string> = [];
-      yield* scheduler.schedule("first", Effect.sync(() => void ran.push("first")));
-      yield* scheduler.schedule("second", Effect.sync(() => void ran.push("second")));
+      yield* scheduler.schedule(
+        "first",
+        Effect.sync(() => void ran.push("first")),
+      );
+      yield* scheduler.schedule(
+        "second",
+        Effect.sync(() => void ran.push("second")),
+      );
       expect(yield* scheduler.pending).toEqual(["first", "second"]);
       expect(yield* scheduler.runNext).toBe(true);
       expect(ran).toEqual(["first"]);
@@ -41,7 +47,10 @@ describe("fake scheduler", () => {
       const ran: Array<string> = [];
       yield* scheduler.schedule(
         "outer",
-        scheduler.schedule("inner", Effect.sync(() => void ran.push("inner"))),
+        scheduler.schedule(
+          "inner",
+          Effect.sync(() => void ran.push("inner")),
+        ),
       );
       expect(yield* scheduler.runAll).toBe(2);
       expect(ran).toEqual(["inner"]);

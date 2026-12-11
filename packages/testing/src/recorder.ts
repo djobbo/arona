@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer, Ref, Schema } from "effect";
+import { Clock, Context, Data, Effect, Layer, Ref, Schema } from "effect";
 import { jsonOf } from "./json";
 import type { InteractionDescriptor } from "./interaction";
 import { interactionJson } from "./interaction";
@@ -56,12 +56,16 @@ export type InteractionEvent = typeof InteractionEvent.Type;
 export type ClockEvent = typeof ClockEvent.Type;
 
 /** A timeline event before the recorder stamps its sequence and time. */
-export type TimelineEventInput =
-  | Omit<MountEvent, "seq" | "at">
-  | Omit<SendEvent, "seq" | "at">
-  | Omit<EditEvent, "seq" | "at">
-  | Omit<InteractionEvent, "seq" | "at">
-  | Omit<ClockEvent, "seq" | "at">;
+export type TimelineEventInput = Data.TaggedEnum<{
+  Mount: Omit<MountEvent, "seq" | "at" | "_tag">;
+  Send: Omit<SendEvent, "seq" | "at" | "_tag">;
+  Edit: Omit<EditEvent, "seq" | "at" | "_tag">;
+  Interaction: Omit<InteractionEvent, "seq" | "at" | "_tag">;
+  Clock: Omit<ClockEvent, "seq" | "at" | "_tag">;
+}>;
+
+/** Constructors for recorder inputs, so callers never write a `_tag` literal. */
+export const TimelineEventInput = Data.taggedEnum<TimelineEventInput>();
 
 /** A recorded session, ordered by `seq`. */
 export const Timeline = Schema.Struct({
@@ -127,7 +131,7 @@ export const recordSend = (
 ): Effect.Effect<void, never, Recorder> =>
   Effect.gen(function* () {
     const recorder = yield* Recorder;
-    yield* recorder.record({ _tag: "Send", platform, payload: jsonOf(payload) });
+    yield* recorder.record(TimelineEventInput.Send({ platform, payload: jsonOf(payload) }));
   });
 
 /** Records one edit payload. */
@@ -137,7 +141,7 @@ export const recordEdit = (
 ): Effect.Effect<void, never, Recorder> =>
   Effect.gen(function* () {
     const recorder = yield* Recorder;
-    yield* recorder.record({ _tag: "Edit", platform, payload: jsonOf(payload) });
+    yield* recorder.record(TimelineEventInput.Edit({ platform, payload: jsonOf(payload) }));
   });
 
 /** Records one dispatched interaction. */
@@ -147,11 +151,12 @@ export const recordInteraction = (
 ): Effect.Effect<void, never, Recorder> =>
   Effect.gen(function* () {
     const recorder = yield* Recorder;
-    yield* recorder.record({
-      _tag: "Interaction",
-      platform,
-      interaction: interactionJson(interaction),
-    });
+    yield* recorder.record(
+      TimelineEventInput.Interaction({
+        platform,
+        interaction: interactionJson(interaction),
+      }),
+    );
   });
 
 /** Encodes a timeline as pretty JSON for a fixture file. */

@@ -46,6 +46,7 @@
     "@arona/core": "workspace:*",
     "@arona/platform-discord": "workspace:*",
     "@arona/platform-slack": "workspace:*",
+    "@arona/store-conformance": "workspace:*",
     "@effect/vitest": "catalog:",
     "effect": "catalog:",
     "fast-check": "catalog:"
@@ -53,5 +54,8 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
   }
 }

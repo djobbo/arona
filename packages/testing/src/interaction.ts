@@ -39,6 +39,23 @@ export type InteractionDescriptor = typeof InteractionDescriptor.Type;
 /** The platform-neutral interaction tag. */
 export type InteractionTag = InteractionDescriptor["_tag"];
 
+/** Whether a descriptor is a Slack block action. */
+export const isSlackAction = Schema.is(SlackActionInteraction);
+
+/** Constructs a button descriptor without a `_tag` literal at the call site. */
+export const buttonInteraction = (customId: string): InteractionDescriptor =>
+  ButtonInteraction.make({ customId });
+
+/** Constructs a Slack block-action descriptor. */
+export const slackActionInteraction = (
+  actionId: string,
+  value?: string,
+): InteractionDescriptor =>
+  SlackActionInteraction.make({
+    actionId,
+    ...(value === undefined ? {} : { value }),
+  });
+
 /** A descriptor as the JSON stored in a recorded timeline. */
 export const interactionJson = (interaction: InteractionDescriptor): Schema.Json =>
   jsonOf(interaction);
