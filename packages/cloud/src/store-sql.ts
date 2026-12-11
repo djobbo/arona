@@ -617,6 +617,15 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
               yield* decode(EnvironmentRow, environmentRow, "environment"),
             );
             const previousId = environment.currentDeploymentId;
+            // Two deploys can land in the same millisecond. Keep the history
+            // cursor strictly monotonic per environment so listDeployments is
+            // deterministic and matches the in-memory store.
+            const latest = yield* sql<{ readonly created_at: number }>`
+              SELECT created_at FROM ${sql(TABLES.deployments)}
+              WHERE environment_id = ${environment.id}
+              ORDER BY created_at DESC, id DESC LIMIT 1
+            `;
+            const createdAt = Math.max(now, (latest[0]?.created_at ?? 0) + 1);
             const deployment: Deployment = {
               id: newDeploymentId(),
               appId: environment.appId,
@@ -624,7 +633,7 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
               version: input.version,
               manifest: input.manifest,
               status: "active",
-              createdAt: now,
+              createdAt,
               ...(previousId === undefined ? {} : { previousDeploymentId: previousId }),
             };
             if (previousId !== undefined) {
