@@ -5,6 +5,7 @@ import {
   Bytes,
   Cause,
   Context,
+  DateTime,
   Deferred,
   Duration,
   Effect,
@@ -47,12 +48,34 @@ class ResponseBodyError extends Schema.TaggedError<
 const DEFAULT_MAX_INTERACTION_BODY_BYTES = 1_048_576;
 
 /**
+ * How old a signed Discord request may be.
+ *
+ * The Ed25519 signature covers the timestamp and the body, but it does not
+ * expire: without a freshness check a captured request can be replayed later.
+ * The interaction token inside the body expires quickly, yet the handler still
+ * runs the command or component before Discord rejects the response, so the
+ * business action would repeat. Five minutes matches Slack's receiver.
+ */
+const DEFAULT_MAX_SIGNATURE_AGE_MS = 5 * 60_000;
+
+/**
  * How long inline mode may spend producing its first response before it
  * acknowledges with a deferred callback. Discord's callback deadline is three
  * seconds; leaving roughly a second for the round trip and a slow component
  * keeps the interaction from failing outright.
  */
 const DEFAULT_FIRST_FRAME_TIMEOUT_MS = 2_000;
+
+/**
+ * Interactions the admission gate lets execute at once by default.
+ *
+ * One permit is not a correctness requirement: the session lease and
+ * compare-and-set serialize the state an interaction shares, and unrelated
+ * interactions were never serialized on the gateway transport. A single permit
+ * here reintroduces the process-wide lock that let one slow request block every
+ * other interaction, so the default is a bound, not a queue of one.
+ */
+const DEFAULT_INTERACTION_CONCURRENCY = 8;
 
 const BodyReadError = {
   tooLarge: "arona/http/body-too-large",
@@ -66,7 +89,15 @@ export interface StoredResponse {
   readonly body: string;
 }
 
-/** Deduplicates interaction work by interaction id. */
+/**
+ * Deduplicates interaction work by interaction id.
+ *
+ * This is the process-local delivery ledger: the first delivery for an id runs
+ * the route and its response is replayed to later or concurrent deliveries.
+ * It is not the durable authority. A session interaction also commits
+ * `lastInteractionId` under the session lease, which covers a cold process or a
+ * second isolate where this ledger is empty.
+ */
 export type InteractionDedupe = Reliability.SingleFlight<string, StoredResponse, never>;
 
 /** Bounds how many interactions are executing or queued at once. */
@@ -112,6 +143,12 @@ export interface DiscordInteractionsHandlerOptions {
   readonly onError?: ((error: unknown) => void) | undefined;
   /** Maximum body bytes accepted before signature verification. Defaults to 1 MiB. */
   readonly maxBodyBytes?: number | undefined;
+  /**
+   * Maximum age of the `X-Signature-Timestamp` header. Defaults to five
+   * minutes. Pass `false` only for a runtime that enforces replay protection in
+   * front of the handler.
+   */
+  readonly maxSignatureAgeMs?: number | false | undefined;
   /** Handles autocomplete interactions; return the suggested choices. */
   readonly autocomplete?: (
     interaction: RestInteraction,
@@ -120,6 +157,10 @@ export interface DiscordInteractionsHandlerOptions {
    * Deduplicates redelivered interactions by id and replays the first response.
    * Discord retries a callback it did not see; without this the command runs a
    * second time.
+   *
+   * Build it once per process or isolate. Session interactions additionally
+   * record their id durably, so a cold process still refuses a duplicate after
+   * this in-memory ledger is lost.
    */
   readonly dedupe?: InteractionDedupe | undefined;
   /** Bounds executing and queued interactions; full gates answer `429`. */
@@ -399,10 +440,29 @@ const readInteraction = (
       return new Response("Payload Too Large", { status: 413 });
     }
 
-    const body = yield* readBody(request, limit);
-    if (body === undefined) return new Response("Payload Too Large", { status: 413 });
     const signature = request.headers.get("x-signature-ed25519") ?? "";
     const timestamp = request.headers.get("x-signature-timestamp") ?? "";
+
+    const maxAge =
+      options.maxSignatureAgeMs === undefined
+        ? DEFAULT_MAX_SIGNATURE_AGE_MS
+        : options.maxSignatureAgeMs;
+    if (maxAge !== false) {
+      const signedAt = Number(timestamp);
+      if (!Number.isFinite(signedAt)) {
+        return new Response("invalid request signature", { status: 401 });
+      }
+      // A wall clock, not the Effect test clock: this is an external signature
+      // header minted by Discord, so it has to be compared with real time even
+      // when the handler runs under a controlled clock.
+      const now = DateTime.toEpochMillis(DateTime.nowUnsafe());
+      if (Math.abs(Math.floor(now / 1000) - signedAt) > Math.floor(maxAge / 1000)) {
+        return new Response("invalid request signature", { status: 401 });
+      }
+    }
+
+    const body = yield* readBody(request, limit);
+    if (body === undefined) return new Response("Payload Too Large", { status: 413 });
     const verifyRequest = options.verify ?? verifyDiscordSignature;
     const valid = yield* verifyRequest({
       publicKey: options.publicKey,
@@ -452,6 +512,11 @@ export const createInteractionsHandler =
 
       const onError = requestErrorHandler(options);
       const route = (): Effect.Effect<Response> => routeInteraction(options, rest, raw, onError);
+
+      // Dedupe is the single authority for running an interaction: the first
+      // delivery for an id runs the route and its response is stored; a
+      // concurrent duplicate joins that run, and a later duplicate replays the
+      // stored response. Work is never started from a duplicate.
       const dedupe = options.dedupe;
       const respond =
         dedupe === undefined || raw.type === dfx.InteractionTypes.PING
@@ -460,6 +525,9 @@ export const createInteractionsHandler =
               dedupe
                 .run(raw.id, route().pipe(Effect.flatMap(captureResponse)))
                 .pipe(Effect.map(restoreResponse));
+
+      // Admission wraps the delivery path, so a shed response is produced
+      // outside dedupe and can never be cached and replayed to a retry.
       const work = respond();
 
       if (options.gate === undefined) return yield* work;
@@ -479,7 +547,15 @@ export interface InteractionsShape {
 
 /** Tuning for the per-process dedupe, admission, and drain. */
 export interface InteractionReliabilityOptions {
-  /** Interactions allowed to execute at once. Defaults to 1. */
+  /**
+   * Interactions allowed to execute at once. Defaults to 8.
+   *
+   * This is not a serialization switch. A process-wide lock made one slow
+   * request block every other interaction even before authentication; each
+   * session's lease and compare-and-set already serialize the state they
+   * share, so independent interactions should run together. The bound exists
+   * to cap concurrency, and `capacity` caps the whole admitted population.
+   */
   readonly concurrency?: number | undefined;
   /** Interactions allowed to execute or queue. Defaults to 64. */
   readonly capacity?: number | undefined;
@@ -508,7 +584,7 @@ export const makeInteractionReliability = (
 ): Effect.Effect<InteractionReliability> =>
   Effect.gen(function* () {
     const gate = yield* Reliability.makeGate({
-      concurrency: options.concurrency ?? 1,
+      concurrency: options.concurrency ?? DEFAULT_INTERACTION_CONCURRENCY,
       capacity: options.capacity ?? 64,
     });
     const dedupe = yield* Reliability.makeSingleFlight<string, StoredResponse, never>({
@@ -545,6 +621,10 @@ export class Interactions extends Context.Service<Interactions, InteractionsShap
         const { gate, dedupe, drain } = yield* makeInteractionReliability(options);
         yield* Effect.addFinalizer(() => drain.drain);
 
+        // There is deliberately no process-wide lock around the handler. Body
+        // reading and signature verification run outside the gate, so a slow or
+        // unauthenticated request cannot serialize the endpoint; the gate only
+        // bounds admitted interaction work and sheds beyond its capacity.
         const handler = createInteractionsHandler({
           ...options,
           client,

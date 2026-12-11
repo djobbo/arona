@@ -328,7 +328,15 @@ export const makeSessionId = (): string =>
 export const encodeInteractionId = (sessionId: string, version: number, key: string): string =>
   `${INTERACTION_ID_PREFIX}.${sessionId}.${version.toString(36)}.${key}`;
 
-const interactionIdPattern = /^ar1\.([A-Za-z0-9_-]+)\.([0-9a-z]+)\.(.+)$/s;
+/**
+ * Bounded shape of an interaction id.
+ *
+ * The id is attacker-visible (it travels in message components) and arrives as
+ * a custom id from the platform. Bounding each part keeps a forged id from
+ * becoming an unbounded store key or a multi-megabyte regex match; the session
+ * id is still only a routing key and is checked against the stored message.
+ */
+const interactionIdPattern = /^ar1\.([A-Za-z0-9_-]{1,64})\.([0-9a-z]{1,11})\.([\s\S]{1,200})$/;
 
 /** Reads an Arona interaction id, or `undefined` for a foreign id. */
 export const parseInteractionId = (
