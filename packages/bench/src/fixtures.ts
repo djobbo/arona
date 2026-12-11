@@ -1,4 +1,4 @@
-import { type BotNode, type MessageSession } from "@arona/core";
+import { type MessageSession } from "@arona/core";
 import type { DiscordHost } from "@arona/platform-discord";
 import type { SlackHost } from "@arona/platform-slack";
 import type { SeededRandom } from "./prng";
@@ -99,11 +99,4 @@ export const buildSlackTree = (host: SlackHost, random: SeededRandom, sections: 
     }
     host.container.append(actions);
   }
-};
-
-/** Counts a tree in pre-order without building a list. */
-export const countNodes = (node: BotNode): number => {
-  let total = 1;
-  for (const child of node.children) total += countNodes(child);
-  return total;
 };
