@@ -203,31 +203,28 @@ error vocabulary they already handle.
 
 The package ships a local fake Redis (`src/testing/fake.ts`) that executes the
 same script semantics in memory. It yields before each command so concurrent
-writer tests really interleave, and it models key TTLs. The test suite covers
-create/get, compare-and-set conflicts, lease mutual exclusion and expiry,
-logical expiry, Redis TTL eviction, message attach/reindex, active-session
-pagination, bounded sweep, and concurrent writers.
+writer tests really interleave, and it models key TTLs.
 
-There is no shared `@arona/store-conformance` package in the repository yet. If
-one lands, wire it as a Layer-level conformance test:
+`src/testing/conformance.test.ts` runs the shared
+[`@arona/store-conformance`](../store-conformance/README.md) kit against the fake:
 
 ```ts
-import { MessageSessionStore } from "@arona/core";
-import { conformance } from "@arona/store-conformance";
-import { Effect } from "effect";
-import { make } from "../index";
-import { makeFakeRedis } from "./fake";
-
-conformance("store-redis", () =>
-  Effect.gen(function* () {
-    const client = yield* makeFakeRedis();
-    return make(client);
-  }),
-);
+describeStoreConformance("@arona/store-redis", {
+  open: (clock) =>
+    Effect.gen(function* () {
+      const client = yield* makeFakeRedis({ clock });
+      return { store: make(client, { clock }) };
+    }),
+  numRuns: 40,
+});
 ```
 
-The local suite in `src/testing/store.test.ts` is the fallback until that kit
-exists; keep both when it does.
+Omitting `reset` makes the kit reopen the fake for each generated sequence, so
+state cannot leak. The kit owns the lifecycle, paging, wall-clock and
+differential-vs-`MemoryStore` checks. `src/testing/store.test.ts` adds the
+Redis-specific cases: compare-and-set conflicts, lease mutual exclusion and
+expiry, logical expiry, Redis TTL eviction, message attach/reindex, bounded
+sweep, concurrent writers, key prefixes, and the `Layer`.
 
 ## Run it
 
@@ -238,9 +235,11 @@ vpr --filter @arona/store-redis test
 vpr --filter @arona/store-redis build
 ```
 
-`test` needs `@arona/core` built first, as with the other store packages:
+`test` needs `@arona/core` and `@arona/store-conformance` built first, as with
+the other store packages:
 
 ```sh
 vpr --filter @arona/core build
+vpr --filter @arona/store-conformance build
 vpr --filter @arona/store-redis test
 ```
