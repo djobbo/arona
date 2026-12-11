@@ -1,4 +1,5 @@
 import type { Effect } from "effect";
+import { Data } from "effect";
 import type { SlackError } from "./errors";
 import type {
   SlackBlockSuggestionBody,
@@ -99,37 +100,33 @@ export interface SlackActionPayload {
 }
 
 /** A `view_submission` delivered to Arona. */
-export interface SlackViewSubmissionPayload {
-  readonly _tag: "view_submission";
+export class SlackViewSubmissionPayload extends Data.TaggedClass("view_submission")<{
   readonly body: SlackViewSubmissionBody;
   /** The submitted view, including its state. */
   readonly payload: SlackView;
   readonly ack: Effect.Effect<void, SlackError>;
-}
+}> {}
 
 /** A `view_closed` delivered to Arona. */
-export interface SlackViewClosedPayload {
-  readonly _tag: "view_closed";
+export class SlackViewClosedPayload extends Data.TaggedClass("view_closed")<{
   readonly body: SlackViewClosedBody;
   readonly payload: SlackView;
   readonly ack: Effect.Effect<void, SlackError>;
-}
+}> {}
 
 /** An external-select options request delivered to Arona. */
-export interface SlackOptionsPayload {
-  readonly _tag: "options";
+export class SlackOptionsPayload extends Data.TaggedClass("options")<{
   readonly body: SlackBlockSuggestionBody;
   readonly ack: Effect.Effect<void, SlackError>;
-}
+}> {}
 
 /** A slash command delivered to Arona. */
-export interface SlackCommandPayload {
-  readonly _tag: "slash_command";
+export class SlackCommandPayload extends Data.TaggedClass("slash_command")<{
   readonly command: string;
   readonly text: string;
   readonly body: SlackCommandBody;
   readonly ack: Effect.Effect<void, SlackError>;
-}
+}> {}
 
 /** Any interaction a Slack transport can deliver. */
 export type SlackInteractionPayload =

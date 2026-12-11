@@ -1,17 +1,19 @@
 import { Effect } from "effect";
+import {
+  SlackCommandPayload,
+  SlackOptionsPayload,
+  SlackViewClosedPayload,
+  SlackViewSubmissionPayload,
+} from "../types";
 import type {
   SlackActionPayload,
   SlackApiResponse,
   SlackBlock,
-  SlackCommandPayload,
   SlackMessageRef,
-  SlackOptionsPayload,
   SlackPostMessageRequest,
   SlackUpdateRequest,
   SlackModalView,
-  SlackViewClosedPayload,
   SlackViewStateValue,
-  SlackViewSubmissionPayload,
   SlackWebClientShape,
 } from "../types";
 
@@ -94,8 +96,7 @@ export const fakeViewSubmission = (
 ) => {
   const acks: unknown[] = [];
   const view = { id: "V1", callback_id: callbackId, state: { values } };
-  const payload: SlackViewSubmissionPayload = {
-    _tag: "view_submission",
+  const payload = new SlackViewSubmissionPayload({
     payload: view,
     body: {
       type: "view_submission",
@@ -106,7 +107,7 @@ export const fakeViewSubmission = (
     ack: Effect.sync(() => {
       acks.push(true);
     }),
-  };
+  });
   return { payload, acks };
 };
 
@@ -114,8 +115,7 @@ export const fakeViewSubmission = (
 export const fakeViewClosed = (callbackId: string) => {
   const acks: unknown[] = [];
   const view = { id: "V1", callback_id: callbackId };
-  const payload: SlackViewClosedPayload = {
-    _tag: "view_closed",
+  const payload = new SlackViewClosedPayload({
     payload: view,
     body: {
       type: "view_closed",
@@ -125,15 +125,14 @@ export const fakeViewClosed = (callbackId: string) => {
     ack: Effect.sync(() => {
       acks.push(true);
     }),
-  };
+  });
   return { payload, acks };
 };
 
 /** A fake external-select options request with a recorded acknowledgement. */
 export const fakeOptions = (actionId: string, value = "") => {
   const acks: unknown[] = [];
-  const payload: SlackOptionsPayload = {
-    _tag: "options",
+  const payload = new SlackOptionsPayload({
     body: {
       type: "block_suggestion",
       action_id: actionId,
@@ -143,15 +142,14 @@ export const fakeOptions = (actionId: string, value = "") => {
     ack: Effect.sync(() => {
       acks.push(true);
     }),
-  };
+  });
   return { payload, acks };
 };
 
 /** A fake slash command with a recorded acknowledgement. */
 export const fakeCommand = (name: string, text = "", triggerId = "trigger-1") => {
   const acks: unknown[] = [];
-  const payload: SlackCommandPayload = {
-    _tag: "slash_command",
+  const payload = new SlackCommandPayload({
     command: `/${name}`,
     text,
     body: {
@@ -166,6 +164,6 @@ export const fakeCommand = (name: string, text = "", triggerId = "trigger-1") =>
     ack: Effect.sync(() => {
       acks.push(true);
     }),
-  };
+  });
   return { payload, acks };
 };

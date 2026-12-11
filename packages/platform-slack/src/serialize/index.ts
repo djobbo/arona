@@ -36,7 +36,13 @@ import type {
   UsersSelect,
 } from "@slack/types";
 import { Option, Schema } from "effect";
-import { type BotNode, booleanValue, numberValue, stringArrayValue, stringValue } from "@arona/core";
+import {
+  type BotNode,
+  booleanValue,
+  numberValue,
+  stringArrayValue,
+  stringValue,
+} from "@arona/core";
 import type { ConfirmOptions } from "../types";
 
 /** A Slack image element pointing at a public URL. */
@@ -93,9 +99,7 @@ const ConfirmOptionsSchema = Schema.Struct({
 const confirmation = (node: BotNode): ConfirmOptions | undefined => {
   const value = node.props["confirm"];
   if (value === undefined) return undefined;
-  const decoded = Option.getOrUndefined(
-    Schema.decodeUnknownOption(ConfirmOptionsSchema)(value),
-  );
+  const decoded = Option.getOrUndefined(Schema.decodeUnknownOption(ConfirmOptionsSchema)(value));
   if (decoded === undefined) {
     throw new Error(
       `${node.tag} ${node.id} confirm must be { text, title?, confirm?, deny?, style? }`,
@@ -506,9 +510,7 @@ const serializeActions = (node: BotNode): ActionsBlock => {
   const elements = node.children.filter((child) => !child.isText).map(serializeElement);
 
   if (elements.length === 0) {
-    throw new Error(
-      `Actions ${node.id} must contain at least one element (${elementList})`,
-    );
+    throw new Error(`Actions ${node.id} must contain at least one element (${elementList})`);
   }
   if (elements.length > 25) {
     throw new Error(`Actions ${node.id} can contain at most 25 elements`);
@@ -650,11 +652,13 @@ const invalidSectionChild = (child: BotNode): never => {
   throw new Error(`${child.tag} must be inside a Section, not a ${child.parent?.tag ?? "root"}`);
 };
 
-const insideOnly = (tag: string, locations: string) => (child: BotNode): never => {
-  throw new Error(
-    `${child.tag} must be inside ${locations}, not a ${child.parent?.tag ?? "root"} (${tag})`,
-  );
-};
+const insideOnly =
+  (tag: string, locations: string) =>
+  (child: BotNode): never => {
+    throw new Error(
+      `${child.tag} must be inside ${locations}, not a ${child.parent?.tag ?? "root"} (${tag})`,
+    );
+  };
 
 const childSerializers: Readonly<Record<string, (child: BotNode) => ReadonlyArray<KnownBlock>>> = {
   blocks: (child) => child.children.flatMap(serializeChild),

@@ -25,9 +25,7 @@ describe("SlackCommand", () => {
       });
 
       const { payload, acks } = fakeCommand("deploy", "api");
-      yield* provideClient(
-        command.handle({ name: "deploy", text: "api", payload }),
-      );
+      yield* provideClient(command.handle({ name: "deploy", text: "api", payload }));
 
       expect(acks).toHaveLength(1);
       expect(ran).toHaveBeenCalledOnce();

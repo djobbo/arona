@@ -105,13 +105,13 @@ describe("AronaSlackClient", () => {
 
   it.effect("routes a slash command to its handler", () => {
     const ran = vi.fn();
-    const ping = SlackCommand.make("ping", { description: "Ping" }, () =>
-      Effect.sync(ran),
-    );
+    const ping = SlackCommand.make("ping", { description: "Ping" }, () => Effect.sync(ran));
     const layer = AronaSlackClient.layerSocketMode({
       ...options,
       commands: [ping],
-    }).pipe(Layer.provide(Layer.merge(FetchHttpClient.layer, makeFakeWebSocketConstructor().layer)));
+    }).pipe(
+      Layer.provide(Layer.merge(FetchHttpClient.layer, makeFakeWebSocketConstructor().layer)),
+    );
 
     return Effect.gen(function* () {
       const slack = yield* AronaSlackClient;

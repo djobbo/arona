@@ -2,7 +2,18 @@ import { Controllables, type Controllable } from "@arona/core";
 import { UiSchema } from "effect/ui";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Actions, Blocks, Button, Divider, Input, Markdown, Modal, Section, Text, TextInput } from "../components";
+import {
+  Actions,
+  Blocks,
+  Button,
+  Divider,
+  Input,
+  Markdown,
+  Modal,
+  Section,
+  Text,
+  TextInput,
+} from "../components";
 import { mountMessage, mountMessageScoped } from "./index";
 import type { SlackMessageRoot } from "../host/root";
 import { FakeSlackClient, fakeAction, fakeViewSubmission, messageRef } from "../testing";
@@ -158,8 +169,7 @@ describe("mountMessage", () => {
       const { root } = yield* withClient(mountMessage(messageRef(), Profile, {}), client);
 
       const actions = client.sent[0]?.blocks[1];
-      const openId =
-        actions?.type === "actions" ? actions.elements[0]?.action_id : undefined;
+      const openId = actions?.type === "actions" ? actions.elements[0]?.action_id : undefined;
       expect(openId).toBeDefined();
       yield* root.interactionListener(fakeAction(openId ?? "").payload);
       yield* waitFor(() => client.opened.length === 1 && client.updated.length === 1);

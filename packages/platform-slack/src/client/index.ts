@@ -250,7 +250,9 @@ const makeRootRouting = (
           "arona.handled": handled,
         });
       }).pipe(
-        Effect.catchCause((cause) => Effect.logError("Slack interaction failed", Cause.squash(cause))),
+        Effect.catchCause((cause) =>
+          Effect.logError("Slack interaction failed", Cause.squash(cause)),
+        ),
       ),
       TelemetrySpans.interaction,
       {

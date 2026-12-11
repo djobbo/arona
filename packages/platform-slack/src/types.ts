@@ -10,17 +10,20 @@ import type {
 } from "./transport";
 import type { SlackActionPayload } from "./transport";
 
+export {
+  SlackCommandPayload,
+  SlackOptionsPayload,
+  SlackViewClosedPayload,
+  SlackViewSubmissionPayload,
+} from "./transport";
+
 export type {
   SlackActionPayload,
   SlackApiResponse,
   SlackCommandBody,
-  SlackCommandPayload,
   SlackInteractionPayload,
-  SlackOptionsPayload,
   SlackView,
-  SlackViewClosedPayload,
   SlackViewStateValue,
-  SlackViewSubmissionPayload,
 } from "./transport";
 
 /** The Block Kit block type Arona serializes. */
@@ -70,10 +73,10 @@ export interface SlackWebClientShape {
     update(request: SlackUpdateRequest): Effect.Effect<SlackApiResponse, SlackError>;
   };
   readonly views: {
-    open(request: { readonly trigger_id: string; readonly view: SlackModalView }): Effect.Effect<
-      SlackApiResponse,
-      SlackError
-    >;
+    open(request: {
+      readonly trigger_id: string;
+      readonly view: SlackModalView;
+    }): Effect.Effect<SlackApiResponse, SlackError>;
   };
 }
 

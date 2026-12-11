@@ -52,12 +52,18 @@ export type { SlackMessageTarget } from "./host/target";
 export type { SlackMessageRoot } from "./host/root";
 
 export type { ConfirmOptions } from "./types";
+export {
+  SlackCommandPayload,
+  SlackOptionsPayload,
+  SlackViewClosedPayload,
+  SlackViewSubmissionPayload,
+} from "./types";
+
 export type {
   MessageRenderOptions,
   SlackActionPayload,
   SlackBlock,
   SlackCommandBody,
-  SlackCommandPayload,
   SlackInteractionPayload,
   SlackMessage,
   SlackMessageRef,
@@ -66,10 +72,7 @@ export type {
   SlackModalValues,
   SlackModalView,
   SlackOpenViewRequest,
-  SlackOptionsPayload,
   SlackView,
-  SlackViewClosedPayload,
   SlackViewStateValue,
-  SlackViewSubmissionPayload,
   SlackWebClientShape,
 } from "./types";

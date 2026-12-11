@@ -12,7 +12,13 @@ import {
   SlackViewClosedBodySchema,
   SlackViewSubmissionBodySchema,
 } from "./schema";
-import type { SlackCommandPayload, SlackEvent, SlackInteractionPayload } from "./types";
+import {
+  SlackCommandPayload,
+  SlackOptionsPayload,
+  SlackViewClosedPayload,
+  SlackViewSubmissionPayload,
+} from "./types";
+import type { SlackEvent, SlackInteractionPayload } from "./types";
 
 /** The request shape a Slack HTTP handler needs. */
 export interface SlackHttpRequest {
@@ -188,23 +194,28 @@ const interactionPayload = (value: unknown): SlackInteractionPayload | undefined
     Schema.decodeUnknownOption(SlackViewSubmissionBodySchema)(value),
   );
   if (submitted !== undefined) {
-    return {
-      _tag: "view_submission",
+    return new SlackViewSubmissionPayload({
       body: submitted,
       payload: submitted.view ?? {},
       ack: Effect.void,
-    };
+    });
   }
   const closed = Option.getOrUndefined(
     Schema.decodeUnknownOption(SlackViewClosedBodySchema)(value),
   );
   if (closed !== undefined) {
-    return { _tag: "view_closed", body: closed, payload: closed.view ?? {}, ack: Effect.void };
+    return new SlackViewClosedPayload({
+      body: closed,
+      payload: closed.view ?? {},
+      ack: Effect.void,
+    });
   }
   const options = Option.getOrUndefined(
     Schema.decodeUnknownOption(SlackBlockSuggestionBodySchema)(value),
   );
-  return options === undefined ? undefined : { _tag: "options", body: options, ack: Effect.void };
+  return options === undefined
+    ? undefined
+    : new SlackOptionsPayload({ body: options, ack: Effect.void });
 };
 
 const commandPayload = (
@@ -215,13 +226,12 @@ const commandPayload = (
   );
   return decoded === undefined
     ? undefined
-    : {
-        _tag: "slash_command",
+    : new SlackCommandPayload({
         command: decoded.command,
         text: decoded.text,
         body: decoded,
         ack: Effect.void,
-      };
+      });
 };
 
 const respondTo = (

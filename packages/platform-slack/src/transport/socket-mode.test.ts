@@ -85,7 +85,9 @@ describe("SocketModeClient", () => {
       });
       const payload = Option.getOrUndefined(yield* Fiber.join(received));
       const actionId =
-        payload !== undefined && isSlackActionPayload(payload) ? payload.action.action_id : undefined;
+        payload !== undefined && isSlackActionPayload(payload)
+          ? payload.action.action_id
+          : undefined;
       expect(actionId).toBe("increment");
       if (payload !== undefined) yield* payload.ack;
       expect(socket?.sent.some((frame) => frame.includes("env-action"))).toBe(true);
@@ -176,7 +178,9 @@ describe("SocketModeClient", () => {
       });
       const payload = Option.getOrUndefined(yield* Fiber.join(received));
       const actionId =
-        payload !== undefined && isSlackActionPayload(payload) ? payload.action.action_id : undefined;
+        payload !== undefined && isSlackActionPayload(payload)
+          ? payload.action.action_id
+          : undefined;
       expect(actionId).toBe("increment");
       expect(socket?.sent.some((frame) => frame.includes("env-bad"))).toBe(true);
     }).pipe(Effect.provide(clientLayer(fake.layer)));

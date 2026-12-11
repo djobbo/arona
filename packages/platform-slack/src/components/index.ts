@@ -221,21 +221,15 @@ export interface ExternalSelectOptions<Msg> {
 }
 
 /** A select menu whose options come from an `options` handler. */
-export const ExternalSelect = <Msg>(
-  h: Slack.H<Msg>,
-  options: ExternalSelectOptions<Msg> = {},
-) => {
+export const ExternalSelect = <Msg>(h: Slack.H<Msg>, options: ExternalSelectOptions<Msg> = {}) => {
   const base = h.externalSelect
     .attr("actionId", options.actionId)
     .attr("placeholder", options.placeholder)
     .prop("minQueryLength", options.minQueryLength)
     .prop("confirm", options.confirm)
     .attr("disabled", options.disabled ? "" : undefined);
-  const withChange =
-    options.onChange === undefined ? base : base.on("change", options.onChange);
-  return options.onOptions === undefined
-    ? withChange
-    : withChange.on("options", options.onOptions);
+  const withChange = options.onChange === undefined ? base : base.on("change", options.onChange);
+  return options.onOptions === undefined ? withChange : withChange.on("options", options.onOptions);
 };
 
 export interface MultiExternalSelectOptions<Msg> {
@@ -261,11 +255,8 @@ export const MultiExternalSelect = <Msg>(
     .prop("maxSelectedItems", options.maxSelectedItems)
     .prop("confirm", options.confirm)
     .attr("disabled", options.disabled ? "" : undefined);
-  const withChange =
-    options.onChange === undefined ? base : base.on("change", options.onChange);
-  return options.onOptions === undefined
-    ? withChange
-    : withChange.on("options", options.onOptions);
+  const withChange = options.onChange === undefined ? base : base.on("change", options.onChange);
+  return options.onOptions === undefined ? withChange : withChange.on("options", options.onOptions);
 };
 
 export interface UserSelectOptions<Msg> {
@@ -424,9 +415,7 @@ export const Overflow = <Msg, C extends View.Children<Msg>>(
   h: Slack.H<Msg>,
   options: OverflowOptions<Msg, C>,
 ) => {
-  const base = h.overflow
-    .attr("actionId", options.actionId)
-    .prop("confirm", options.confirm);
+  const base = h.overflow.attr("actionId", options.actionId).prop("confirm", options.confirm);
   return options.onChange === undefined
     ? base.children(options.children)
     : base.on("change", options.onChange).children(options.children);
@@ -565,8 +554,7 @@ export const Modal = <Msg, C extends View.Children<Msg>>(
     .attr("privateMetadata", options.privateMetadata)
     .attr("notifyOnClose", options.notifyOnClose ? "" : undefined)
     .attr("clearOnClose", options.clearOnClose ? "" : undefined);
-  const withSubmit =
-    options.onSubmit === undefined ? base : base.on("submit", options.onSubmit);
+  const withSubmit = options.onSubmit === undefined ? base : base.on("submit", options.onSubmit);
   const withClose =
     options.onClose === undefined ? withSubmit : withSubmit.on("close", options.onClose);
   return withClose.children(options.children);

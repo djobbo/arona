@@ -43,8 +43,7 @@ const disabledOf = (block: SlackBlock | undefined, index: number): boolean | und
     : undefined;
 };
 
-const callbackIdOf = (view: SlackModalView | undefined): string =>
-  view?.callback_id ?? "";
+const callbackIdOf = (view: SlackModalView | undefined): string => view?.callback_id ?? "";
 
 describe("slack example", () => {
   it.live("posts a counter and updates it on button clicks", () =>

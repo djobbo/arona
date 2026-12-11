@@ -28,7 +28,13 @@ import {
   SlackViewClosedBodySchema,
   SlackViewSubmissionBodySchema,
 } from "./schema";
-import type { SlackCommandPayload, SlackEvent, SlackInteractionPayload, SlackMessageEvent } from "./types";
+import {
+  SlackCommandPayload,
+  SlackOptionsPayload,
+  SlackViewClosedPayload,
+  SlackViewSubmissionPayload,
+} from "./types";
+import type { SlackEvent, SlackInteractionPayload, SlackMessageEvent } from "./types";
 import { makeSlackApi, SlackTimeout, type SlackApiShape } from "./web-api";
 
 export interface SocketModeOptions {
@@ -207,30 +213,33 @@ const handleFrame = Effect.fnUntraced(function* (
     }
 
     if (interaction.kind === "view_submission") {
-      yield* interactions.publish({
-        _tag: "view_submission",
-        body: interaction.body,
-        payload: interaction.body.view ?? {},
-        ack: ackFrame(writer, envelope.envelope_id),
-      });
+      yield* interactions.publish(
+        new SlackViewSubmissionPayload({
+          body: interaction.body,
+          payload: interaction.body.view ?? {},
+          ack: ackFrame(writer, envelope.envelope_id),
+        }),
+      );
       return "ignore";
     }
 
     if (interaction.kind === "view_closed") {
-      yield* interactions.publish({
-        _tag: "view_closed",
-        body: interaction.body,
-        payload: interaction.body.view ?? {},
-        ack: ackFrame(writer, envelope.envelope_id),
-      });
+      yield* interactions.publish(
+        new SlackViewClosedPayload({
+          body: interaction.body,
+          payload: interaction.body.view ?? {},
+          ack: ackFrame(writer, envelope.envelope_id),
+        }),
+      );
       return "ignore";
     }
 
-    yield* interactions.publish({
-      _tag: "options",
-      body: interaction.body,
-      ack: ackFrame(writer, envelope.envelope_id),
-    });
+    yield* interactions.publish(
+      new SlackOptionsPayload({
+        body: interaction.body,
+        ack: ackFrame(writer, envelope.envelope_id),
+      }),
+    );
     return "ignore";
   }
 
@@ -244,13 +253,12 @@ const handleFrame = Effect.fnUntraced(function* (
       yield* ackFrame(writer, envelope.envelope_id);
       return "ignore";
     }
-    const payload: SlackCommandPayload = {
-      _tag: "slash_command",
+    const payload = new SlackCommandPayload({
       command: command.command,
       text: command.text,
       body: command,
       ack: ackFrame(writer, envelope.envelope_id),
-    };
+    });
     yield* interactions.publish(payload);
     return "ignore";
   }
