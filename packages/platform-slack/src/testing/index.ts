@@ -65,7 +65,7 @@ export const blocksOf = (
 ): ReadonlyArray<SlackBlock> => request?.blocks ?? [];
 
 /** A fake block action with a recorded Effect-native acknowledgement. */
-export const fakeAction = (actionId: string, type = "button") => {
+export const fakeAction = (actionId: string, type = "button", triggerId = "trigger-1") => {
   const acks: unknown[] = [];
   const action = {
     type,
@@ -79,7 +79,7 @@ export const fakeAction = (actionId: string, type = "button") => {
       type: "block_actions",
       actions: [action],
       user: { id: "U123", username: "tester" },
-      trigger_id: "trigger-1",
+      trigger_id: triggerId,
     },
     ack: Effect.sync(() => {
       acks.push(true);
@@ -93,6 +93,7 @@ export const fakeAction = (actionId: string, type = "button") => {
 export const fakeViewSubmission = (
   callbackId: string,
   values: Readonly<Record<string, Readonly<Record<string, SlackViewStateValue>>>> = {},
+  triggerId = "trigger-1",
 ) => {
   const acks: unknown[] = [];
   const view = { id: "V1", callback_id: callbackId, state: { values } };
@@ -102,7 +103,7 @@ export const fakeViewSubmission = (
       type: "view_submission",
       user: { id: "U123", username: "tester" },
       view,
-      trigger_id: "trigger-1",
+      trigger_id: triggerId,
     },
     ack: Effect.sync(() => {
       acks.push(true);

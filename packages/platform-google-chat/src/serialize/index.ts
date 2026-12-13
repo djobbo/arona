@@ -98,7 +98,8 @@ const serializeSelectionInput = (node: BotNode): GoogleChatWidget | undefined =>
     ) ?? "DROPDOWN";
   const name = nonEmpty(stringValue(node, "name"));
   const label = nonEmpty(stringValue(node, "label"));
-  const hasHandler = Object.keys(node.handlers).length > 0;
+  const hasHandler =
+    Object.keys(node.handlers).length > 0 && booleanValue(node, "disabled") !== true;
 
   return {
     selectionInput: {

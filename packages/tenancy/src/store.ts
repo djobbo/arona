@@ -5,6 +5,7 @@ import {
   tenantAlreadyInstalled,
   tenantNotFound,
   tenantNotResolved,
+  tenancyStoreError,
   type FlagNotFound,
   type TenancyStoreError,
   type TenancyVersionConflict,
@@ -14,21 +15,21 @@ import {
 } from "./errors";
 import { evaluateFlag as evaluateFlagValue } from "./flag";
 import {
+  ConfigValue,
+  FeatureFlag,
+  FeatureFlagInput,
+  ComponentEntry,
+  ComponentInput,
+  SecretRef,
+  TenantConfig,
   tenantKeyOf,
   tenantKindFor,
   type AuditAction,
   type AuditPage,
   type AuditRecord,
-  type ComponentEntry,
-  type ComponentInput,
-  type ConfigValue,
-  type FeatureFlag,
-  type FeatureFlagInput,
   type FlagEvaluation,
   type InstallTenantInput,
-  type SecretRef,
   type Tenant,
-  type TenantConfig,
   type TenantKey,
   type TenantMutationOptions,
   type TenantPage,
@@ -153,6 +154,24 @@ interface Mutation {
 
 const nowMillis = (): number => DateTime.toEpochMillis(DateTime.nowUnsafe());
 
+/** Names that would mutate an object's prototype instead of creating a key. */
+const reservedKeys = new Set(["__proto__", "constructor", "prototype"]);
+
+const reservedIn = (record: Readonly<Record<string, unknown>> | undefined): string | undefined =>
+  record === undefined ? undefined : Object.keys(record).find((name) => reservedKeys.has(name));
+
+const invalidInput = (message: string, cause?: unknown): TenancyStoreError =>
+  tenancyStoreError(message, cause);
+
+const decodeOrFail = <A>(
+  schema: Schema.Codec<A>,
+  value: unknown,
+  label: string,
+): Effect.Effect<A, TenancyStoreError> =>
+  Schema.decodeUnknownEffect(schema)(value).pipe(
+    Effect.mapError((cause) => invalidInput(`${label} did not decode`, cause)),
+  );
+
 const stateOf = (record: TenantRecord): NextState => ({
   config: record.config,
   flags: record.flags,
@@ -266,13 +285,37 @@ export const makeTenantStore = (
       }
       const now = clock();
       const tenant = tenantOf(input, externalId, now);
+      const reserved =
+        reservedIn(input.config) ??
+        reservedIn(input.flags) ??
+        reservedIn(input.components) ??
+        reservedIn(input.secrets);
+      if (reserved !== undefined) {
+        return yield* invalidInput(`Tenant entry name "${reserved}" is reserved`);
+      }
+      const config = yield* decodeOrFail(TenantConfig, input.config ?? {}, "Tenant config");
+      const flags = yield* decodeOrFail(
+        Schema.Record(Schema.String, FeatureFlag),
+        input.flags ?? {},
+        "Tenant flags",
+      );
+      const components = yield* decodeOrFail(
+        Schema.Record(Schema.String, ComponentEntry),
+        input.components ?? {},
+        "Tenant components",
+      );
+      const secrets = yield* decodeOrFail(
+        Schema.Record(Schema.String, SecretRef),
+        input.secrets ?? {},
+        "Tenant secrets",
+      );
       const record: TenantRecord = {
         tenant,
         version: 1,
-        config: input.config ?? {},
-        flags: input.flags ?? {},
-        components: input.components ?? {},
-        secrets: input.secrets ?? {},
+        config,
+        flags,
+        components,
+        secrets,
         updatedAt: now,
       };
       const audit = auditRecord(
@@ -324,7 +367,7 @@ export const makeTenantStore = (
     record: Readonly<Record<string, A>>,
     name: string,
   ): Readonly<Record<string, A>> | undefined => {
-    if (record[name] === undefined) return undefined;
+    if (!Object.hasOwn(record, name)) return undefined;
     const copy: Record<string, A> = { ...record };
     delete copy[name];
     return copy;
@@ -337,12 +380,18 @@ export const makeTenantStore = (
     list: (options = {}) => adapter.page(options),
     uninstall,
     setConfigValue: (key, name, value, options = {}) =>
-      mutate(key, options.actor, (current) => {
-        const config: Record<string, ConfigValue> = { ...current.config };
-        config[name] = value;
-        return Result.succeed({
-          state: { ...stateOf(current), config },
-          audit: { action: "config.updated", keys: [name] },
+      Effect.gen(function* () {
+        if (reservedKeys.has(name)) {
+          return yield* invalidInput(`Config name "${name}" is reserved`);
+        }
+        const decoded = yield* decodeOrFail(ConfigValue, value, `Config value "${name}"`);
+        return yield* mutate(key, options.actor, (current) => {
+          const config: Record<string, ConfigValue> = { ...current.config };
+          config[name] = decoded;
+          return Result.succeed({
+            state: { ...stateOf(current), config },
+            audit: { action: "config.updated", keys: [name] },
+          });
         });
       }),
     removeConfigValue: (key, name, options = {}) =>
@@ -355,20 +404,26 @@ export const makeTenantStore = (
         });
       }),
     setFlag: (key, flag: FeatureFlagInput, options = {}) =>
-      mutate(key, options.actor, (current, now) => {
-        const stored: FeatureFlag = {
-          key: flag.key,
-          enabled: flag.enabled,
-          updatedAt: now,
-          ...(flag.allow === undefined ? {} : { allow: flag.allow }),
-          ...(flag.deny === undefined ? {} : { deny: flag.deny }),
-          ...(flag.rollout === undefined ? {} : { rollout: flag.rollout }),
-        };
-        const flags: Record<string, FeatureFlag> = { ...current.flags };
-        flags[flag.key] = stored;
-        return Result.succeed({
-          state: { ...stateOf(current), flags },
-          audit: { action: "flag.updated", keys: [flag.key] },
+      Effect.gen(function* () {
+        const decoded = yield* decodeOrFail(FeatureFlagInput, flag, "Feature flag");
+        if (reservedKeys.has(decoded.key)) {
+          return yield* invalidInput(`Flag name "${decoded.key}" is reserved`);
+        }
+        return yield* mutate(key, options.actor, (current, now) => {
+          const stored: FeatureFlag = {
+            key: decoded.key,
+            enabled: decoded.enabled,
+            updatedAt: now,
+            ...(decoded.allow === undefined ? {} : { allow: decoded.allow }),
+            ...(decoded.deny === undefined ? {} : { deny: decoded.deny }),
+            ...(decoded.rollout === undefined ? {} : { rollout: decoded.rollout }),
+          };
+          const flags: Record<string, FeatureFlag> = { ...current.flags };
+          flags[decoded.key] = stored;
+          return Result.succeed({
+            state: { ...stateOf(current), flags },
+            audit: { action: "flag.updated", keys: [decoded.key] },
+          });
         });
       }),
     removeFlag: (key, flag, options = {}) =>
@@ -381,19 +436,25 @@ export const makeTenantStore = (
         });
       }),
     registerComponent: (key, component, input = {}, options = {}) =>
-      mutate(key, options.actor, (current, now) => {
-        const previous = current.components[component];
-        const version = input.version ?? previous?.version;
-        const entry: ComponentEntry = {
-          enabled: input.enabled ?? previous?.enabled ?? true,
-          registeredAt: previous?.registeredAt ?? now,
-          ...(version === undefined ? {} : { version }),
-        };
-        const components: Record<string, ComponentEntry> = { ...current.components };
-        components[component] = entry;
-        return Result.succeed({
-          state: { ...stateOf(current), components },
-          audit: { action: "component.registered", keys: [component] },
+      Effect.gen(function* () {
+        if (reservedKeys.has(component)) {
+          return yield* invalidInput(`Component name "${component}" is reserved`);
+        }
+        const decoded = yield* decodeOrFail(ComponentInput, input, "Component input");
+        return yield* mutate(key, options.actor, (current, now) => {
+          const previous = current.components[component];
+          const version = decoded.version ?? previous?.version;
+          const entry: ComponentEntry = {
+            enabled: decoded.enabled ?? previous?.enabled ?? true,
+            registeredAt: previous?.registeredAt ?? now,
+            ...(version === undefined ? {} : { version }),
+          };
+          const components: Record<string, ComponentEntry> = { ...current.components };
+          components[component] = entry;
+          return Result.succeed({
+            state: { ...stateOf(current), components },
+            audit: { action: "component.registered", keys: [component] },
+          });
         });
       }),
     unregisterComponent: (key, component, options = {}) =>
@@ -406,12 +467,18 @@ export const makeTenantStore = (
         });
       }),
     attachSecret: (key, name, ref, options = {}) =>
-      mutate(key, options.actor, (current) => {
-        const secrets: Record<string, SecretRef> = { ...current.secrets };
-        secrets[name] = ref;
-        return Result.succeed({
-          state: { ...stateOf(current), secrets },
-          audit: { action: "secret.attached", keys: [name] },
+      Effect.gen(function* () {
+        if (reservedKeys.has(name)) {
+          return yield* invalidInput(`Secret name "${name}" is reserved`);
+        }
+        const decoded = yield* decodeOrFail(SecretRef, ref, `Secret reference "${name}"`);
+        return yield* mutate(key, options.actor, (current) => {
+          const secrets: Record<string, SecretRef> = { ...current.secrets };
+          secrets[name] = decoded;
+          return Result.succeed({
+            state: { ...stateOf(current), secrets },
+            audit: { action: "secret.attached", keys: [name] },
+          });
         });
       }),
     detachSecret: (key, name, options = {}) =>
@@ -426,7 +493,7 @@ export const makeTenantStore = (
     evaluateFlag: (key, flag, subject) =>
       Effect.gen(function* () {
         const record = yield* existing(key);
-        const definition = record.flags[flag];
+        const definition = Object.hasOwn(record.flags, flag) ? record.flags[flag] : undefined;
         if (definition === undefined) return yield* flagNotFound(key, flag);
         return evaluateFlagValue(record.tenant.key, definition, subject ?? record.tenant.key);
       }),

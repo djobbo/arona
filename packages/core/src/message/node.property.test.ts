@@ -49,6 +49,7 @@ const referenceFingerprint = (nodes: ReadonlyArray<BotNode>): string => {
     hash = referenceMix(hash, node.text);
     hash = referenceMix(hash, node.explicitCustomId ?? "");
     hash = referenceMix(hash, node.customId ?? "");
+    hash = referenceMix(hash, `c:${node.children.length}`);
     for (const name of Object.keys(node.attrs).sort()) {
       hash = referenceMix(hash, `a:${name}=${node.attrs[name] ?? ""}`);
     }
@@ -259,9 +260,34 @@ describe("tree fingerprint", () => {
     );
   });
 
+  it("changes when nesting changes but pre-order stays the same", () => {
+    const flat = new BotNode("#root", "root");
+    const row = new BotNode("row", "row");
+    const inner = new BotNode("button", "a");
+    const sibling = new BotNode("button", "b");
+    row.append(inner);
+    flat.append(row);
+    flat.append(sibling);
+
+    const nested = new BotNode("#root", "root");
+    const nestedRow = new BotNode("row", "row");
+    const nestedInner = new BotNode("button", "a");
+    const nestedSibling = new BotNode("button", "b");
+    nestedRow.append(nestedInner);
+    nestedRow.append(nestedSibling);
+    nested.append(nestedRow);
+
+    expect([...flat.descendants()].map((node) => node.id)).toEqual(
+      [...nested.descendants()].map((node) => node.id),
+    );
+    expect(fingerprintNodes([...flat.descendants()])).not.toBe(
+      fingerprintNodes([...nested.descendants()]),
+    );
+  });
+
   it("keeps the established fingerprint for a fixture tree", () => {
     const { root } = tree();
-    expect(fingerprintNodes([...root.descendants()])).toBe("e04b61ef");
+    expect(fingerprintNodes([...root.descendants()])).toBe("b160b768");
   });
 
   it("matches the reference FNV walk over arbitrary text and props", () => {

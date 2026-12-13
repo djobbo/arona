@@ -73,13 +73,15 @@ describe("SlackHost", () => {
   it.live("routes an action to the rendered handler and acknowledges it", () =>
     Effect.gen(function* () {
       const host = new SlackHost({ prefix: "test" });
+      const actions = host.createElement("actions");
       const button = host.createElement("button");
       const text = host.createText("+");
       host.insertBefore(button, text, undefined);
       const message = InteractionMessage.Clicked();
       const dispatch = vi.fn(() => true);
       host.setEvents(button, { click: message }, dispatch, {});
-      host.insertBefore(host.container, button, undefined);
+      host.insertBefore(actions, button, undefined);
+      host.insertBefore(host.container, actions, undefined);
       host.commit();
 
       expect(host.handles(button.customId as string)).toBe(true);
@@ -114,12 +116,48 @@ describe("SlackHost", () => {
     expect(host.handles(button.customId as string)).toBe(false);
   });
 
+  it.live("keeps the displayed index when a later commit fails", () =>
+    Effect.gen(function* () {
+      const errors: Array<string> = [];
+      const host = new SlackHost({
+        prefix: "test",
+        onCommitError: (message) => errors.push(message),
+      });
+      const actions = host.createElement("actions");
+      const first = host.createElement("button");
+      host.insertBefore(first, host.createText("First"), undefined);
+      const firstDispatch = vi.fn(() => true);
+      host.setEvents(first, { click: InteractionMessage.Clicked() }, firstDispatch, {});
+      host.insertBefore(actions, first, undefined);
+      host.insertBefore(host.container, actions, undefined);
+      host.commit();
+      const id = first.customId as string;
+      expect(host.handles(id)).toBe(true);
+
+      const second = host.createElement("button");
+      host.setAttr(second, "customId", id);
+      host.insertBefore(second, host.createText("Second"), undefined);
+      host.setEvents(second, { click: InteractionMessage.Clicked() }, () => true, {});
+      host.insertBefore(actions, second, undefined);
+      host.commit();
+      expect(errors).toHaveLength(1);
+
+      const { payload } = fakeAction(id);
+      yield* host.dispatchInteraction(payload);
+      expect(firstDispatch).toHaveBeenCalledOnce();
+    }),
+  );
+
   it.live("routes select changes to the change handler", () =>
     Effect.gen(function* () {
       const host = new SlackHost({ prefix: "test" });
       const actions = host.createElement("actions");
       const select = host.createElement("select");
       host.setAttr(select, "actionId", "character");
+      const option = host.createElement("option");
+      host.setAttr(option, "value", "a");
+      host.insertBefore(option, host.createText("A"), undefined);
+      host.insertBefore(select, option, undefined);
       const message = InteractionMessage.Clicked();
       const dispatch = vi.fn(() => true);
       host.setEvents(select, { change: message }, dispatch, {});
@@ -148,6 +186,8 @@ describe("SlackHost", () => {
       });
       const button = host.createElement("button");
       host.insertBefore(button, host.createText("Edit"), undefined);
+      const actions = host.createElement("actions");
+      host.insertBefore(actions, button, undefined);
       const dispatch = () => {
         const modal = host.createElement("modal");
         host.setAttr(modal, "title", "Edit profile");
@@ -161,7 +201,7 @@ describe("SlackHost", () => {
         return true;
       };
       host.setEvents(button, { click: InteractionMessage.Clicked() }, dispatch, {});
-      host.insertBefore(host.container, button, undefined);
+      host.insertBefore(host.container, actions, undefined);
       host.commit();
 
       const { payload, acks } = fakeAction(button.customId as string);

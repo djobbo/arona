@@ -14,7 +14,7 @@ import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import { SecureRandom } from "effect/crypto";
 import { encodeCallbackData } from "../serialize/callback-data";
-import { callbackDataOf, serializeMessage } from "../serialize";
+import { serializeMessage } from "../serialize";
 import { type TelegramMessageTarget, MessageTarget } from "./target";
 import type { TelegramCallbackQuery, TelegramMessagePayload } from "../types";
 import { Host } from "../vocabulary";
@@ -93,7 +93,7 @@ export class TelegramHost extends BaseBotHost {
       this.#onCommitError?.(failure);
     } else {
       const serialized = serializeMessage(this.container, {
-        callbackData: (node) => this.#callbackDataByNode.get(node) ?? callbackDataOf(node),
+        callbackData: (node) => this.#callbackDataByNode.get(node),
       });
       if (Result.isFailure(serialized)) this.#onCommitError?.(serialized.failure.message);
       else this.#onCommit?.(serialized.success);
@@ -112,7 +112,7 @@ export class TelegramHost extends BaseBotHost {
     return Result.getOrThrow(
       serializeMessage(this.container, {
         inert,
-        callbackData: (node) => this.#callbackDataByNode.get(node) ?? callbackDataOf(node),
+        callbackData: (node) => this.#callbackDataByNode.get(node),
       }),
     );
   }

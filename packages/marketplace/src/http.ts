@@ -319,7 +319,9 @@ const route = (
         }
         const plan = yield* marketplace.plan({
           name,
-          range: request.query["range"] ?? "*",
+          // The route names an exact version; a caller that pinned it must not
+          // receive a plan for a newer release.
+          range: version,
           host: { arona },
           strictCompatibility: request.query["strict"] !== "false",
         });

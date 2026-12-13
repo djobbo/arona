@@ -15,8 +15,8 @@ export const DiscordEntitlement = Schema.Struct({
   /** Discord's entitlement kind: purchase, premium subscription, gift, or quest. */
   type: Schema.Int,
   deleted: Schema.Boolean,
-  starts_at: Schema.optional(Schema.String),
-  ends_at: Schema.optional(Schema.String),
+  starts_at: Schema.optional(Schema.NullOr(Schema.String)),
+  ends_at: Schema.optional(Schema.NullOr(Schema.String)),
   consumed: Schema.optional(Schema.Boolean),
 });
 export type DiscordEntitlement = typeof DiscordEntitlement.Type;
@@ -68,8 +68,8 @@ type ParsedTimestamp =
   | { readonly ok: true; readonly millis: number | undefined }
   | { readonly ok: false };
 
-const parseTimestamp = (value: string | undefined): ParsedTimestamp => {
-  if (value === undefined) return { ok: true, millis: undefined };
+const parseTimestamp = (value: string | null | undefined): ParsedTimestamp => {
+  if (value === undefined || value === null) return { ok: true, millis: undefined };
   const parsed = DateTime.make(value);
   return Option.isNone(parsed)
     ? { ok: false }
@@ -90,7 +90,9 @@ const mapOne = (
   }
   const sku = config.skus.find((candidate) => candidate.skuId === entitlement.sku_id);
   if (sku === undefined) return { ok: false, reason: "unknown-sku" };
-  const subject = entitlement.user_id ?? entitlement.guild_id;
+  // A guild subscription contains the purchaser's user id and the entitled
+  // guild id. The guild is the tenant that receives premium access.
+  const subject = entitlement.guild_id ?? entitlement.user_id;
   if (subject === undefined) return { ok: false, reason: "missing-subject" };
 
   const startsAt = parseTimestamp(entitlement.starts_at);

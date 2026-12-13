@@ -9,7 +9,8 @@ import type { PackageRelease } from "./manifest";
  * `store-sql` both implement it.
  */
 export interface MarketplaceStoreShape {
-  readonly put: (release: PackageRelease) => Effect.Effect<void, StoreError>;
+  /** Inserts a new release. Returns `false` when the version already exists. */
+  readonly put: (release: PackageRelease) => Effect.Effect<boolean, StoreError>;
   readonly get: (
     name: string,
     version: string,
@@ -41,10 +42,13 @@ const byName = (
 export const memoryStore: Effect.Effect<MarketplaceStoreShape> = Effect.gen(function* () {
   const releases = yield* Ref.make(HashMap.empty<string, PackageRelease>());
 
-  const put = (release: PackageRelease): Effect.Effect<void, StoreError> =>
-    Ref.update(releases, (current) =>
-      HashMap.set(current, releaseKey(release.manifest.name, release.manifest.version), release),
-    );
+  const put = (release: PackageRelease): Effect.Effect<boolean, StoreError> =>
+    Ref.modify(releases, (current) => {
+      const key = releaseKey(release.manifest.name, release.manifest.version);
+      return HashMap.has(current, key)
+        ? ([false, current] as const)
+        : ([true, HashMap.set(current, key, release)] as const);
+    });
 
   const get = (
     name: string,

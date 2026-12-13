@@ -110,9 +110,18 @@ export class TeamsHost extends BaseBotHost {
    */
   snapshot(inert = false): TeamsCardSnapshot {
     const nodes = this.nodes();
-    if (inert) this.freeze(nodes);
-    const serialized = serializeCard(this.container);
-    return { card: serialized.card, cardId: serialized.cardId };
+    if (!inert) {
+      const serialized = serializeCard(this.container);
+      return { card: serialized.card, cardId: serialized.cardId };
+    }
+    const saved = nodes.map((node) => [node, node.props] as const);
+    this.freeze(nodes);
+    try {
+      const serialized = serializeCard(this.container);
+      return { card: serialized.card, cardId: serialized.cardId };
+    } finally {
+      for (const [node, props] of saved) node.props = props;
+    }
   }
 
   /** Whether a rendered action owns this Teams action id. */
@@ -151,8 +160,14 @@ export class TeamsHost extends BaseBotHost {
       if (actionId === undefined) return "ignored";
 
       const node = this.#nodesByActionId.get(actionId);
-      if (node === undefined) return "ignored";
-      if (this.#isStale(actionId)) return "stale";
+      if (node === undefined) {
+        yield* payload.ack;
+        return "ignored";
+      }
+      if (this.#isStale(actionId)) {
+        yield* payload.ack;
+        return "stale";
+      }
 
       const handler = node.handlers["submit"];
       if (handler === undefined || node.dispatch === null) return "ignored";

@@ -318,15 +318,48 @@ export class MessageSessionStore extends Context.Service<
 export const makeSessionId = (): string =>
   SecureRandom.uuidV4Unsafe().replaceAll("-", "").slice(0, 16).toLowerCase();
 
+/** Longest session id the interaction codec can parse. */
+export const MAX_INTERACTION_SESSION_ID = 64;
+/** Longest interaction key the codec can parse. */
+export const MAX_INTERACTION_KEY = 200;
+const sessionIdPattern = new RegExp(`^[A-Za-z0-9_-]{1,${MAX_INTERACTION_SESSION_ID}}$`);
+
+/**
+ * Why a value cannot round-trip through `encodeInteractionId`, or `undefined`.
+ *
+ * `encode` used to accept anything while `parse` bounded every part, so a
+ * session id or key outside the parse bounds produced an id that a click could
+ * never route. Both sides now share this check.
+ */
+export const interactionIdError = (
+  sessionId: string,
+  version: number,
+  key: string,
+): string | undefined => {
+  if (!sessionIdPattern.test(sessionId)) {
+    return `Session id must be 1-${MAX_INTERACTION_SESSION_ID} URL-safe characters (A-Z, a-z, 0-9, _, -)`;
+  }
+  if (!Number.isSafeInteger(version) || version < 0) {
+    return "Interaction version must be a non-negative safe integer";
+  }
+  if (key.length < 1 || key.length > MAX_INTERACTION_KEY) {
+    return `Interaction key must be 1-${MAX_INTERACTION_KEY} characters`;
+  }
+  return undefined;
+};
+
 /**
  * Builds the id Arona sends to the platform for one interactive node.
  *
  * The session and version let a cold process find the record before it has
  * rendered anything. `key` stays the author's custom id, or `a<n>` for an
- * auto-assigned interactive node.
+ * auto-assigned interactive node. Throws when the parts cannot be parsed back.
  */
-export const encodeInteractionId = (sessionId: string, version: number, key: string): string =>
-  `${INTERACTION_ID_PREFIX}.${sessionId}.${version.toString(36)}.${key}`;
+export const encodeInteractionId = (sessionId: string, version: number, key: string): string => {
+  const problem = interactionIdError(sessionId, version, key);
+  if (problem !== undefined) throw new Error(problem);
+  return `${INTERACTION_ID_PREFIX}.${sessionId}.${version.toString(36)}.${key}`;
+};
 
 /**
  * Bounded shape of an interaction id.

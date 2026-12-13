@@ -57,6 +57,15 @@ export const makeTelegramBotApi = (
   options: TelegramBotApiOptions & { readonly http: HttpClient.HttpClient },
 ): TelegramTransportShape => {
   const baseUrl = options.baseUrl ?? "https://api.telegram.org";
+  const token = Redacted.value(options.token);
+  const redactCause = (cause: unknown): Error => {
+    // Telegram puts the token in the URL path, which Effect's default redaction
+    // does not cover. Replace it before the cause reaches a log or reporter.
+    const text = cause instanceof Error ? cause.message : String(cause);
+    return new Error(
+      text.replaceAll(token, "<redacted>").replaceAll(encodeURIComponent(token), "<redacted>"),
+    );
+  };
   const timeout =
     options.timeout === undefined
       ? Duration.seconds(30)
@@ -87,11 +96,16 @@ export const makeTelegramBotApi = (
 
       const response = yield* options.http.execute(request).pipe(
         Effect.mapError((cause) =>
-          telegramError(`telegram/${method}`, `Telegram ${method} request failed`, cause, {
-            code: "telegram/transport",
-            repair: "Check network reachability and the Bot API base URL, then retry.",
-            retryable: true,
-          }),
+          telegramError(
+            `telegram/${method}`,
+            `Telegram ${method} request failed`,
+            redactCause(cause),
+            {
+              code: "telegram/transport",
+              repair: "Check network reachability and the Bot API base URL, then retry.",
+              retryable: true,
+            },
+          ),
         ),
       );
 

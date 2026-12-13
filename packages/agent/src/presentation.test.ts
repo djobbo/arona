@@ -6,6 +6,7 @@ import {
   ArtifactBlock,
   NoticeBlock,
   ProgressBlock,
+  ToolBlock,
   presentFor,
 } from "./presentation";
 import { emptyState, foldEvent, requestApprovalInState, type AgentState } from "./state";
@@ -113,6 +114,10 @@ describe("presentation", () => {
       "more updates are not shown",
     );
     expect(slack.notices.some((notice) => notice.includes("more updates"))).toBe(true);
+    // The newest activity survives truncation; the oldest is the dropped tail.
+    const tools = discord.blocks.filter(Schema.is(ToolBlock));
+    expect(tools.some((block) => block.toolCallId === "tool-79")).toBe(true);
+    expect(tools.some((block) => block.toolCallId === "tool-0")).toBe(false);
   });
 
   it("keeps a plain-text progress bar for platforms without a progress primitive", () => {

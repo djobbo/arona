@@ -23,6 +23,7 @@ describe("locale normalization", () => {
     });
     expect(directionOf("he-IL")).toBe("rtl");
     expect(directionOf("fa")).toBe("rtl");
+    expect(directionOf("ku-Latn")).toBe("ltr");
     expect(directionOf("en-US")).toBe("ltr");
     expect(directionOf("not_a_locale")).toBe("ltr");
   });

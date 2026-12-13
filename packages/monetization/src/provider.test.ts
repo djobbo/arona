@@ -143,6 +143,22 @@ describe("webhooks and sync", () => {
       expect(yield* store.entitlementsFor("user-1", now + 1000)).toHaveLength(0);
     }),
   );
+
+  it.effect("revokes a local grant that disappears from the provider snapshot", () =>
+    Effect.gen(function* () {
+      const provider = yield* fakeBillingProvider({
+        entitlements: [remoteEntitlement("active")],
+      });
+      const store = yield* MemoryStore.make;
+      yield* syncProviderEntitlements(provider, store, "user-1");
+      expect(yield* store.entitlementsFor("user-1", now + 1000)).toHaveLength(1);
+
+      yield* provider.seed([]);
+      const result = yield* syncProviderEntitlements(provider, store, "user-1");
+      expect(result.revoked).toBe(1);
+      expect(yield* store.entitlementsFor("user-1", now + 1000)).toHaveLength(0);
+    }),
+  );
 });
 
 describe("external provider adapter", () => {

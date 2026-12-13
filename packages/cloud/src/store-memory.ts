@@ -514,15 +514,20 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<CloudStore[
       if (!HashMap.has(state.environments, input.environmentId)) {
         return [Result.fail(cloudNotFound("environment", input.environmentId)), state];
       }
-      const key = `${input.environmentId}|${input.hostname}`;
-      if (HashMap.has(state.domains, key)) {
+      const key = input.hostname;
+      const duplicate = HashMap.reduce(
+        state.domains,
+        false,
+        (found, domain) => found || domain.hostname === input.hostname,
+      );
+      if (duplicate || HashMap.has(state.domains, key)) {
         return [
           Result.fail(
             cloudConflict(
               "domain",
               "hostname",
               input.hostname,
-              `Hostname ${input.hostname} is already attached to this environment`,
+              `Hostname ${input.hostname} is already attached to an environment`,
             ),
           ),
           state,

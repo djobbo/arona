@@ -57,6 +57,22 @@ describe("Discord Premium Apps mapping", () => {
     expect(result.entitlements[0]?.subject).toBe("guild-1");
   });
 
+  it("prefers the entitled guild over the purchaser's user id", () => {
+    const result = syncDiscordEntitlements(
+      config,
+      [entitlement({ user_id: "purchaser", guild_id: "guild-1" })],
+      now,
+    );
+    expect(result.entitlements[0]?.subject).toBe("guild-1");
+  });
+
+  it("treats a null end date as an active, indefinite entitlement", () => {
+    const result = syncDiscordEntitlements(config, [entitlement({ ends_at: null })], now);
+    expect(result.skipped).toHaveLength(0);
+    expect(result.entitlements[0]?.status).toBe("active");
+    expect(result.entitlements[0]?.expiresAt).toBeUndefined();
+  });
+
   it("maps a deleted or ended entitlement to a revocation", () => {
     const deleted = syncDiscordEntitlements(config, [entitlement({ deleted: true })], now);
     expect(deleted.entitlements[0]?.status).toBe("revoked");

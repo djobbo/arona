@@ -162,6 +162,28 @@ describe("MessageSessionStore", () => {
     }),
   );
 
+  it.live("pages mixed-case file ids without skipping", () =>
+    Effect.gen(function* () {
+      const directory = yield* makeTempDirectory("arona-sessions-");
+      yield* Effect.ensuring(
+        Effect.gen(function* () {
+          const store = yield* MessageSessionStore;
+          for (const id of ["a", "B"]) yield* store.create(session(id));
+
+          const first = yield* store.listActive({ limit: 1 });
+          expect(first.sessions.map((entry) => entry.id)).toEqual(["B"]);
+
+          const second = yield* store.listActive({ limit: 1, cursor: first.cursor });
+          expect(second.sessions.map((entry) => entry.id)).toEqual(["a"]);
+
+          const third = yield* store.listActive({ limit: 1, cursor: second.cursor });
+          expect(third.sessions).toEqual([]);
+        }).pipe(Effect.provide(FileStore.layerNode(directory))),
+        removeDirectory(directory).pipe(Effect.orDie),
+      );
+    }),
+  );
+
   it.live("keeps paged ids sorted after writes invalidate the cache", () =>
     Effect.gen(function* () {
       const store = yield* MemoryStore.make(() => 5_000);

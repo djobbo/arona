@@ -216,6 +216,20 @@ export const syncProviderEntitlements = (
       }
     }
 
+    // The provider snapshot is authoritative: a local grant that is absent
+    // from it was cancelled or refunded and must stop granting access.
+    const remoteKeys = new Set(remote.map((entitlement) => entitlement.idempotencyKey));
+    const local = yield* store.grantsFor(subject);
+    for (const grant of local) {
+      if (grant.status !== "active" || remoteKeys.has(grant.idempotencyKey)) continue;
+      const result = yield* store.revokeByKey({
+        subject,
+        idempotencyKey: grant.idempotencyKey,
+        revokedAt: now,
+      });
+      if (Option.isSome(result)) revoked++;
+    }
+
     return {
       provider: provider.name,
       subject,

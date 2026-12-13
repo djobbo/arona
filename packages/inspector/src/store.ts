@@ -543,10 +543,10 @@ export const makeMemoryStore = (
     const record = (input: EventInput): Effect.Effect<InspectorEvent, InspectorStoreError> =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
-        const base = redact(makeEvent(input, now));
+        const base = structuredClone(redact(makeEvent(input, now)));
         const stored = yield* Ref.modify(state, (current) => {
           const event = HashMap.has(current.byId, base.id) ? { ...base, id: makeEventId() } : base;
-          return [event, insert(current, event, capacity)];
+          return [structuredClone(event), insert(current, event, capacity)];
         });
         return stored;
       });
@@ -554,8 +554,16 @@ export const makeMemoryStore = (
     return InspectorStore.of({
       record,
       query: (query = {}) =>
-        Ref.get(state).pipe(Effect.map((current) => queryEvents(current, query))),
-      get: (id) => Ref.get(state).pipe(Effect.map((current) => HashMap.get(current.byId, id))),
+        Ref.get(state).pipe(
+          Effect.map((current) => {
+            const page = queryEvents(current, query);
+            return { ...page, items: page.items.map((event) => structuredClone(event)) };
+          }),
+        ),
+      get: (id) =>
+        Ref.get(state).pipe(
+          Effect.map((current) => Option.map(HashMap.get(current.byId, id), structuredClone)),
+        ),
       sessions: (query = {}) =>
         Ref.get(state).pipe(Effect.map((current) => sessionSummaries(current, query))),
       errorGroups: (query = {}) =>

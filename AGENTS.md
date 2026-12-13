@@ -1,6 +1,7 @@
 # Arona
 
-Arona is an Effect UI host for Discord and Slack. Mechanical rules live in
+Arona is an Effect UI host for Discord, Slack, and Microsoft Teams, with
+Telegram and Google Chat in preview. Mechanical rules live in
 `scripts/repo-contract.test.ts`; this file holds what a check cannot.
 
 - Run `vpr check && vpr test && vpr build` before claiming a change is ready.

@@ -35,7 +35,7 @@ export interface CardSerialization {
 
 /** The action id Teams sends back for one button. */
 export const actionIdOf = (node: BotNode): string =>
-  stringValue(node, "actionId") ?? node.customId ?? node.id;
+  node.customId ?? stringValue(node, "actionId") ?? node.id;
 
 interface CardBuilder {
   readonly body: Array<CardElement>;

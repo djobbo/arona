@@ -211,7 +211,6 @@ layer(TestLayer)("control plane HTTP API", (it) => {
         payload: {
           metric: "monthlyActiveSessions",
           quantity: 6_000,
-          period,
         },
       });
       const totals = yield* client.control.getUsage({

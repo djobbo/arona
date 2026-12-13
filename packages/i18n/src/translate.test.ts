@@ -37,6 +37,10 @@ const dictionary = defineMessages({
     params: { count: Schema.Finite, when: Schema.DateTimeUtc },
     texts: { "de-DE": "{count} at {when}" },
   }),
+  optionalName: message({
+    params: { name: Schema.optional(Schema.String) },
+    texts: { en: "Hi {name}!" },
+  }),
 });
 
 describe("translation fallback", () => {
@@ -108,6 +112,15 @@ describe("translation fallback", () => {
     expect(result.missing).toBe(true);
     expect(result.text).toBe("greeting");
     expect(translator.missing[0]?.reason).toBe("invalid-params");
+  });
+
+  it("reports a placeholder with no value", () => {
+    const translator = createTranslator(dictionary, { locale: "en" });
+    const result = translator.translate("optionalName", {});
+    expect(result.text).toBe("Hi {name}!");
+    expect(result.missing).toBe(true);
+    expect(translator.missing[0]?.reason).toBe("invalid-params");
+    expect(translator.missing[0]?.detail).toContain("name");
   });
 });
 

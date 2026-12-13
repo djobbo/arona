@@ -334,8 +334,9 @@ This is a second trusted publisher beside `nightly-release.yml`.
 
 ## Working in this repository
 
-Read [`AGENTS.md`](AGENTS.md) before you change code. It names the stack pins,
-state machine rules, Effect rules, test rules, and package boundaries.
+Read [`AGENTS.md`](AGENTS.md) before you change code. It names the gate and the
+Effect rules; the mechanical pins, state machine rules, test rules, and package
+boundaries live in `scripts/repo-contract.test.ts`.
 
 - Keep provider types out of `@arona/core`.
 - Declare lifecycles with XState 6 and host them with `@xstate/effect` when they

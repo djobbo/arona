@@ -146,11 +146,20 @@ export const memoryEntitlementStore: Effect.Effect<EntitlementStore["Service"]> 
           const existingId = hget(state.grantsByKey, input.idempotencyKey);
           const existing = existingId === undefined ? undefined : hget(state.grants, existingId);
           if (existing !== undefined) {
+            if (existing.subject !== input.subject) {
+              return [GrantOutcome.conflict({ existing }), state];
+            }
+            // A provider renewal or plan change reuses the idempotency key.
+            // Refresh the mutable fields instead of replaying the old grant.
+            const refreshed = makeGrant(input);
+            const next: Grant = { ...refreshed, id: existing.id };
             return [
-              existing.subject === input.subject
-                ? GrantOutcome.replay({ grant: existing })
-                : GrantOutcome.conflict({ existing }),
-              state,
+              GrantOutcome.replay({ grant: next }),
+              {
+                ...state,
+                grants: HashMap.set(state.grants, next.id, next),
+                grantsBySubject: indexGrant(state.grantsBySubject, next),
+              },
             ];
           }
           const next = makeGrant(input);

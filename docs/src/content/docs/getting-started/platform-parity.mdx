@@ -7,27 +7,27 @@ One component model does not mean every platform has the same controls. Each
 Arona platform package owns a native vocabulary and reports what it cannot
 express. This page is the honest comparison.
 
-| Capability             | Discord                             | Slack                          | Microsoft Teams                       | Telegram (preview)           |
-| ---------------------- | ----------------------------------- | ------------------------------ | ------------------------------------- | ---------------------------- |
-| Render model           | Components V2                       | Block Kit                      | Adaptive Cards                        | text + inline keyboard       |
-| Send and edit in place | Yes                                 | Yes                            | Yes                                   | Yes                          |
-| Interactive buttons    | `Button`, `LinkButton`              | `Button`                       | `Submit` (`Action.Execute`/`OpenUrl`) | `Button` (callback or URL)   |
-| Native selects         | String, user, role, channel         | Not in the vocabulary          | Not in the vocabulary                 | No                           |
-| Modal forms            | `Modal` with typed fields           | Not in the vocabulary          | `Input` inside the card               | No                           |
-| Text and markdown      | `Text`                              | `Text`, `Markdown`             | `Text`                                | `Text`, `Markdown`           |
-| Dividers and layout    | `Container`, `Section`, `Separator` | `Blocks`, `Section`, `Divider` | `Card`, `FactSet`, `Image`            | `Message`, `Keyboard`, `Row` |
-| Ephemeral responses    | Yes                                 | Not exposed by the host        | Not exposed by the host               | Not exposed by the host      |
-| Command registration   | `SlashCommand`                      | App-level events and actions   | Not applicable (invoke)               | Not applicable               |
-| Durable sessions       | Store-backed, platform-neutral      | Store-backed, platform-neutral | Store-backed, platform-neutral        | Store-backed                 |
-| Testing fakes          | `FakeChannel`                       | `FakeSlackClient`              | `FakeTeamsTransport`                  | `messageRef`, fake callback  |
-| Degradation signal     | Serialization error                 | Serialization error            | `unsupported` + `onUnsupported`       | Skipped nodes                |
+| Capability             | Discord                             | Slack                                                      | Microsoft Teams                       | Telegram (preview)           |
+| ---------------------- | ----------------------------------- | ---------------------------------------------------------- | ------------------------------------- | ---------------------------- |
+| Render model           | Components V2                       | Block Kit                                                  | Adaptive Cards                        | text + inline keyboard       |
+| Send and edit in place | Yes                                 | Yes                                                        | Yes                                   | Yes                          |
+| Interactive buttons    | `Button`, `LinkButton`              | `Button`                                                   | `Submit` (`Action.Execute`/`OpenUrl`) | `Button` (callback or URL)   |
+| Native selects         | String, user, role, channel         | Static, multi, user, channel, conversation, external picks | Not in the vocabulary                 | No                           |
+| Modal forms            | `Modal` with typed fields           | `Modal` with inputs, selects and pickers                   | `Input` inside the card               | No                           |
+| Text and markdown      | `Text`                              | `Text`, `Markdown`                                         | `Text`                                | `Text`, `Markdown`           |
+| Dividers and layout    | `Container`, `Section`, `Separator` | `Blocks`, `Section`, `Actions`, `Context`, `Divider`       | `Card`, `FactSet`, `Image`            | `Message`, `Keyboard`, `Row` |
+| Ephemeral responses    | Yes                                 | Not exposed by the host                                    | Not exposed by the host               | Not exposed by the host      |
+| Command registration   | `SlashCommand`                      | App-level events and actions                               | Not applicable (invoke)               | Not applicable               |
+| Durable sessions       | Store-backed, platform-neutral      | Store-backed, platform-neutral                             | Store-backed, platform-neutral        | Store-backed                 |
+| Testing fakes          | `FakeChannel`                       | `FakeSlackClient`                                          | `FakeTeamsTransport`                  | `messageRef`, fake callback  |
+| Degradation signal     | Serialization error                 | Serialization error                                        | `unsupported` + `onUnsupported`       | Skipped nodes                |
 
 ## How to read the gaps
 
-- **Slack does not ship select menus or modals.** The vocabulary is `Blocks`,
-  `Section`, `Text`, `Markdown`, `Actions`, `Button`, and `Divider`. A workflow
-  that needs a picker on Slack should use a button per option, or keep the
-  picker on Discord and send a link.
+- **Slack ships a native Block Kit vocabulary.** It includes selects, pickers,
+  overflow menus, checkbox and radio groups, inputs, and modals. The
+  [platform guide](/arona/guides/platform-parity/) is the element-by-element
+  matrix; this page only summarises it.
 - **Teams cards are not Discord containers.** Adaptive Cards support text, fact
   sets, images, inputs, and submit actions. Unknown nodes are skipped and
   reported, so a shared component can still render its known parts.

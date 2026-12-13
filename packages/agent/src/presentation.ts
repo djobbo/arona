@@ -313,7 +313,21 @@ export const present = (state: AgentState, capabilities: AgentCapabilities): Age
   let allNotices: ReadonlyArray<string> = notices;
   const available = Math.max(1, capabilities.maxBlocks - notices.length);
   if (content.length > available) {
-    const kept = content.slice(0, Math.max(1, available - 1));
+    // Keep the status/header blocks and drop the oldest activity, not the
+    // newest: a live run must show what just happened.
+    const headerCount =
+      2 +
+      (state.progress === null ? 0 : 1) +
+      state.approvals.length +
+      (state.failure === null ? 0 : 1) +
+      (state.handoff === null ? 0 : 1) +
+      (state.status === "completed" ? 1 : 0);
+    const capacity = Math.max(1, available - 1);
+    const header = content.slice(0, Math.min(headerCount, capacity));
+    const activity = content.slice(headerCount);
+    const room = Math.max(0, capacity - header.length);
+    const kept =
+      room === 0 ? header : [...header, ...activity.slice(Math.max(0, activity.length - room))];
     const dropped = content.length - kept.length;
     const message = `${dropped} more updates are not shown (${platform} limit ${capabilities.maxBlocks} blocks).`;
     allNotices = [...notices, message];

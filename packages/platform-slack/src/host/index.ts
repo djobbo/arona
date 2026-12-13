@@ -170,19 +170,22 @@ export class SlackHost extends BaseBotHost {
   commit(): void {
     const nodes = this.nodes();
     const invalid = this.prepareInteractionIds(nodes);
-    this.#indexInteractiveNodes(nodes);
     if (invalid !== undefined) {
+      // The message was not painted, so keep the index that belongs to the
+      // displayed tree. Indexing the new tree would route clicks to controls
+      // the user cannot see.
       this.#onCommitError?.(invalid);
-      this.#indexListener?.(this.interactionIds());
       this.recordCommit();
       return;
     }
 
     try {
+      const blocks = serializeBlocks(this.container);
+      this.#indexInteractiveNodes(nodes);
       // The message edit is chat.update and the modal is views.open: two
       // separate Web API calls, so both are published from one commit.
       this.#collectPendingModals(nodes);
-      this.#onCommit?.(serializeBlocks(this.container));
+      this.#onCommit?.(blocks);
     } catch (cause) {
       this.#onCommitError?.(cause instanceof Error ? cause.message : String(cause));
     }
@@ -197,8 +200,16 @@ export class SlackHost extends BaseBotHost {
    */
   snapshot(inert = false): ReadonlyArray<SlackBlock> {
     const nodes = this.nodes();
-    if (inert) this.freeze(nodes);
-    return serializeBlocks(this.container);
+    if (!inert) return serializeBlocks(this.container);
+    // `freeze` mutates the live tree, so restore the props after serializing a
+    // historical copy; a read-only projection must not disable live controls.
+    const saved = nodes.map((node) => [node, node.props] as const);
+    this.freeze(nodes);
+    try {
+      return serializeBlocks(this.container);
+    } finally {
+      for (const [node, props] of saved) node.props = props;
+    }
   }
 
   /** The view for the first rendered modal, if the tree contains one. */

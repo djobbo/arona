@@ -104,6 +104,31 @@ describe("makeSingleFlight", () => {
       }),
     ));
 
+  it("settles a pending entry when its leader is interrupted", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const flight = yield* makeSingleFlight<string, number, never>({
+          capacity: 10,
+          timeToLive: Duration.minutes(1),
+          now: () => 0,
+        });
+        const started = yield* Deferred.make<void>();
+        const leader = yield* Effect.forkChild(
+          flight.run(
+            "key",
+            Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never), Effect.as(1)),
+          ),
+        );
+        yield* Deferred.await(started);
+        expect(yield* flight.size).toBe(1);
+
+        yield* Fiber.interrupt(leader);
+
+        expect(yield* flight.size).toBe(0);
+        expect(yield* flight.run("key", Effect.succeed(2))).toBe(2);
+      }),
+    ));
+
   it("evicts completed entries by capacity and forgets keys on demand", () =>
     Effect.runPromise(
       Effect.gen(function* () {

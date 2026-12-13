@@ -346,7 +346,8 @@ const makeService = (
         }
         const now = yield* DateTime.now;
         const release: PackageRelease = { manifest, publishedAt: DateTime.formatIso(now) };
-        yield* store.put(release);
+        const inserted = yield* store.put(release);
+        if (!inserted) return yield* versionExists(manifest.name, manifest.version);
         return release;
       });
 

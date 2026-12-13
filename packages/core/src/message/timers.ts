@@ -238,12 +238,12 @@ export const makeTimers = (options: TimersOptions): TimersShape => {
   const loop = (id: string): Effect.Effect<void> =>
     Effect.gen(function* () {
       while (true) {
+        const signal = cancelSignals.get(id);
         const current = ledger.get(id);
         if (current === undefined || isSettled(current)) return;
 
         const wait = current.dueAt - now();
         if (wait > 0) {
-          const signal = cancelSignals.get(id);
           yield* signal === undefined
             ? Effect.sleep(Duration.millis(wait))
             : Effect.raceFirst(Effect.sleep(Duration.millis(wait)), Deferred.await(signal));
@@ -254,6 +254,14 @@ export const makeTimers = (options: TimersOptions): TimersShape => {
         const advanced = advanceRecord(current, now());
         const fire = yield* Deferred.await(fireDeferred);
         const fired = yield* fire(advanced);
+
+        // A cancel (or a new run of the same id) during the fire removes the
+        // record and replaces the signal. Do not resurrect the record, and do
+        // not race the next iteration against an already-completed signal.
+        if (ledger.get(id) === undefined || cancelSignals.get(id) !== signal) {
+          active.delete(id);
+          return;
+        }
 
         if (!fired) {
           // The occurrence did not happen: the lease stayed busy, the commit
@@ -302,6 +310,7 @@ export const makeTimers = (options: TimersOptions): TimersShape => {
       ledger.delete(id);
       active.delete(id);
       const signal = cancelSignals.get(id);
+      cancelSignals.delete(id);
       if (signal !== undefined) Deferred.doneUnsafe(signal, Effect.void);
     });
 

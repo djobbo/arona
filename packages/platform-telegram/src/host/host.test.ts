@@ -69,6 +69,35 @@ describe("TelegramHost", () => {
     expect(host.interactionIds()).toEqual([]);
   });
 
+  it("validates callback data on a button without a handler", () => {
+    const onCommit = vi.fn();
+    const onCommitError = vi.fn();
+    const host = new TelegramHost({ prefix: "test", onCommit, onCommitError });
+    const message = node(host, host.container, "message");
+    const keyboard = node(host, message, "keyboard");
+    const row = node(host, keyboard, "row");
+    const buttonNode = button(host, row, "static");
+    host.setAttr(buttonNode, "customId", "x".repeat(65));
+    host.commit();
+
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onCommitError).toHaveBeenCalledWith(expect.stringContaining("url or callback data"));
+  });
+
+  it("rejects a button with neither a url nor callback data", () => {
+    const onCommit = vi.fn();
+    const onCommitError = vi.fn();
+    const host = new TelegramHost({ prefix: "test", onCommit, onCommitError });
+    const message = node(host, host.container, "message");
+    const keyboard = node(host, message, "keyboard");
+    const row = node(host, keyboard, "row");
+    button(host, row, "static");
+    host.commit();
+
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onCommitError).toHaveBeenCalledWith(expect.stringContaining("url or callback data"));
+  });
+
   it("renders an inert snapshot without the keyboard", () => {
     const host = new TelegramHost({ prefix: "test" });
     const message = node(host, host.container, "message");

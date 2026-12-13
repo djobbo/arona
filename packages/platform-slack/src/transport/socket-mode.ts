@@ -48,6 +48,12 @@ export interface SocketModeOptions {
   readonly readyTimeout?: Duration.Input | undefined;
   /** Maximum consecutive reconnect attempts before the loop gives up. */
   readonly maxReconnectAttempts?: number | undefined;
+  /**
+   * Interactions buffered for a subscriber before the socket reader waits.
+   * Defaults to 256. A slow handler applies backpressure instead of growing an
+   * unbounded queue; Slack retries an envelope it does not see acknowledged.
+   */
+  readonly interactionCapacity?: number | undefined;
 }
 
 /** The Socket Mode transport surface used by the Slack adapter. */
@@ -201,41 +207,45 @@ const handleFrame = Effect.fnUntraced(function* (
         yield* ackFrame(writer, envelope.envelope_id);
         return "ignore";
       }
+      yield* ackFrame(writer, envelope.envelope_id);
       yield* interactions.publish({
         action,
         body: interaction.body,
         payload: action,
-        ack: ackFrame(writer, envelope.envelope_id),
+        ack: Effect.void,
       });
       return "ignore";
     }
 
     if (interaction.kind === "view_submission") {
+      yield* ackFrame(writer, envelope.envelope_id);
       yield* interactions.publish(
         new SlackViewSubmissionPayload({
           body: interaction.body,
           payload: interaction.body.view ?? {},
-          ack: ackFrame(writer, envelope.envelope_id),
+          ack: Effect.void,
         }),
       );
       return "ignore";
     }
 
     if (interaction.kind === "view_closed") {
+      yield* ackFrame(writer, envelope.envelope_id);
       yield* interactions.publish(
         new SlackViewClosedPayload({
           body: interaction.body,
           payload: interaction.body.view ?? {},
-          ack: ackFrame(writer, envelope.envelope_id),
+          ack: Effect.void,
         }),
       );
       return "ignore";
     }
 
+    yield* ackFrame(writer, envelope.envelope_id);
     yield* interactions.publish(
       new SlackOptionsPayload({
         body: interaction.body,
-        ack: ackFrame(writer, envelope.envelope_id),
+        ack: Effect.void,
       }),
     );
     return "ignore";
@@ -251,11 +261,12 @@ const handleFrame = Effect.fnUntraced(function* (
       yield* ackFrame(writer, envelope.envelope_id);
       return "ignore";
     }
+    yield* ackFrame(writer, envelope.envelope_id);
     const payload = new SlackCommandPayload({
       command: command.command,
       text: command.text,
       body: command,
-      ack: ackFrame(writer, envelope.envelope_id),
+      ack: Effect.void,
     });
     yield* interactions.publish(payload);
     return "ignore";
@@ -313,6 +324,10 @@ export class SocketModeClient extends Context.Service<SocketModeClient, SocketMo
         const interactionBusRef = yield* Ref.make<EventHub<SlackInteractionPayload> | undefined>(
           undefined,
         );
+        // A subscription created before `start` must wait for the first bus
+        // instead of resolving to `Stream.empty`. Each start replaces the
+        // deferred so a subscriber created after `stop` waits for the next one.
+        const busReady = yield* Ref.make(yield* Deferred.make<void>());
         const controller = yield* Ref.make<Scope.Closeable | undefined>(undefined);
         const ready = yield* Ref.make<Deferred.Deferred<void, SlackError> | undefined>(undefined);
         const fatal = yield* Ref.make<Deferred.Deferred<void, SlackError> | undefined>(undefined);
@@ -322,17 +337,18 @@ export class SocketModeClient extends Context.Service<SocketModeClient, SocketMo
         const maxAttempts = options.maxReconnectAttempts ?? 8;
         const readyTimeout = options.readyTimeout ?? Duration.seconds(30);
 
-        const events = Stream.unwrap(
+        const waitForBus = <A>(ref: Ref.Ref<EventHub<A> | undefined>): Effect.Effect<EventHub<A>> =>
           Effect.gen(function* () {
-            const bus = yield* Ref.get(eventBusRef);
-            return bus?.events ?? Stream.empty;
-          }),
-        );
+            while (true) {
+              yield* Deferred.await(yield* Ref.get(busReady));
+              const bus = yield* Ref.get(ref);
+              if (bus !== undefined) return bus;
+            }
+          });
+
+        const events = Stream.unwrap(waitForBus(eventBusRef).pipe(Effect.map((bus) => bus.events)));
         const interactions = Stream.unwrap(
-          Effect.gen(function* () {
-            const bus = yield* Ref.get(interactionBusRef);
-            return bus?.events ?? Stream.empty;
-          }),
+          waitForBus(interactionBusRef).pipe(Effect.map((bus) => bus.events)),
         );
 
         const cleanup: Effect.Effect<void> = Effect.gen(function* () {
@@ -341,6 +357,7 @@ export class SocketModeClient extends Context.Service<SocketModeClient, SocketMo
           const failed = yield* Ref.getAndSet(fatal, undefined);
           const eventBus = yield* Ref.getAndSet(eventBusRef, undefined);
           const interactionBus = yield* Ref.getAndSet(interactionBusRef, undefined);
+          yield* Ref.set(busReady, yield* Deferred.make<void>());
           yield* Ref.set(running, false);
           if (eventBus !== undefined) yield* eventBus.end;
           if (interactionBus !== undefined) yield* interactionBus.end;
@@ -508,9 +525,13 @@ export class SocketModeClient extends Context.Service<SocketModeClient, SocketMo
           const refresh = yield* Queue.unbounded<void>();
           const eventBus = yield* makeEventHub<SlackEvent>({
             capacity: 1_024,
+            // A slow consumer is real backpressure: dropping an event that was
+            // already acked loses a user's message forever.
+            overflow: "suspend",
           }).pipe(Effect.provideService(Scope.Scope, scope));
           const interactionBus = yield* makeEventHub<SlackInteractionPayload>({
-            capacity: Number.POSITIVE_INFINITY,
+            capacity: options.interactionCapacity ?? 256,
+            overflow: "suspend",
           }).pipe(Effect.provideService(Scope.Scope, scope));
 
           yield* Ref.set(controller, scope);
@@ -518,6 +539,7 @@ export class SocketModeClient extends Context.Service<SocketModeClient, SocketMo
           yield* Ref.set(fatal, failed);
           yield* Ref.set(eventBusRef, eventBus);
           yield* Ref.set(interactionBusRef, interactionBus);
+          yield* Deferred.succeed(yield* Ref.get(busReady), undefined);
 
           // A fatal event after `start` returned must still release resources.
           yield* Effect.forkIn(layerScope)(

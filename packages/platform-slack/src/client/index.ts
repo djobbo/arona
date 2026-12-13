@@ -2,6 +2,7 @@ import {
   CodedErrorFields,
   MessageRootClient,
   PushTransport,
+  Reliability,
   RequestTransport,
   TelemetryMetrics,
   TelemetrySpans,
@@ -27,7 +28,7 @@ import {
   type SlackSocketTransportOptions,
   type SlackWebApiShape,
 } from "../transport";
-import { Cause, Context, Effect, Layer, Match, Ref, Schema, Stream } from "effect";
+import { Cause, Context, Duration, Effect, Layer, Match, Ref, Schema, Stream } from "effect";
 import type * as Mac from "effect/crypto/Mac";
 import type * as HttpClient from "effect/http/HttpClient";
 import type * as Socket from "effect/socket/Socket";
@@ -91,6 +92,23 @@ export interface SlackClientOptions {
   readonly botId?: string | undefined;
   /** Slash commands this client routes. Build the manifest from the same list. */
   readonly commands?: ReadonlyArray<ImplementedSlackCommand> | undefined;
+  /**
+   * Deduplicates a redelivered interaction by Slack's `trigger_id`.
+   *
+   * Slack retries an interactivity request it did not see answered within three
+   * seconds, so a slow handler can otherwise run twice. The first delivery's
+   * result is reused for later or concurrent deliveries with the same trigger
+   * id. Pass `false` only when the host deduplicates upstream.
+   */
+  readonly interactionDedupe?:
+    | {
+        /** Resident entries. Defaults to 1000. */
+        readonly capacity?: number | undefined;
+        /** How long a completed interaction is remembered. Defaults to 15 minutes. */
+        readonly timeToLive?: Duration.Input | undefined;
+      }
+    | false
+    | undefined;
 }
 
 /** Options for the Slack Socket Mode client. */
@@ -184,6 +202,26 @@ const commandName = (command: string): string =>
   command.startsWith("/") ? command.slice(1) : command;
 
 /**
+ * Slack's retry identity for an interaction.
+ *
+ * Slack resends the same request when the first one misses the three-second
+ * acknowledgement budget, including the same `trigger_id`; a new user action
+ * gets a new id. View closes and external-select option requests carry no
+ * retry id, so they are never deduplicated.
+ */
+const retryKeyOf = (payload: SlackInteractionPayload): string | undefined => {
+  const triggerId = Match.value(payload).pipe(
+    Match.tag("view_submission", (submission) => submission.body.trigger_id),
+    Match.tag("slash_command", (command) => command.body.trigger_id),
+    Match.tag("view_closed", () => undefined),
+    Match.tag("options", () => undefined),
+    Match.orElse((action) => action.body.trigger_id),
+  );
+  if (triggerId === undefined || triggerId.length === 0) return undefined;
+  return `${kindOf(payload)}:${triggerId}`;
+};
+
+/**
  * The platform-neutral root index and interaction router.
  *
  * Both the push and request clients share it, so a future transport only has
@@ -192,6 +230,7 @@ const commandName = (command: string): string =>
 const makeRootRouting = (
   webClient: SlackWebClientShape,
   commands: ReadonlyArray<ImplementedSlackCommand>,
+  dedupe: Reliability.SingleFlight<string, void, never> | undefined,
 ): SlackRootRouting => {
   const interactionRoots = new Map<string, SlackMessageRootLike>();
   const byActionId = new Map<string, SlackMessageRootLike>();
@@ -199,6 +238,8 @@ const makeRootRouting = (
   const commandsByName = new Map(commands.map((command) => [command.name, command]));
 
   const reindex = (root: SlackMessageRootLike, ids: ReadonlyArray<string>): void => {
+    // A removed root can still commit; its listener must not resurrect it.
+    if (!interactionRoots.has(root.uuid)) return;
     for (const id of idsByRoot.get(root.uuid) ?? []) {
       if (byActionId.get(id)?.uuid === root.uuid) byActionId.delete(id);
     }
@@ -226,7 +267,7 @@ const makeRootRouting = (
       return true;
     });
 
-  const handleInteraction = (payload: SlackInteractionPayload): Effect.Effect<void> =>
+  const route = (payload: SlackInteractionPayload): Effect.Effect<void> =>
     withSpan(
       Effect.gen(function* () {
         const kind = kindOf(payload);
@@ -262,6 +303,12 @@ const makeRootRouting = (
         },
       },
     );
+
+  const handleInteraction = (payload: SlackInteractionPayload): Effect.Effect<void> => {
+    if (dedupe === undefined) return route(payload);
+    const key = retryKeyOf(payload);
+    return key === undefined ? route(payload) : dedupe.run(key, route(payload));
+  };
 
   const closeRoots: Effect.Effect<void> = Effect.suspend(() => {
     const roots = [...interactionRoots.values()];
@@ -317,7 +364,14 @@ const makeBase = (
     });
     const api = transport.api;
     const webClient = makeWebClient(api);
-    const routing = makeRootRouting(webClient, options.commands ?? []);
+    const dedupe =
+      options.interactionDedupe === false
+        ? undefined
+        : yield* Reliability.makeSingleFlight<string, void, never>({
+            capacity: options.interactionDedupe?.capacity ?? 1_000,
+            timeToLive: options.interactionDedupe?.timeToLive ?? Duration.minutes(15),
+          });
+    const routing = makeRootRouting(webClient, options.commands ?? [], dedupe);
 
     const resolveSelf: Effect.Effect<void> = Effect.gen(function* () {
       const self = yield* Ref.get(selfIds);

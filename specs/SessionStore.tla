@@ -7,7 +7,7 @@
 \*   - the single-writer lease and its TTL
 \*
 \* Run with:
-\*   java -cp tla2tools.jar tlc2.TLC -config SessionStore.cfg SessionStore.tla
+\*   java -cp .tla2tools.jar tlc2.TLC -config SessionStore.cfg SessionStore.tla
 \*
 \* The TypeScript bounded checker in
 \* packages/core/src/invariants.property.test.ts checks the same invariants

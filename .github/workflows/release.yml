@@ -91,7 +91,11 @@ jobs:
           if [[ "$DRY_RUN" != "true" ]]; then
             for manifest in packages/*/package.json; do
               name="$(node -p "require('./${manifest}').name")"
-              if ! npm view "$name" name >/dev/null 2>&1; then
+              private="$(node -p "require('./${manifest}').private === true")"
+              if [[ "$private" == "true" ]]; then
+                continue
+              fi
+              if ! vp pm view "$name" name >/dev/null 2>&1; then
                 echo "::error file=${manifest}::${name} is not on npm. Bootstrap it before a release."
                 exit 1
               fi

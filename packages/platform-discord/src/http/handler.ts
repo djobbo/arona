@@ -67,6 +67,16 @@ const DEFAULT_MAX_SIGNATURE_AGE_MS = 5 * 60_000;
 const DEFAULT_FIRST_FRAME_TIMEOUT_MS = 2_000;
 
 /**
+ * How long the handler may spend reading one request body.
+ *
+ * Body reading runs before signature verification, so without a deadline a
+ * client that opens a request and trickles bytes occupies one fiber until the
+ * runtime's own request timeout. The bound is generous for a 1 MiB body and
+ * short enough that a stalled request releases its fiber.
+ */
+const DEFAULT_BODY_READ_TIMEOUT_MS = 10_000;
+
+/**
  * Interactions the admission gate lets execute at once by default.
  *
  * One permit is not a correctness requirement: the session lease and
@@ -143,6 +153,12 @@ export interface DiscordInteractionsHandlerOptions {
   readonly onError?: ((error: unknown) => void) | undefined;
   /** Maximum body bytes accepted before signature verification. Defaults to 1 MiB. */
   readonly maxBodyBytes?: number | undefined;
+  /**
+   * How long the handler waits for a request body before answering `408`.
+   * Defaults to 10 seconds. Pass `false` only when the runtime enforces its own
+   * request deadline before this handler runs.
+   */
+  readonly bodyTimeout?: Duration.Input | false | undefined;
   /**
    * Maximum age of the `X-Signature-Timestamp` header. Defaults to five
    * minutes. Pass `false` only for a runtime that enforces replay protection in
@@ -287,7 +303,7 @@ const deferredResponse = (
       options,
       options.client.handleInteraction(interaction, { fresh: true }).pipe(
         Effect.ensuring(
-          options.client.closeRoots.pipe(
+          (options.client.closeResponseRoots ?? options.client.closeRoots).pipe(
             Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
           ),
         ),
@@ -335,7 +351,7 @@ const runInteractionWork = (
       .handleInteraction(interaction, { fresh: true })
       .pipe(
         Effect.ensuring(
-          options.client.closeRoots.pipe(
+          (options.client.closeResponseRoots ?? options.client.closeRoots).pipe(
             Effect.catchCause((cause) => Effect.sync(() => onError(Cause.squash(cause)))),
           ),
         ),
@@ -403,10 +419,15 @@ const inlineResponse = (
     return json(deferredAck(raw));
   });
 
-const readBody = (request: Request, limit: number): Effect.Effect<string | undefined> =>
+type ReadBodyResult =
+  | { readonly kind: "text"; readonly value: string }
+  | { readonly kind: "tooLarge" }
+  | { readonly kind: "unreadable" };
+
+const readBody = (request: Request, limit: number): Effect.Effect<ReadBodyResult> =>
   Effect.suspend(() => {
     const body = request.body;
-    if (body === null) return Effect.succeed("");
+    if (body === null) return Effect.succeed({ kind: "text" as const, value: "" });
     return Stream.fromReadableStream({
       evaluate: () => body,
       onError: () => BodyReadError.unreadable,
@@ -422,8 +443,17 @@ const readBody = (request: Request, limit: number): Effect.Effect<string | undef
           return Effect.succeed(state);
         },
       ),
-      Effect.map(({ chunks }) => new TextDecoder().decode(Bytes.concat(chunks))),
-      Effect.orElseSucceed(() => undefined),
+      Effect.map(({ chunks }) => ({
+        kind: "text" as const,
+        value: new TextDecoder().decode(Bytes.concat(chunks)),
+      })),
+      Effect.catch((error) =>
+        Effect.succeed(
+          error === BodyReadError.tooLarge
+            ? ({ kind: "tooLarge" } as const)
+            : ({ kind: "unreadable" } as const),
+        ),
+      ),
     );
   });
 
@@ -461,18 +491,24 @@ const readInteraction = (
       }
     }
 
-    const body = yield* readBody(request, limit);
-    if (body === undefined) return new Response("Payload Too Large", { status: 413 });
+    const body = yield* options.bodyTimeout === false
+      ? readBody(request, limit).pipe(Effect.asSome)
+      : readBody(request, limit).pipe(
+          Effect.timeoutOption(options.bodyTimeout ?? DEFAULT_BODY_READ_TIMEOUT_MS),
+        );
+    if (Option.isNone(body)) return new Response("Request Timeout", { status: 408 });
+    if (body.value.kind === "tooLarge") return new Response("Payload Too Large", { status: 413 });
+    if (body.value.kind === "unreadable") return new Response("Bad Request", { status: 400 });
     const verifyRequest = options.verify ?? verifyDiscordSignature;
     const valid = yield* verifyRequest({
       publicKey: options.publicKey,
       signature,
       timestamp,
-      body,
+      body: body.value.value,
     });
     if (!valid) return new Response("invalid request signature", { status: 401 });
 
-    const raw = parseRawInteraction(body);
+    const raw = parseRawInteraction(body.value.value);
     return raw ?? new Response("invalid JSON", { status: 400 });
   });
 
@@ -530,7 +566,13 @@ export const createInteractionsHandler =
       // outside dedupe and can never be cached and replayed to a retry.
       const work = respond();
 
-      if (options.gate === undefined) return yield* work;
+      if (
+        options.gate === undefined ||
+        raw.type === dfx.InteractionTypes.PING ||
+        raw.type === dfx.InteractionTypes.APPLICATION_COMMAND_AUTOCOMPLETE
+      ) {
+        return yield* work;
+      }
       return yield* options.gate
         .run(work)
         .pipe(

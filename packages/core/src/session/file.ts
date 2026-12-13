@@ -196,6 +196,14 @@ export const fileStore = (
 
     const idOfFile = (name: string): string => decodeURIComponent(name.slice(0, -".json".length));
 
+    // Ids are opaque keys, so paging must use the same code-unit order the
+    // cursor comparison uses. `localeCompare` disagrees with `>` for mixed case
+    // and skipped ids in later pages.
+    const compareIds = (left: string, right: string): number => {
+      if (left === right) return 0;
+      return left < right ? -1 : 1;
+    };
+
     const sessionPage = (
       after: string | undefined,
       limit: number,
@@ -210,7 +218,7 @@ export const fileStore = (
             .filter((name) => name.endsWith(".json"))
             .map((name) => ({ name, id: idOfFile(name) }))
             .filter((entry) => after === undefined || entry.id > after)
-            .sort((left, right) => left.id.localeCompare(right.id))
+            .sort((left, right) => compareIds(left.id, right.id))
             .slice(0, limit),
         ),
       );

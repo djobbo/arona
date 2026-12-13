@@ -31,6 +31,8 @@ const GET_ITERATIONS = 2_000;
 const PAGE_ITERATIONS = 200;
 const PRELOADED_SESSIONS = 1_000;
 const SECTIONS = 40;
+/** Discord accepts at most 40 components and 5 action rows; 40 sections is a walk fixture. */
+const SERIALIZE_SECTIONS = 4;
 const QUEUED_SNAPSHOTS = 10_000;
 
 const fixedClock = (): number => FIXED_NOW;
@@ -215,9 +217,18 @@ const fingerprintBaselineBench = measureSync(
   },
 );
 
+const discordSerializeTree = (): DiscordHost => {
+  const host = new DiscordHost({ prefix: "bench" });
+  buildDiscordTree(host, seededRandom(BENCH_SEED), SERIALIZE_SECTIONS);
+  return host;
+};
+
 const discordSerializeBench = measureSync(
-  { name: `discord: serialize (${SECTIONS} sections)`, iterations: SERIALIZE_ITERATIONS },
-  discordTree,
+  {
+    name: `discord: serialize (${SERIALIZE_SECTIONS} sections)`,
+    iterations: SERIALIZE_ITERATIONS,
+  },
+  discordSerializeTree,
   (host) => {
     nodeWire.serializeMessage(host.container);
   },

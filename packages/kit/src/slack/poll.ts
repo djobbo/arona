@@ -26,7 +26,7 @@ export const PollComponent = component({
     return Blocks(h, {
       children: [
         line(h, h.props.question),
-        ...model.results.map((result) => line(h, Poll.resultLabel(result, model.totalVotes))),
+        ...shown.map((result) => line(h, Poll.resultLabel(result, model.totalVotes))),
         ...buttonRows(
           h,
           shown.map((result) => ({

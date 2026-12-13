@@ -164,6 +164,9 @@ export const fingerprintNodes = (nodes: ReadonlyArray<BotNode>): string => {
     hash = mixText(hash, node.text);
     hash = mixText(hash, node.explicitCustomId ?? "");
     hash = mixText(hash, node.customId ?? "");
+    // Pre-order alone cannot distinguish `row > [a], b` from `row > [a, b]`.
+    // Child count plus pre-order uniquely determines the tree.
+    hash = mixText(hash, `c:${node.children.length}`);
     const attrNames = Object.keys(node.attrs);
     if (attrNames.length > 1) attrNames.sort();
     for (let position = 0; position < attrNames.length; position++) {

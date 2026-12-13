@@ -74,9 +74,9 @@ export const makeSqlStore = (
 
     const table = client(TABLE);
 
-    const put = (release: PackageRelease): Effect.Effect<void, StoreError> =>
+    const put = (release: PackageRelease): Effect.Effect<boolean, StoreError> =>
       run(
-        client`
+        client<{ readonly name: string }>`
           INSERT INTO ${table} (name, version, kind, publisher, manifest, published_at)
           VALUES (
             ${release.manifest.name},
@@ -86,14 +86,11 @@ export const makeSqlStore = (
             ${JSON.stringify(release.manifest)},
             ${release.publishedAt}
           )
-          ON CONFLICT (name, version) DO UPDATE SET
-            kind = ${release.manifest.kind},
-            publisher = ${release.manifest.publisher.id},
-            manifest = ${JSON.stringify(release.manifest)},
-            published_at = ${release.publishedAt}
+          ON CONFLICT (name, version) DO NOTHING
+          RETURNING name
         `,
         "put",
-      ).pipe(Effect.asVoid);
+      ).pipe(Effect.map((rows) => rows.length > 0));
 
     const get = (
       name: string,

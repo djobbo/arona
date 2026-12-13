@@ -3,7 +3,7 @@ import type { Renderer, View } from "effect/ui";
 import { Duration, Effect, Latch } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { BotNode } from "../message/node";
-import { encodeInteractionId } from "../session";
+import { encodeInteractionId, interactionIdError } from "../session";
 
 /** The session an Arona host stamps onto its generated interaction ids. */
 export interface HostSession {
@@ -119,6 +119,8 @@ export class BotHost implements Renderer.Host<BotNode> {
         return `Duplicate interaction key "${key}"`;
       }
       keys.add(key);
+      const problem = interactionIdError(this.#session.id, this.#session.version, key);
+      if (problem !== undefined) return problem;
       const customId = encodeInteractionId(this.#session.id, this.#session.version, key);
       const limit = this.#maxInteractionIdLength;
       if (limit !== undefined && customId.length > limit) {

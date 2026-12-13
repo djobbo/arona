@@ -40,6 +40,9 @@ const header = (
 
 const textEncoder = new TextEncoder();
 
+/** Slack request bodies are small; the bound is a safety limit, not a Slack limit. */
+const DEFAULT_MAX_BODY_BYTES = 1_048_576;
+
 /**
  * Verifies Slack's `v0` HMAC-SHA256 signature.
  *
@@ -123,6 +126,13 @@ export interface SlackHttpHandlerOptions {
     | undefined;
   /** Milliseconds since the epoch. Defaults to the Effect clock. */
   readonly now?: (() => number) | undefined;
+  /**
+   * Maximum request body bytes accepted before signature verification.
+   * Defaults to 1 MiB, matching the Discord receiver. Rejecting an oversized
+   * body before HMAC work keeps an unauthenticated caller from making the
+   * receiver hash an arbitrarily large string.
+   */
+  readonly maxBodyBytes?: number | undefined;
 }
 
 /**
@@ -260,6 +270,10 @@ export const createSlackHttpHandler = (
   return Effect.fnUntraced(function* (request: SlackHttpRequest, handlers?: SlackHttpHandlers) {
     const onEvent = handlers?.onEvent ?? options.onEvent;
     const onInteraction = handlers?.onInteraction ?? options.onInteraction;
+    const limit = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+    if (textEncoder.encode(request.body).byteLength > limit) {
+      return plain("Payload Too Large", 413);
+    }
     const valid = yield* verifySlackSignature({
       signingSecret: options.signingSecret,
       timestamp: header(request.headers, "x-slack-request-timestamp"),

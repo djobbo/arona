@@ -32,6 +32,42 @@ describe("redaction", () => {
     expect(text).toContain(REDACTED);
   });
 
+  it("redacts camelCase secret names and modern token shapes", () => {
+    const value = redactJson({
+      secretKey: "sk-secret",
+      apiKeyId: "AKIA-visible",
+      passwordHash: "hash",
+      tokenValue: "token",
+      nested: { apiKey: "abc" },
+    });
+    const serialized = JSON.stringify(value);
+    expect(serialized).not.toContain("sk-secret");
+    expect(serialized).not.toContain("AKIA-visible");
+    expect((value as Record<string, unknown>)["passwordHash"]).toBe(REDACTED);
+    expect((value as Record<string, unknown>)["tokenValue"]).toBe(REDACTED);
+    expect(serialized).not.toContain('"abc"');
+
+    const text = redactText(
+      [
+        "openai sk-proj-abcdefghijklmnopqrstuvwxyz123456",
+        "stripe sk_live_abcdefghijklmnopqrstuvwx",
+        "password=hunter2",
+        "Authorization: Basic dXNlcjpwYXNzd29yZA==",
+        "https://hooks.slack.com/services/T000/B000/XXXX",
+      ].join(" "),
+    );
+    expect(text).not.toContain("sk-proj-abcdefghijklmnopqrstuvwxyz123456");
+    expect(text).not.toContain("sk_live_abcdefghijklmnopqrstuvwx");
+    expect(text).not.toContain("hunter2");
+    expect(text).not.toContain("dXNlcjpwYXNzd29yZA==");
+    expect(text).not.toContain("hooks.slack.com/services/T000");
+  });
+
+  it("does not let __proto__ define the redacted object prototype", () => {
+    const value = redactJson(JSON.parse('{"__proto__":{"polluted":"yes"}}') as never);
+    expect((value as { polluted?: string }).polluted).toBeUndefined();
+  });
+
   it("redacts sensitive keys recursively and keeps ordinary fields", () => {
     const value = redactJson({
       sessionId: "s1",

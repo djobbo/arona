@@ -140,6 +140,7 @@ export const makeGoogleChatHttpTransport = (
   options: GoogleChatHttpTransportOptions,
 ): GoogleChatTransportShape => {
   const baseUrl = trimBaseUrl(options.baseUrl ?? GOOGLE_CHAT_BASE_URL);
+  const timeout = options.timeout ?? Duration.seconds(30);
 
   const send = (
     request: GoogleChatSendRequest,
@@ -162,7 +163,7 @@ export const makeGoogleChatHttpTransport = (
       ...(request.thread === undefined ? {} : { thread: request.thread }),
     };
     return encodeBody("send", body, prepared).pipe(
-      Effect.flatMap((encoded) => execute(options.http, encoded, "send", options.timeout)),
+      Effect.flatMap((encoded) => execute(options.http, encoded, "send", timeout)),
     );
   };
 
@@ -174,7 +175,7 @@ export const makeGoogleChatHttpTransport = (
       HttpClientRequest.setUrlParam("updateMask", request.updateMask ?? MESSAGE_UPDATE_MASK),
     );
     return encodeBody("update", request.message, base).pipe(
-      Effect.flatMap((encoded) => execute(options.http, encoded, "update", options.timeout)),
+      Effect.flatMap((encoded) => execute(options.http, encoded, "update", timeout)),
     );
   };
 

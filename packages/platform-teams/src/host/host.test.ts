@@ -93,7 +93,7 @@ describe("TeamsHost", () => {
       const { payload, acks } = fakeInvoke(encodeInteractionId("session", 1, "a0"));
 
       expect(yield* host.dispatchInvoke(payload)).toBe("stale");
-      expect(acks).toEqual([]);
+      expect(acks).toEqual([encodeInteractionId("session", 1, "a0")]);
     }),
   );
 
@@ -105,7 +105,7 @@ describe("TeamsHost", () => {
 
       expect(host.handles("missing")).toBe(false);
       expect(yield* host.dispatchInvoke(payload)).toBe("ignored");
-      expect(acks).toEqual([]);
+      expect(acks).toEqual(["missing"]);
     }),
   );
 });

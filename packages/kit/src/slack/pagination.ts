@@ -22,7 +22,7 @@ export const PaginationComponent = slackComponent({
     return Blocks(h, {
       children: [
         Section(h, {
-          children: [Text(h, Pagination.indicator(model, undefined))],
+          children: [Text(h, Pagination.indicator(model, h.props.label))],
         }),
         Actions(h, {
           children: [

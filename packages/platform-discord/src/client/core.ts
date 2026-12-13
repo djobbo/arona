@@ -61,6 +61,8 @@ export interface InteractionsClientShape {
     options?: { readonly fresh?: boolean },
   ): Effect.Effect<void>;
   readonly closeRoots: Effect.Effect<void>;
+  /** Optional for test doubles; defaults to `closeRoots`. */
+  readonly closeResponseRoots?: Effect.Effect<void> | undefined;
   addRoot(root: DiscordMessageRoot): void;
   removeInteractionListener(uuid: string): void;
   registerComponent?(
@@ -156,6 +158,7 @@ export interface DiscordClientShape extends CommandClient {
   addRoot(root: MessageRootLike): void;
   removeInteractionListener(uuid: string): void;
   readonly closeRoots: Effect.Effect<void>;
+  readonly closeResponseRoots: Effect.Effect<void>;
   handleInteraction(
     interaction: DiscordInteraction,
     options?: { readonly fresh?: boolean },
@@ -252,6 +255,24 @@ export const makeDiscordClient = (
     for (const root of roots) unindex(root);
     interactionRoots.clear();
     sessionRoots.clear();
+    return Effect.forEach(roots, (root) => root.close, {
+      discard: true,
+      concurrency: CLOSE_CONCURRENCY,
+    });
+  });
+
+  /**
+   * Closes roots that belong to one HTTP response.
+   *
+   * Session roots are owned by the store and outlive the interaction; closing
+   * them here tore down every other in-flight interaction.
+   */
+  const closeResponseRoots: Effect.Effect<void> = Effect.suspend(() => {
+    const roots = [...interactionRoots.values()].filter((root) => root.sessionId === undefined);
+    for (const root of roots) {
+      interactionRoots.delete(root.uuid);
+      unindex(root);
+    }
     return Effect.forEach(roots, (root) => root.close, {
       discard: true,
       concurrency: CLOSE_CONCURRENCY,
@@ -448,17 +469,17 @@ export const makeDiscordClient = (
             handled = true;
             yield* withSpan(
               command.handler(interaction, client).pipe(
+                Effect.tapError(() =>
+                  count(TelemetryMetrics.commandErrors, 1, {
+                    "messaging.system": "discord",
+                    "arona.command": command.name,
+                  }),
+                ),
                 Effect.catchCause((cause) =>
                   Effect.logError("Discord command handler failed", cause),
                 ),
                 Effect.tap(() =>
                   count(TelemetryMetrics.commandsExecuted, 1, {
-                    "messaging.system": "discord",
-                    "arona.command": command.name,
-                  }),
-                ),
-                Effect.tapError(() =>
-                  count(TelemetryMetrics.commandErrors, 1, {
                     "messaging.system": "discord",
                     "arona.command": command.name,
                   }),
@@ -522,6 +543,7 @@ export const makeDiscordClient = (
     addRoot,
     removeInteractionListener,
     closeRoots,
+    closeResponseRoots,
     handleInteraction,
   };
 

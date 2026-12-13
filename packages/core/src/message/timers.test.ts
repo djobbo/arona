@@ -1,4 +1,4 @@
-import { Effect, Exit, Fiber } from "effect";
+import { Deferred, Effect, Exit, Fiber } from "effect";
 import { describe, expect, it } from "@effect/vitest";
 import type { TimerRecord } from "../session/schema";
 import { alreadyFired, makeTimers, Timer, upsertTimer, type TimersShape } from "./timers";
@@ -211,6 +211,38 @@ describe("durable timers", () => {
       expect(timers.pending()).toEqual([]);
       expect(timers.records()).toEqual([]);
       expect(fired).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("does not resurrect a timer cancelled while it is firing", () =>
+    Effect.gen(function* () {
+      const fired: Array<TimerRecord> = [];
+      const gate = yield* Deferred.make<void>();
+      let calls = 0;
+      const timers = makeTimers({ origin: 0, now: () => 0, retryDelayMs: 1 });
+      yield* timers.bind((entry) =>
+        Effect.gen(function* () {
+          calls += 1;
+          if (calls === 1) yield* Deferred.await(gate);
+          fired.push(entry);
+          return true;
+        }),
+      );
+
+      yield* Effect.forkScoped(timers.run(Timer.every("tick", "1 millis", {})));
+      for (let attempt = 0; attempt < 200; attempt += 1) {
+        if (timers.pending().some((entry) => entry.state === "firing")) break;
+        yield* Effect.sleep("1 millis");
+      }
+      expect(timers.pending().some((entry) => entry.state === "firing")).toBe(true);
+
+      yield* timers.cancel("tick");
+      yield* Deferred.succeed(gate, undefined);
+      yield* Effect.sleep("20 millis");
+
+      expect(calls).toBe(1);
+      expect(timers.records()).toEqual([]);
+      expect(timers.pending()).toEqual([]);
     }).pipe(Effect.scoped),
   );
 

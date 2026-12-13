@@ -28,11 +28,12 @@ import {
 const TABLE = "arona_message_sessions";
 const MIGRATIONS_TABLE = "arona_sql_migrations";
 const COLUMNS =
-  "id, version, status, component, build, props, state, timers, message_id, channel_id, guild_id, ephemeral, created_at, updated_at, expires_at, last_interaction_id";
+  "id, version, rev, status, component, build, props, state, timers, message_id, channel_id, guild_id, ephemeral, created_at, updated_at, expires_at, last_interaction_id";
 
 const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS ${TABLE} (
   id TEXT PRIMARY KEY,
   version INTEGER NOT NULL,
+  rev INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL,
   component TEXT NOT NULL,
   build TEXT NOT NULL,
@@ -57,6 +58,7 @@ const CREATE_INDEXES = [
 const ADD_LEASE_OWNER = `ALTER TABLE ${TABLE} ADD COLUMN lease_owner TEXT`;
 const ADD_LEASE_UNTIL = `ALTER TABLE ${TABLE} ADD COLUMN lease_until INTEGER`;
 const ADD_TIMERS = `ALTER TABLE ${TABLE} ADD COLUMN timers TEXT`;
+const ADD_REV = `ALTER TABLE ${TABLE} ADD COLUMN rev INTEGER NOT NULL DEFAULT 0`;
 
 const createSessions = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -79,10 +81,18 @@ const addTimers = Effect.gen(function* () {
   if (!names.has("timers")) yield* sql.unsafe(ADD_TIMERS);
 });
 
+const addRev = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const columns = yield* sql.unsafe<{ readonly name: string }>(`PRAGMA table_info(${TABLE})`);
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has("rev")) yield* sql.unsafe(ADD_REV);
+});
+
 const sessionMigrations = Migrator.fromRecord({
   "1_message_sessions": createSessions,
   "2_session_leases": addLeases,
   "3_session_timers": addTimers,
+  "4_session_rev": addRev,
 });
 
 const runSessionMigrations = Migrator.make({});
@@ -90,6 +100,7 @@ const runSessionMigrations = Migrator.make({});
 interface Row {
   readonly id: string;
   readonly version: number;
+  readonly rev: number;
   readonly status: SessionStatus;
   readonly component: string;
   readonly build: string;
@@ -209,6 +220,9 @@ export const applySqlSessionSchema = (
     if (!names.has("timers")) {
       yield* run(client.unsafe(ADD_TIMERS), "migrate");
     }
+    if (!names.has("rev")) {
+      yield* run(client.unsafe(ADD_REV), "migrate");
+    }
   });
 
 /** How a dialect inserts-and-ignores a duplicate primary key. */
@@ -235,13 +249,16 @@ export const sqlSessionStore = (
   clock: () => number = nowMillis,
   options: SessionSqlOptions = {},
 ): StrongMessageSessionStore => {
-  const getRow = (id: string): Effect.Effect<Option.Option<MessageSession>, SessionStoreError> =>
+  const getRowRecord = (id: string): Effect.Effect<Option.Option<Row>, SessionStoreError> =>
     run(
       client<Row>`SELECT ${client.unsafe(COLUMNS)} FROM ${client(TABLE)} WHERE id = ${id}`,
       "get",
-    ).pipe(
-      Effect.flatMap((rows) =>
-        rows[0] === undefined ? Effect.succeedNone : rowToSession(rows[0]).pipe(Effect.asSome),
+    ).pipe(Effect.map((rows) => Option.fromNullishOr(rows[0])));
+
+  const getRow = (id: string): Effect.Effect<Option.Option<MessageSession>, SessionStoreError> =>
+    getRowRecord(id).pipe(
+      Effect.flatMap((found) =>
+        Option.isNone(found) ? Effect.succeedNone : rowToSession(found.value).pipe(Effect.asSome),
       ),
     );
 
@@ -275,6 +292,7 @@ export const sqlSessionStore = (
 
   const setClause = (next: MessageSession) => client`
     SET version = ${next.version},
+        rev = rev + 1,
         status = ${next.status},
         component = ${next.component},
         build = ${next.build},
@@ -298,6 +316,7 @@ export const sqlSessionStore = (
           VALUES (
             ${session.id},
             ${session.version},
+            0,
             ${session.status},
             ${session.component},
             ${session.build},
@@ -341,9 +360,10 @@ export const sqlSessionStore = (
     update: (id, expectedVersion, update, leaseOwner) =>
       Effect.gen(function* () {
         const now = clock();
-        const found = yield* getRow(id);
+        const found = yield* getRowRecord(id);
         if (Option.isNone(found)) return yield* sessionNotFound(id);
-        const current = found.value;
+        const current = yield* rowToSession(found.value);
+        const rev = found.value.rev;
         const blocked = checkSessionMutable(current, now);
         if (blocked !== undefined) return yield* blocked;
         if (current.version !== expectedVersion) {
@@ -358,7 +378,7 @@ export const sqlSessionStore = (
                 client`
                   UPDATE ${client(TABLE)}
                   ${setClause(next)}
-                  WHERE id = ${id} AND version = ${expectedVersion}
+                  WHERE id = ${id} AND version = ${expectedVersion} AND rev = ${rev}
                   RETURNING id
                 `,
                 "update",
@@ -369,6 +389,7 @@ export const sqlSessionStore = (
                   ${setClause(next)}
                   WHERE id = ${id}
                     AND version = ${expectedVersion}
+                    AND rev = ${rev}
                     AND lease_owner = ${leaseOwner}
                     AND lease_until > ${now}
                   RETURNING id
@@ -377,8 +398,12 @@ export const sqlSessionStore = (
               );
         if (changed.length === 0) {
           if (leaseOwner !== undefined) {
-            const after = yield* getRow(id);
-            if (Option.isSome(after) && after.value.version === expectedVersion) {
+            const after = yield* getRowRecord(id);
+            if (
+              Option.isSome(after) &&
+              after.value.version === expectedVersion &&
+              after.value.rev === rev
+            ) {
               return yield* sessionLeaseLost(id, leaseOwner);
             }
           }
@@ -389,20 +414,19 @@ export const sqlSessionStore = (
 
     setState: (id, expectedVersion, state) =>
       Effect.gen(function* () {
-        const found = yield* getRow(id);
+        const found = yield* getRowRecord(id);
         if (Option.isNone(found)) return yield* sessionNotFound(id);
-        const advanced = advanceSession(
-          found.value,
-          SessionMutation.setState({ now: clock(), state }),
-        );
+        const current = yield* rowToSession(found.value);
+        const advanced = advanceSession(current, SessionMutation.setState({ now: clock(), state }));
         if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
         const changed = yield* run(
           client`
             UPDATE ${client(TABLE)}
             SET state = ${encodedState(advanced.session)},
                 status = ${advanced.session.status},
+                rev = rev + 1,
                 updated_at = ${advanced.session.updatedAt}
-            WHERE id = ${id} AND version = ${expectedVersion}
+            WHERE id = ${id} AND version = ${expectedVersion} AND rev = ${found.value.rev}
             RETURNING id
           `,
           "setState",
@@ -413,10 +437,11 @@ export const sqlSessionStore = (
 
     attachMessage: (id, message) =>
       Effect.gen(function* () {
-        const found = yield* getRow(id);
+        const found = yield* getRowRecord(id);
         if (Option.isNone(found)) return yield* sessionNotFound(id);
+        const current = yield* rowToSession(found.value);
         const advanced = advanceSession(
-          found.value,
+          current,
           SessionMutation.attachMessage({ now: clock(), message }),
         );
         if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
@@ -426,13 +451,14 @@ export const sqlSessionStore = (
             SET message_id = ${message.id},
                 channel_id = ${optional(message.channelId)},
                 guild_id = ${optional(message.guildId)},
+                rev = rev + 1,
                 updated_at = ${advanced.session.updatedAt}
-            WHERE id = ${id}
+            WHERE id = ${id} AND rev = ${found.value.rev}
             RETURNING id
           `,
           "attachMessage",
         );
-        if (changed.length === 0) return yield* sessionNotFound(id);
+        if (changed.length === 0) return yield* conflictOrMissing(id, found.value.version);
         return yield* updatedRow(id);
       }),
 
@@ -449,7 +475,7 @@ export const sqlSessionStore = (
         const changed = yield* run(
           client`
             UPDATE ${client(TABLE)}
-            SET status = 'closed', version = version + 1, updated_at = ${clock()}
+            SET status = 'closed', version = version + 1, rev = rev + 1, updated_at = ${clock()}
             WHERE id = ${id} AND status != 'closed'
             RETURNING id
           `,

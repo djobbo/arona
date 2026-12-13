@@ -88,6 +88,25 @@ describe("Slack HTTP", () => {
     }).pipe(Effect.provide(mac)),
   );
 
+  it.effect("rejects an oversized body before signature verification", () =>
+    Effect.gen(function* () {
+      const handler = createSlackHttpHandler({
+        signingSecret: Redacted.make(secret),
+        now: () => now,
+        maxBodyBytes: 16,
+      });
+      const response = yield* handler({
+        headers: {
+          "content-type": "application/json",
+          "x-slack-request-timestamp": timestamp,
+          "x-slack-signature": "v0=00",
+        },
+        body: "x".repeat(17),
+      });
+      expect(response.status).toBe(413);
+    }).pipe(Effect.provide(mac)),
+  );
+
   it.effect("parses a block action from a form-encoded interactivity request", () =>
     Effect.gen(function* () {
       const body = new URLSearchParams({

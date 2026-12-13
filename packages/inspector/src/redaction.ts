@@ -50,17 +50,23 @@ const sensitiveSuffixes: ReadonlyArray<string> = [
   "credential",
   "cookie",
   "authorization",
+  "key",
 ];
 
 const normalizeKey = (key: string): string => key.toLowerCase().replace(/[\s_-]/g, "");
 
+const keyTokens = (key: string): ReadonlyArray<string> =>
+  key
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 0);
+
 const isSensitive = (key: string, extra: ReadonlySet<string>): boolean => {
   const normalized = normalizeKey(key);
-  return (
-    extra.has(normalized) ||
-    defaultSensitiveKeys.includes(normalized) ||
-    sensitiveSuffixes.some((suffix) => normalized.endsWith(suffix))
-  );
+  if (extra.has(normalized) || defaultSensitiveKeys.includes(normalized)) return true;
+  if (sensitiveSuffixes.some((suffix) => normalized.includes(suffix))) return true;
+  return keyTokens(key).some((token) => sensitiveSuffixes.includes(token));
 };
 
 const privateKeyPattern =
@@ -70,9 +76,14 @@ const slackTokenPattern = /\bxox[abposr]-[A-Za-z0-9-]{8,}\b/g;
 const discordTokenPattern = /\b[MNO][A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}\b/g;
 const jwtPattern = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
 const githubTokenPattern = /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g;
-const openaiTokenPattern = /\bsk-[A-Za-z0-9]{16,}\b/g;
+const openaiTokenPattern = /\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}\b/g;
+const stripeTokenPattern = /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g;
 const awsKeyPattern = /\bAKIA[0-9A-Z]{16}\b/g;
 const querySecretPattern = /([?&](?:token|api_key|apikey|key|secret|signature|password)=)[^&\s]+/gi;
+const assignmentSecretPattern =
+  /\b(password|passwd|token|secret|api[_-]?key)\b(\s*[:=]\s*)[^\s,;]+/gi;
+const basicAuthPattern = /(Authorization:\s*Basic\s+)[A-Za-z0-9+/=]{8,}/gi;
+const slackWebhookPattern = /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/]+/g;
 
 interface CompiledRedaction {
   readonly replacement: string;
@@ -93,7 +104,14 @@ const redactTextWith = (text: string, replacement: string): string =>
     .replace(jwtPattern, () => replacement)
     .replace(githubTokenPattern, () => replacement)
     .replace(openaiTokenPattern, () => replacement)
+    .replace(stripeTokenPattern, () => replacement)
     .replace(awsKeyPattern, () => replacement)
+    .replace(basicAuthPattern, (_match, prefix: string) => `${prefix}${replacement}`)
+    .replace(slackWebhookPattern, () => replacement)
+    .replace(
+      assignmentSecretPattern,
+      (_match, name: string, separator: string) => `${name}${separator}${replacement}`,
+    )
     .replace(querySecretPattern, (_match, prefix: string) => `${prefix}${replacement}`);
 
 const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
@@ -111,11 +129,19 @@ const redactObjectWith = (
 ): Record<string, Schema.Json> => {
   const output: Record<string, Schema.Json> = {};
   for (const key of Object.keys(value)) {
+    // A `__proto__` key would mutate the prototype instead of creating an own
+    // property; drop it rather than let untrusted JSON define inheritance.
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
     const entry = value[key];
     if (entry === undefined) continue;
-    output[key] = isSensitive(key, compiled.keys)
-      ? compiled.replacement
-      : redactJsonWith(entry, compiled);
+    Object.defineProperty(output, key, {
+      value: isSensitive(key, compiled.keys)
+        ? compiled.replacement
+        : redactJsonWith(entry, compiled),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   }
   return output;
 };

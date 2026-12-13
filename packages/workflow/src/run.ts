@@ -46,6 +46,16 @@ export const StepRecord = Schema.Struct({
   status: StepRecordStatus,
   at: Schema.Finite,
   detail: Schema.optional(Schema.String),
+  /**
+   * A run-unique identity for one execution.
+   *
+   * Older runs lack it; compensation falls back to `(name, attempt)`. A step
+   * that loops back to itself reuses the attempt number, so the pair alone is
+   * not unique.
+   */
+  execution: Schema.optional(Schema.Int),
+  /** The `execution` this compensation record settles. */
+  compensates: Schema.optional(Schema.Int),
 });
 export type StepRecord = typeof StepRecord.Type;
 

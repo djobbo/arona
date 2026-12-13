@@ -3,7 +3,7 @@ import { HttpApiBuilder } from "effect/http-api";
 import { CloudApi } from "./api";
 import { CurrentPrincipal, layer as bearerAuthLayer } from "./auth";
 import { ControlPlane } from "./control-plane";
-import { type AppId, type EnvironmentId, type ProjectId } from "./domain";
+import { type AppId, type EnvironmentId, type ProjectId, currentUsagePeriod } from "./domain";
 import { unauthorized, type Unauthorized } from "./errors";
 
 const guardProject = (projectId: ProjectId): Effect.Effect<void, Unauthorized, CurrentPrincipal> =>
@@ -106,7 +106,9 @@ export const ControlApiHandlers = HttpApiBuilder.group(
             appId: params.appId,
             metric: payload.metric,
             quantity: payload.quantity,
-            period: payload.period,
+            // The server owns the period: a caller cannot backdate usage into
+            // another month to bypass a cap or rewrite a closed invoice.
+            period: currentUsagePeriod(),
             environmentId: payload.environmentId,
           });
         }),

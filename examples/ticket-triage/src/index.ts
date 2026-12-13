@@ -28,7 +28,6 @@ const TriageProps = Schema.Struct({
   priority: Schema.optional(Schema.String),
 });
 
-const Assignee = Schema.Struct({ id: Schema.String, label: Schema.String });
 const defaultAssignees = [
   { id: "ada", label: "Ada" },
   { id: "grace", label: "Grace" },

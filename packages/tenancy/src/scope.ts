@@ -52,11 +52,21 @@ const narrow = <A extends ConfigValue>(
   guard: (candidate: ConfigValue) => candidate is A,
 ): Option.Option<A> => (value === undefined || !guard(value) ? Option.none() : Option.some(value));
 
+/**
+ * Reads only an own property.
+ *
+ * Tenant records are plain objects, so `record.config["toString"]` would return
+ * `Object.prototype.toString` and let a missing name pass an authorization
+ * gate. Every lookup goes through this helper.
+ */
+const own = <A>(record: Readonly<Record<string, A>>, name: string): A | undefined =>
+  Object.hasOwn(record, name) ? record[name] : undefined;
+
 /** Builds the snapshot a scope serves. */
 export const makeTenantScope = (record: TenantRecord, subject: string): TenantScopeShape => {
   const tenant = record.tenant;
   const configValue = (name: string): Option.Option<ConfigValue> => {
-    const value = record.config[name];
+    const value = own(record.config, name);
     return value === undefined ? Option.none() : Option.some(value);
   };
   return {
@@ -68,27 +78,27 @@ export const makeTenantScope = (record: TenantRecord, subject: string): TenantSc
     components: record.components,
     secrets: record.secrets,
     configValue,
-    configString: (name) => narrow(record.config[name], Predicate.isString),
-    configBoolean: (name) => narrow(record.config[name], Predicate.isBoolean),
-    configNumber: (name) => narrow(record.config[name], Predicate.isNumber),
+    configString: (name) => narrow(own(record.config, name), Predicate.isString),
+    configBoolean: (name) => narrow(own(record.config, name), Predicate.isBoolean),
+    configNumber: (name) => narrow(own(record.config, name), Predicate.isNumber),
     flag: (name) => {
-      const definition = record.flags[name];
+      const definition = own(record.flags, name);
       return definition === undefined
         ? Option.none()
         : Option.some(evaluateFlag(tenant.key, definition, subject));
     },
     component: (name) => {
-      const entry = record.components[name];
+      const entry = own(record.components, name);
       return entry === undefined ? Option.none() : Option.some(entry);
     },
     requireComponent: (name) => {
-      const entry = record.components[name];
+      const entry = own(record.components, name);
       return entry === undefined
         ? Effect.fail(componentNotRegistered(tenant.key, name))
         : Effect.succeed(entry);
     },
     secret: (name) => {
-      const ref = record.secrets[name];
+      const ref = own(record.secrets, name);
       return ref === undefined ? Option.none() : Option.some(ref);
     },
   };

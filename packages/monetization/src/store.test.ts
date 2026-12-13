@@ -41,6 +41,11 @@ const exerciseStore = (store: EntitlementStoreShape) =>
     expect(replay.id).toBe(first.id);
     expect(yield* store.grantsFor("user-1")).toHaveLength(1);
 
+    const renewed = yield* store.grant(grantInput({ expiresAt: now + 500, feature: "premium" }));
+    expect(renewed.id).toBe(first.id);
+    expect(renewed.expiresAt).toBe(now + 500);
+    expect(renewed.entitlements).toEqual([{ feature: "premium" }]);
+
     const concurrent = yield* Effect.forEach(
       Array.from({ length: 20 }, () => store.grant(grantInput({ key: "sub-concurrent" }))),
       (effect) => effect,

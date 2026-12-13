@@ -181,6 +181,26 @@ describe("RBAC service", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("does not expose mutable authorization state", () =>
+    Effect.gen(function* () {
+      const rbac = yield* Rbac.Rbac;
+      const snapshot = yield* rbac.policy;
+      (snapshot.roles[0]?.grants as Array<ReturnType<typeof grant>> | undefined)?.push(
+        grant("audit:write"),
+      );
+
+      expect(outcome(yield* rbac.authorize("alice", { permission: "audit:write" }))).toBe(
+        Rbac.DenialCode.noMatchingGrant,
+      );
+    }).pipe(
+      Effect.provide(
+        Rbac.Rbac.layer(
+          document([role("reader", [grant("audit:read")])], [principal("alice", ["reader"])]),
+        ),
+      ),
+    ),
+  );
+
   it.effect("replaces a policy only after it compiles", () =>
     Effect.gen(function* () {
       const rbac = yield* Rbac.Rbac;

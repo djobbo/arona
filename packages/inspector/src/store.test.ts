@@ -214,6 +214,27 @@ describe("bounded store", () => {
     ),
   );
 
+  it.effect("returns copies so a caller cannot mutate indexed events", () =>
+    useStore(
+      Effect.gen(function* () {
+        const store = yield* InspectorStore;
+        const stored = yield* store.record(
+          event({
+            kind: "interaction",
+            sessionId: "s1",
+            timestamp: 1,
+            payload: { sessionId: "s1" },
+          }),
+        );
+        (stored as { sessionId?: string }).sessionId = "s2";
+        (stored as { payload?: unknown }).payload = { mutated: true };
+
+        expect((yield* store.query({ sessionId: "s1" })).items).toHaveLength(1);
+        expect((yield* store.query({ sessionId: "s2" })).items).toHaveLength(0);
+      }),
+    ),
+  );
+
   it.effect("redacts secrets before storing", () =>
     useStore(
       Effect.gen(function* () {

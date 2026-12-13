@@ -323,7 +323,16 @@ export const sqlEntitlementStore = (client: SqlClient.SqlClient): EntitlementSto
             ${null},
             ${encodeMetadata(input.metadata)}
           )
-          ON CONFLICT (idempotency_key) DO NOTHING
+          ON CONFLICT (idempotency_key) DO UPDATE SET
+            plan_id = excluded.plan_id,
+            entitlements = excluded.entitlements,
+            source = excluded.source,
+            status = 'active',
+            granted_at = excluded.granted_at,
+            expires_at = excluded.expires_at,
+            revoked_at = NULL,
+            metadata = excluded.metadata
+          WHERE ${client(GRANTS)}.subject = excluded.subject
           RETURNING *
         `,
         "grant",

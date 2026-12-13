@@ -115,7 +115,13 @@ export const Submit = <Msg, C extends View.Children<Msg>>(
   h: Teams.H<Msg>,
   options: SubmitOptions<Msg, C>,
 ) => {
-  const base = h.submit.attr("actionId", options.actionId).attr("url", options.url);
+  const base = h.submit
+    .attr("actionId", options.actionId)
+    // `customId` is the shared interaction-id channel: it lets the host
+    // validate the 255-character limit, detect duplicates, and session-wrap
+    // the id. `actionId` stays as the Adaptive Card-facing attribute.
+    .attr("customId", options.actionId)
+    .attr("url", options.url);
   const withHandler = options.onSubmit === undefined ? base : base.on("submit", options.onSubmit);
   return withHandler.children(options.children);
 };

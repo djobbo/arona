@@ -66,13 +66,27 @@ const escapeHtml = (value: string): string =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 const escapeAttribute = (value: string): string =>
-  value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
 
 const escapeFor = (platform: TextPlatform, value: string): string =>
   platform === "telegram" ? escapeHtml(value) : value;
 
-const linkFormat = (format: TagFormat, url: string): TagFormat => {
-  const escaped = escapeAttribute(url);
+const escapeLinkUrl = (platform: TextPlatform, url: string): string => {
+  if (platform === "telegram") return escapeAttribute(url);
+  if (platform === "slack") {
+    // Slack wraps a link as <url|label>; the delimiters must not appear raw.
+    return url.replaceAll("|", "%7C").replaceAll(">", "%3E").replaceAll("<", "%3C");
+  }
+  // Discord wraps a link as [label](url); a raw `)` ends the destination.
+  return url.replaceAll(")", "%29");
+};
+
+const linkFormat = (format: TagFormat, url: string, platform: TextPlatform): TagFormat => {
+  const escaped = escapeLinkUrl(platform, url);
   return {
     open: format.open.replace("url", escaped),
     close: format.close.replace("url", escaped),
@@ -134,7 +148,7 @@ export const renderMarkup = (text: string, platform: TextPlatform): string => {
     const base = profile.tags[name];
     const url = match[3];
     if (name === "link" && url === undefined) continue;
-    const format = name === "link" && url !== undefined ? linkFormat(base, url) : base;
+    const format = name === "link" && url !== undefined ? linkFormat(base, url, platform) : base;
     const tag: OpenTag = { name, format };
     output += format.open;
     open.push(tag);

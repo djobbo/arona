@@ -17,15 +17,16 @@ Sessions are stored in `.arona/sessions.sqlite` (`ARONA_SQLITE_PATH` overrides t
 
 `pnpm dev` watches the sources, rebuilds the bot, and restarts it. `pnpm build` writes a production bundle to `dist/index.js`.
 
-Run the bot with the DevTools server to inspect messages, pause at a historical
-state, and dispatch messages:
+Run the bot with `pnpm dev`, then start the DevTools server in a second
+terminal to inspect messages, pause at a historical state, and dispatch
+messages:
 
 ```bash
-pnpm devtools
+vpx arona-devtools serve
 ```
 
-`pnpm devtools` sets `ARONA_DEVTOOLS_URL` for the bot and serves the web
-inspector at `http://127.0.0.1:4774`.
+The DevTools viewer is served at `http://127.0.0.1:4774`; set
+`ARONA_DEVTOOLS_URL` for the bot when it should connect to a different port.
 
 In development the example installs a console telemetry runtime, so message,
 command, and interaction spans are printed to the terminal. Swap

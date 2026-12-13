@@ -45,7 +45,6 @@ const RollbackPayload = Schema.Struct({
 const RecordUsagePayload = Schema.Struct({
   metric: UsageMetric,
   quantity: Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0))),
-  period: Schema.optional(UsagePeriod),
   environmentId: Schema.optional(EnvironmentId),
 });
 

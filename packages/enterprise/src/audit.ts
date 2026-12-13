@@ -75,7 +75,11 @@ const immutableJson = (value: Schema.Json): Schema.Json => {
   if (isJsonArray(value)) return Object.freeze(value.map(immutableJson));
   if (isJsonObject(value)) {
     const output: Record<string, Schema.Json> = {};
-    for (const key of Object.keys(value)) output[key] = immutableJson(value[key] ?? null);
+    for (const key of Object.keys(value)) {
+      // Never let an untrusted key mutate the object's prototype.
+      if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+      output[key] = immutableJson(value[key] ?? null);
+    }
     return Object.freeze(output);
   }
   return value;
@@ -110,6 +114,7 @@ export const redact = (policy: RedactionPolicy, value: Schema.Json): RedactionRe
     if (isJsonObject(current)) {
       const output: Record<string, Schema.Json> = {};
       for (const key of Object.keys(current).sort()) {
+        if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
         output[key] = walk(current[key] ?? null, [...path, key]);
       }
       return output;

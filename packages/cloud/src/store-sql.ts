@@ -122,6 +122,8 @@ const SCHEMA = [
     created_at INTEGER NOT NULL,
     UNIQUE (environment_id, hostname)
   )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS ${TABLES.domains}_hostname
+    ON ${TABLES.domains} (hostname)`,
   `CREATE TABLE IF NOT EXISTS ${TABLES.secrets} (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL,
@@ -811,7 +813,7 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
             }
             const existing = yield* sql<{ readonly id: string }>`
               SELECT id FROM ${sql(TABLES.domains)}
-              WHERE environment_id = ${input.environmentId} AND hostname = ${input.hostname}
+              WHERE hostname = ${input.hostname}
               LIMIT 1
             `;
             if (existing.length > 0) {
@@ -819,7 +821,7 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
                 "domain",
                 "hostname",
                 input.hostname,
-                `Hostname ${input.hostname} is already attached to this environment`,
+                `Hostname ${input.hostname} is already attached to an environment`,
               );
             }
             yield* sql`

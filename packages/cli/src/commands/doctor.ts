@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option, Path } from "effect";
+import { Console, Effect, FileSystem, Option, Path } from "effect";
 import { Command, Flag } from "effect/cli";
 import { cliError } from "../errors";
 import { packageManifest } from "../paths";
@@ -99,7 +99,9 @@ export const doctorCommand = Command.make(
       const findings = [...local, ...remote];
 
       if (json) {
-        yield* Effect.log(JSON.stringify({ root, findings }, null, 2));
+        // Machine output goes straight to stdout; the default logger prefixes
+        // a timestamp and level, which makes `JSON.parse` fail.
+        yield* Console.log(JSON.stringify({ root, findings }, null, 2));
       } else {
         yield* Effect.log(`Arona doctor — ${root}`);
         yield* Effect.log(formatFindings(findings));

@@ -50,6 +50,7 @@ const NAMES = {
   pk: "#pk",
   id: "#id",
   version: "#version",
+  rev: "#rev",
   status: "#status",
   component: "#component",
   build: "#build",
@@ -90,6 +91,7 @@ const StoredSession = Schema.Struct({
   pk: Schema.String,
   id: Schema.String,
   version: Schema.Int,
+  rev: Schema.optional(Schema.Int),
   status: Schema.Literals(["pending", "active", "closed"]),
   component: Schema.String,
   build: Schema.String,
@@ -124,6 +126,7 @@ const CursorJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unk
 
 interface StoredRow {
   readonly session: MessageSession;
+  readonly rev: number;
   readonly swept: boolean;
   readonly leaseOwner?: string | undefined;
   readonly leaseUntil?: number | undefined;
@@ -177,6 +180,7 @@ const decodeSession = (
 
     return {
       session,
+      rev: row.rev ?? 0,
       swept: row.swept === true,
       ...(row.leaseOwner === undefined ? {} : { leaseOwner: row.leaseOwner }),
       ...(row.leaseUntil === undefined ? {} : { leaseUntil: row.leaseUntil }),
@@ -245,6 +249,7 @@ const sessionItem = (session: MessageSession): DynamoItem => ({
  */
 const sessionUpdate = (
   next: MessageSession,
+  rev: number,
 ): {
   readonly update: string;
   readonly names: Record<string, string>;
@@ -267,6 +272,7 @@ const sessionUpdate = (
   };
 
   set("version", ":version", next.version);
+  set("rev", ":nextRev", rev);
   set("status", ":status", next.status);
   set("component", ":component", next.component);
   set("build", ":build", next.build);
@@ -529,8 +535,15 @@ export const make = (
         const advanced = advanceSession(current, SessionMutation.update({ now, update }));
         if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
         const next = advanced.session;
-        const expression = sessionUpdate(next);
-        const conditionNames: Array<NameKey> = ["version", "pk", "status", "expiresAt", "swept"];
+        const expression = sessionUpdate(next, found.value.rev + 1);
+        const conditionNames: Array<NameKey> = [
+          "version",
+          "rev",
+          "pk",
+          "status",
+          "expiresAt",
+          "swept",
+        ];
         if (leaseOwner !== undefined) conditionNames.push("leaseOwner", "leaseUntil");
         const result = yield* attempt(
           "update",
@@ -539,7 +552,7 @@ export const make = (
             Key: sessionKey(id),
             UpdateExpression: expression.update,
             ConditionExpression:
-              `${NAMES.version} = :expected AND ${writable}` +
+              `${NAMES.version} = :expected AND (attribute_not_exists(${NAMES.rev}) OR ${NAMES.rev} = :expectedRev) AND ${writable}` +
               (leaseOwner === undefined
                 ? ""
                 : ` AND ${NAMES.leaseOwner} = :leaseOwner AND ${NAMES.leaseUntil} > :now`),
@@ -550,6 +563,7 @@ export const make = (
             ExpressionAttributeValues: {
               ...expression.values,
               ":expected": expectedVersion,
+              ":expectedRev": found.value.rev,
               ":closed": "closed",
               ":notSwept": false,
               ":now": now,
@@ -580,21 +594,22 @@ export const make = (
         const advanced = advanceSession(current, SessionMutation.setState({ now, state }));
         if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
         const next = advanced.session;
-        const expression = sessionUpdate(next);
+        const expression = sessionUpdate(next, found.value.rev + 1);
         const result = yield* attempt(
           "setState",
           dynamo.updateItem({
             TableName: tableName,
             Key: sessionKey(id),
             UpdateExpression: expression.update,
-            ConditionExpression: `${NAMES.version} = :expected AND ${writable}`,
+            ConditionExpression: `${NAMES.version} = :expected AND (attribute_not_exists(${NAMES.rev}) OR ${NAMES.rev} = :expectedRev) AND ${writable}`,
             ExpressionAttributeNames: {
               ...expression.names,
-              ...expressionNames(["version", "pk", "status", "expiresAt", "swept"]),
+              ...expressionNames(["version", "rev", "pk", "status", "expiresAt", "swept"]),
             },
             ExpressionAttributeValues: {
               ...expression.values,
               ":expected": expectedVersion,
+              ":expectedRev": found.value.rev,
               ":closed": "closed",
               ":notSwept": false,
               ":now": now,
@@ -621,17 +636,21 @@ export const make = (
 
         const sets = [
           `${NAMES.status} = :status`,
+          `${NAMES.rev} = :nextRev`,
           `${NAMES.messageId} = :messageId`,
           `${NAMES.updatedAt} = :updatedAt`,
         ];
         const removes: Array<string> = [];
         const values: Record<string, unknown> = {
           ":status": next.status,
+          ":nextRev": found.value.rev + 1,
+          ":expectedRev": found.value.rev,
           ":messageId": message.id,
           ":updatedAt": next.updatedAt,
         };
         const used = new Set<NameKey>([
           "pk",
+          "rev",
           "status",
           "messageId",
           "updatedAt",
@@ -659,7 +678,7 @@ export const make = (
             TableName: tableName,
             Key: sessionKey(id),
             UpdateExpression: `SET ${sets.join(", ")}${removes.length === 0 ? "" : ` REMOVE ${removes.join(", ")}`}`,
-            ConditionExpression: writable,
+            ConditionExpression: `${writable} AND (attribute_not_exists(${NAMES.rev}) OR ${NAMES.rev} = :expectedRev)`,
             ExpressionAttributeNames: expressionNames([...used]),
             ExpressionAttributeValues: {
               ...values,
@@ -706,13 +725,14 @@ export const make = (
           dynamo.updateItem({
             TableName: tableName,
             Key: sessionKey(id),
-            UpdateExpression: `SET ${NAMES.status} = :closed, ${NAMES.updatedAt} = :now ADD ${NAMES.version} :one REMOVE ${NAMES.active}`,
+            UpdateExpression: `SET ${NAMES.status} = :closed, ${NAMES.updatedAt} = :now ADD ${NAMES.version} :one, ${NAMES.rev} :one REMOVE ${NAMES.active}`,
             ConditionExpression: `attribute_exists(${NAMES.pk}) AND ${NAMES.status} <> :closed AND ${notSwept}`,
             ExpressionAttributeNames: expressionNames([
               "pk",
               "status",
               "updatedAt",
               "version",
+              "rev",
               "active",
               "swept",
             ]),

@@ -1,5 +1,6 @@
-import { Duration, Effect, Redacted } from "effect";
+import { Cause, Duration, Effect, Exit, Redacted } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import type * as HttpBody from "effect/http/HttpBody";
 import { describe, expect, it } from "@effect/vitest";
@@ -177,6 +178,38 @@ describe("makeTelegramBotApi", () => {
 
       expect(error).toBeInstanceOf(TelegramError);
       expect(error.code).toBe("telegram/timeout");
+    }),
+  );
+
+  it.effect("redacts the bot token from a transport failure cause", () =>
+    Effect.gen(function* () {
+      const token = "123456:SECRET-TOKEN";
+      const failing = HttpClient.make((request) =>
+        Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request, description: "boom" }),
+          }),
+        ),
+      );
+      const transport = makeTelegramBotApi({
+        token: Redacted.make(token),
+        baseUrl: "http://bot.test",
+        timeout: Duration.seconds(1),
+        http: failing,
+      });
+
+      const exit = yield* transport
+        .sendMessage({ chatId: "42", message: { text: "hi", keyboard: [] } })
+        .pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        const error = Cause.squash(exit.cause);
+        expect(error).toBeInstanceOf(TelegramError);
+        if (error instanceof TelegramError) {
+          expect(String(error.cause)).not.toContain(token);
+          expect(String(error.cause)).toContain("<redacted>");
+        }
+      }
     }),
   );
 });

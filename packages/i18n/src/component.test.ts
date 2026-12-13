@@ -62,6 +62,18 @@ describe("platform markup", () => {
     expect(renderMarkup(text, "plain")).toBe("Docs");
   });
 
+  it("keeps query strings in links and escapes platform delimiters", () => {
+    const url = "https://example.com/?a=1&b=2";
+    expect(renderMarkup(`[[link=${url}]]Docs[[/link]]`, "discord")).toBe(`[Docs](${url})`);
+    expect(renderMarkup(`[[link=${url}]]Docs[[/link]]`, "slack")).toBe(`<${url}|Docs>`);
+    expect(renderMarkup("[[link=https://example.com/a)b]]Docs[[/link]]", "discord")).toBe(
+      "[Docs](https://example.com/a%29b)",
+    );
+    expect(renderMarkup("[[link=https://example.com/a|b]]Docs[[/link]]", "slack")).toBe(
+      "<https://example.com/a%7Cb|Docs>",
+    );
+  });
+
   it("closes unclosed tags", () => {
     expect(renderMarkup("[[b]]Hi", "discord")).toBe("**Hi**");
     expect(renderMarkup("[[b]]Hi", "plain")).toBe("Hi");

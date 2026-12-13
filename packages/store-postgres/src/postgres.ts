@@ -15,6 +15,7 @@ const TABLE = "arona_message_sessions";
 const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS ${TABLE} (
   id TEXT PRIMARY KEY,
   version INTEGER NOT NULL,
+  rev INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL,
   component TEXT NOT NULL,
   build TEXT NOT NULL,
@@ -43,6 +44,7 @@ const ADD_LEASE_UNTIL = `ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS lease_unt
 // SQLite migrations cannot use `IF NOT EXISTS` on ADD COLUMN, so this store
 // keeps the idempotent ALTER for databases created before timers existed.
 const ADD_TIMERS = `ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS timers TEXT`;
+const ADD_REV = `ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS rev INTEGER NOT NULL DEFAULT 0`;
 
 /** Connection settings for the PostgreSQL store. */
 export type PostgresOptions =
@@ -87,6 +89,7 @@ export const migrate: (client: SqlClient.SqlClient) => Effect.Effect<void, Sessi
     yield* execute(ADD_LEASE_OWNER);
     yield* execute(ADD_LEASE_UNTIL);
     yield* execute(ADD_TIMERS);
+    yield* execute(ADD_REV);
   });
 
 /** A single round-trip liveness probe for a health endpoint. */

@@ -104,6 +104,37 @@ describe("Discord interaction replay protection", () => {
       yield* client.closeRoots;
     }),
   );
+
+  it.live("times out a request body that never finishes", () =>
+    Effect.gen(function* () {
+      const client = makeDiscordClient();
+      const handler = runHandler(
+        createInteractionsHandler({
+          client,
+          publicKey: publicHex,
+          verify: () => Effect.succeed(true),
+          bodyTimeout: 20,
+        }),
+      );
+
+      const body = new ReadableStream<Uint8Array>({ start() {} });
+      const request = new Request("https://example.test/interactions", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-signature-timestamp": String(nowSeconds()),
+          "x-signature-ed25519": "00",
+        },
+        body,
+        duplex: "half",
+      } as RequestInit);
+
+      const response = yield* handler(request);
+      expect(response.status).toBe(408);
+
+      yield* client.closeRoots;
+    }),
+  );
 });
 
 describe("Interactions layer concurrency", () => {

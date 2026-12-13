@@ -28,7 +28,6 @@ import {
   type WorkflowError,
 } from "./error";
 import {
-  hasStepRecord,
   isTerminal,
   outcomeOf,
   succeededSteps,
@@ -136,31 +135,64 @@ const execute = <Context, R>(
   });
 };
 
+/**
+ * Where one executed step is in the compensation lifecycle.
+ *
+ * A `compensating` marker older than the stale window is treated as abandoned
+ * (the process crashed after claiming it) and may be claimed again. A fresh
+ * marker belongs to a live worker and must not be finalized underneath it.
+ */
+type CompensationState = "none" | "inProgress" | "done";
+
+const compensationStateOf = (
+  run: WorkflowRun,
+  record: StepRecord,
+  now: number,
+  staleAfterMs: number,
+): CompensationState => {
+  const matches = run.history.filter(
+    (marker) =>
+      (marker.status === "compensating" ||
+        marker.status === "compensated" ||
+        marker.status === "compensationFailed") &&
+      (record.execution !== undefined
+        ? marker.compensates === record.execution
+        : marker.compensates === undefined &&
+          marker.name === record.name &&
+          marker.attempt === record.attempt),
+  );
+  const last = matches[matches.length - 1];
+  if (last === undefined) return "none";
+  if (last.status !== "compensating") return "done";
+  return now - last.at >= staleAfterMs ? "none" : "inProgress";
+};
+
 const replaceCompensation = (
   history: ReadonlyArray<StepRecord>,
-  name: string,
-  attempt: number,
+  record: StepRecord,
   status: StepRecord["status"],
   detail: string | undefined,
 ): ReadonlyArray<StepRecord> => {
+  const matches = (marker: StepRecord): boolean =>
+    marker.status === "compensating" &&
+    (record.execution !== undefined
+      ? marker.compensates === record.execution
+      : marker.compensates === undefined &&
+        marker.name === record.name &&
+        marker.attempt === record.attempt);
   let index = -1;
   for (let cursor = history.length - 1; cursor >= 0; cursor -= 1) {
-    const record = history[cursor];
-    if (
-      record !== undefined &&
-      record.name === name &&
-      record.attempt === attempt &&
-      record.status === "compensating"
-    ) {
+    const marker = history[cursor];
+    if (marker !== undefined && matches(marker)) {
       index = cursor;
       break;
     }
   }
   if (index < 0) return history;
-  return history.map((record, position) =>
+  return history.map((marker, position) =>
     position === index
-      ? { ...record, status, ...(detail === undefined ? {} : { detail }) }
-      : record,
+      ? { ...marker, status, ...(detail === undefined ? {} : { detail }) }
+      : marker,
   );
 };
 
@@ -214,8 +246,31 @@ export const define = <const Name extends string, Input, Context, R>(
       const store = yield* WorkflowRunStore;
       const found = yield* store.get(id);
       if (Option.isNone(found)) return yield* runNotFound(id);
-      return found.value;
+      const run = found.value;
+      if (run.definition !== defName) {
+        return yield* definitionError(defName, [
+          `Run "${id}" belongs to workflow "${run.definition}", not "${defName}"`,
+        ]);
+      }
+      return run;
     });
+
+  const definitionVersion = config.definitionVersion ?? 1;
+
+  /**
+   * Refuses to execute a run created by a different definition version.
+   *
+   * Read-only operations (`view`) and terminal operations (`cancel`, `expire`)
+   * still work, so an operator can stop a run whose definition has changed.
+   */
+  const requireDefinitionVersion = (run: WorkflowRun): Effect.Effect<void, WorkflowError> =>
+    run.definitionVersion === definitionVersion
+      ? Effect.void
+      : Effect.fail(
+          definitionError(defName, [
+            `Run "${run.id}" was created by definition version ${run.definitionVersion}; this process runs version ${definitionVersion}`,
+          ]),
+        );
 
   const requireValid = Effect.suspend(() =>
     issues.length === 0 ? Effect.void : Effect.fail(definitionError(defName, issues)),
@@ -297,7 +352,13 @@ export const define = <const Name extends string, Input, Context, R>(
   ): Effect.Effect<TransitionResult, WorkflowError> =>
     Effect.gen(function* () {
       const encoded = yield* encodeContext(context);
-      const record: StepRecord = { name: step.name, attempt, status: "succeeded", at: now };
+      const record: StepRecord = {
+        name: step.name,
+        attempt,
+        status: "succeeded",
+        at: now,
+        execution: run.history.length + 1,
+      };
       const next = nextName(step.name, context);
       if (next === undefined) {
         const stored = yield* cas(store, run.id, run.version, (current) => ({
@@ -352,26 +413,26 @@ export const define = <const Name extends string, Input, Context, R>(
     resolution: "failed" | "cancelled",
   ): Effect.Effect<WorkflowOutcome, WorkflowError, R> =>
     Effect.gen(function* () {
+      const staleAfterMs = Duration.toMillis(DEFAULT_STALE_AFTER);
       let latest = yield* reload(store, id);
       let guard = 0;
       while (isTerminal(latest.status) === false && guard < MAX_DRIVE_STEPS) {
         guard += 1;
         if (latest.status !== "compensating") {
-          latest = yield* reload(store, id);
-          continue;
+          // Another writer moved the run away from compensation. Do not spin on
+          // a snapshot we cannot advance; report Busy so the caller can retry.
+          return WorkflowOutcome.Busy({ run: latest });
         }
 
-        const pending = succeededSteps(latest).find(
-          (record) =>
-            !hasStepRecord(latest, record.name, record.attempt, [
-              "compensating",
-              "compensated",
-              "compensationFailed",
-            ]),
+        const now = nowMillis();
+        const succeeded = succeededSteps(latest);
+        const states = succeeded.map((record) =>
+          compensationStateOf(latest, record, now, staleAfterMs),
         );
+        const pending = succeeded.find((_, index) => states[index] === "none");
 
         if (pending === undefined) {
-          const now = nowMillis();
+          if (states.includes("inProgress")) return WorkflowOutcome.Busy({ run: latest });
           const finalStatus: RunStatus = resolution === "cancelled" ? "cancelled" : "failed";
           const stored = yield* cas(store, id, latest.version, (current) => ({
             ...withoutCurrent(current),
@@ -399,6 +460,7 @@ export const define = <const Name extends string, Input, Context, R>(
                 status: "compensated",
                 at: nowMillis(),
                 detail: "no compensation declared",
+                ...(pending.execution === undefined ? {} : { compensates: pending.execution }),
               },
             ],
             updatedAt: nowMillis(),
@@ -420,6 +482,7 @@ export const define = <const Name extends string, Input, Context, R>(
               attempt: pending.attempt,
               status: "compensating",
               at: nowMillis(),
+              ...(pending.execution === undefined ? {} : { compensates: pending.execution }),
             },
           ],
           updatedAt: nowMillis(),
@@ -441,8 +504,7 @@ export const define = <const Name extends string, Input, Context, R>(
           ...current,
           history: replaceCompensation(
             current.history,
-            pending.name,
-            pending.attempt,
+            pending,
             Exit.isSuccess(result) ? "compensated" : "compensationFailed",
             detail,
           ),
@@ -459,7 +521,7 @@ export const define = <const Name extends string, Input, Context, R>(
       }
 
       if (isTerminal(latest.status)) return outcomeOf(latest, undefined);
-      return yield* stateError(id, latest.status, "compensate");
+      return WorkflowOutcome.Busy({ run: latest });
     });
 
   const failRun = (
@@ -565,6 +627,7 @@ export const define = <const Name extends string, Input, Context, R>(
   ): Effect.Effect<WorkflowOutcome, WorkflowError, R> =>
     Effect.gen(function* () {
       if (isTerminal(run.status)) return outcomeOf(run, undefined);
+      yield* requireDefinitionVersion(run);
       if (run.status === "compensating") {
         return yield* compensate(store, run.id, run.resolution ?? "failed");
       }
@@ -606,6 +669,7 @@ export const define = <const Name extends string, Input, Context, R>(
       if (step.kind !== "human") {
         return yield* stateError(run.id, run.status, "submit");
       }
+      yield* requireDefinitionVersion(run);
       const now = nowMillis();
       const claimed = yield* cas(store, run.id, run.version, (current) => ({
         ...current,
@@ -751,23 +815,25 @@ export const define = <const Name extends string, Input, Context, R>(
     cancel: (runId) =>
       Effect.gen(function* () {
         const store = yield* WorkflowRunStore;
-        const run = yield* load(runId);
-        if (isTerminal(run.status)) return outcomeOf(run, undefined);
-        if (run.status === "compensating") {
-          return yield* compensate(store, run.id, "cancelled");
+        let latest = yield* load(runId);
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (isTerminal(latest.status)) return outcomeOf(latest, undefined);
+          if (latest.status === "compensating") {
+            return yield* compensate(store, latest.id, "cancelled");
+          }
+          const now = nowMillis();
+          const stored = yield* cas(store, latest.id, latest.version, (current) => ({
+            ...withoutCurrent(current),
+            status: "compensating",
+            resolution: "cancelled",
+            updatedAt: now,
+          }));
+          if (Option.isSome(stored)) {
+            return yield* compensate(store, stored.value.id, "cancelled");
+          }
+          latest = yield* reload(store, latest.id);
         }
-        let latest = run;
-        const now = nowMillis();
-        const stored = yield* cas(store, run.id, run.version, (current) => ({
-          ...withoutCurrent(current),
-          status: "compensating",
-          resolution: "cancelled",
-          updatedAt: now,
-        }));
-        if (Option.isSome(stored)) latest = stored.value;
-        else latest = yield* reload(store, run.id);
-        if (isTerminal(latest.status)) return outcomeOf(latest, undefined);
-        return yield* compensate(store, latest.id, "cancelled");
+        return WorkflowOutcome.Busy({ run: latest });
       }),
     expire: (runId, reason = "Workflow expired") =>
       Effect.gen(function* () {

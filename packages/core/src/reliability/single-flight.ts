@@ -132,26 +132,32 @@ export const makeSingleFlight = Effect.fnUntraced(function* <K, A, E>(
       );
       if (Option.isSome(immediate)) return yield* immediate.value;
 
-      const exit = yield* Effect.exit(work);
-      yield* Ref.update(state, (current) => {
-        const mine = HashMap.get(current.pending, key).pipe(
-          Option.exists((pending) => pending === deferred),
+      const settle = (exit: Exit.Exit<A, E>): Effect.Effect<void> =>
+        Ref.update(state, (current) => {
+          const mine = HashMap.get(current.pending, key).pipe(
+            Option.exists((pending) => pending === deferred),
+          );
+          if (!mine) return current;
+          const pending = HashMap.remove(current.pending, key);
+          if (Exit.isFailure(exit)) return { ...current, pending };
+          return bounded(
+            {
+              pending,
+              cached: HashMap.set(current.cached, key, {
+                value: exit.value,
+                expiresAt: now + ttl,
+              }),
+            },
+            capacity,
+          );
+        }).pipe(
+          Effect.andThen(Deferred.done(deferred, exit)),
+          // A cancelled request must settle its pending entry; otherwise every
+          // later caller for this key waits on a deferred nobody will complete.
+          Effect.uninterruptible,
         );
-        if (!mine) return current;
-        const pending = HashMap.remove(current.pending, key);
-        if (Exit.isFailure(exit)) return { ...current, pending };
-        return bounded(
-          {
-            pending,
-            cached: HashMap.set(current.cached, key, {
-              value: exit.value,
-              expiresAt: now + ttl,
-            }),
-          },
-          capacity,
-        );
-      });
-      yield* Deferred.done(deferred, exit);
+
+      const exit = yield* work.pipe(Effect.onExit(settle), Effect.exit);
       return yield* exit;
     });
 

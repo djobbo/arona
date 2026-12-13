@@ -39,4 +39,12 @@ describe("interaction id bounds", () => {
   it("rejects an oversized version field", () => {
     expect(parseInteractionId(`ar1.session.${"9".repeat(12)}.a0`)).toBeUndefined();
   });
+
+  it("refuses to encode parts the parser would reject", () => {
+    expect(() => encodeInteractionId("a.b", 0, "key")).toThrow("Session id");
+    expect(() => encodeInteractionId(longSessionId, 0, "key")).toThrow("Session id");
+    expect(() => encodeInteractionId("session", 0, longKey)).toThrow("Interaction key");
+    expect(() => encodeInteractionId("session", 1.5, "key")).toThrow("version");
+    expect(() => encodeInteractionId("session", -1, "key")).toThrow("version");
+  });
 });

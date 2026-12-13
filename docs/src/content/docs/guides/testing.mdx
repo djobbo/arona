@@ -72,8 +72,8 @@ protocol.
 
 ```bash
 vpr test           # workspace tests, including property tests
-./specs/check.sh   # TLA+ model check, needs a JRE
+vpx specs/check.ts # TLA+ model check, needs a JRE
 ```
 
-See [`docs/notes/INVARIANTS.md`](https://github.com/djobbo/arona/blob/main/docs/notes/INVARIANTS.md)
-for the catalogue.
+The invariant catalogue is executable: see
+`packages/core/src/invariants.property.test.ts` for the reference model.

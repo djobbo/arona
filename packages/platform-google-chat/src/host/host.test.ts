@@ -97,7 +97,7 @@ describe("GoogleChatHost", () => {
       expect(host.handles(staleId)).toBe(false);
       const { payload, acks } = fakeAction(staleId);
       expect(yield* host.dispatchInteraction(payload)).toBe(false);
-      expect(acks).toHaveLength(0);
+      expect(acks).toHaveLength(1);
       expect(dispatch).not.toHaveBeenCalled();
     }),
   );
@@ -110,7 +110,7 @@ describe("GoogleChatHost", () => {
 
       expect(host.handles("missing")).toBe(false);
       expect(yield* host.dispatchInteraction(payload)).toBe(false);
-      expect(acks).toHaveLength(0);
+      expect(acks).toHaveLength(1);
     }),
   );
 

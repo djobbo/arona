@@ -1,6 +1,7 @@
 import { type BotNode, CodedErrorFields, stringValue } from "@arona/core";
 import { Result, Schema } from "effect";
 import type { TelegramInlineButton, TelegramMessagePayload } from "../types";
+import { MAX_CALLBACK_DATA_BYTES } from "./callback-data";
 
 /** Telegram rejects message bodies longer than 4096 characters. */
 export const MAX_MESSAGE_TEXT_LENGTH = 4096;
@@ -76,7 +77,25 @@ const buttonOf = (
   if (url !== undefined) return Result.succeed({ text, url });
   const callbackData =
     options.callbackData === undefined ? callbackDataOf(node) : options.callbackData(node);
-  return Result.succeed(callbackData === undefined ? { text } : { text, callbackData });
+  if (callbackData === undefined) {
+    return Result.fail(
+      serializeError(
+        node,
+        "Inline buttons need a url or callback data",
+        "Add a url, an onClick handler, or a customId",
+      ),
+    );
+  }
+  if (new TextEncoder().encode(callbackData).length > MAX_CALLBACK_DATA_BYTES) {
+    return Result.fail(
+      serializeError(
+        node,
+        `Callback data is ${new TextEncoder().encode(callbackData).length} bytes; Telegram allows ${MAX_CALLBACK_DATA_BYTES}`,
+        "Shorten the custom id or use a session-bound form",
+      ),
+    );
+  }
+  return Result.succeed({ text, callbackData });
 };
 
 interface TextBlock {
@@ -226,6 +245,9 @@ const collectNode = (
     return Result.succeed({ ...empty, blocks: [{ text: "———", markdown: false }] });
   }
   if (isButtonTag(node)) {
+    // An inert historical copy never sends the keyboard, so a button that would
+    // be invalid at send time must not fail the paint.
+    if (options.inert === true) return Result.succeed(empty);
     const button = buttonOf(node, options);
     if (Result.isFailure(button)) return Result.fail(button.failure);
     return Result.succeed({ ...empty, rows: [[button.success]], buttons: 1 });

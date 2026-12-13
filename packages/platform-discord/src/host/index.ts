@@ -122,16 +122,17 @@ export class DiscordHost extends BaseBotHost {
     let openingModal = false;
     for (const node of this.#wire.collectModals(this.container, nodes)) {
       if (node.modalShown) continue;
-      node.modalShown = true;
       const interaction = this.interaction;
-      if (interaction !== null) {
-        openingModal = true;
-        this.#pendingModals.push({
-          interaction,
-          request: { node, builder: this.#wire.buildModal(node) },
-        });
-      }
-      this.modalShownFor = this.interaction;
+      // A modal rendered on a non-interaction commit was not requested by a
+      // click; leave it unclaimed so the next click can still open it.
+      if (interaction === null) continue;
+      node.modalShown = true;
+      openingModal = true;
+      this.#pendingModals.push({
+        interaction,
+        request: { node, builder: this.#wire.buildModal(node) },
+      });
+      this.modalShownFor = interaction;
     }
     return openingModal;
   }

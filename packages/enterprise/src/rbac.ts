@@ -323,6 +323,10 @@ interface RbacState {
   readonly compiled: CompiledPolicy;
 }
 
+/** A deep copy for policy values, which are plain JSON documents. */
+const clonePolicy = (document: PolicyDocument): PolicyDocument =>
+  JSON.parse(JSON.stringify(document)) as PolicyDocument;
+
 /** The RBAC service, holding one compiled policy in a `Ref`. */
 export class Rbac extends Context.Service<Rbac, RbacShape>()("@arona/enterprise/Rbac") {
   /** Builds the service, failing when the policy document is invalid. */
@@ -330,8 +334,11 @@ export class Rbac extends Context.Service<Rbac, RbacShape>()("@arona/enterprise/
     Layer.effect(
       Rbac,
       Effect.gen(function* () {
-        const compiled = yield* compilePolicy(document);
-        const state = yield* Ref.make<RbacState>({ document, compiled });
+        // Own a deep copy: neither the caller's document nor a returned
+        // `policy` value can mutate the compiled authorization state.
+        const owned = clonePolicy(document);
+        const compiled = yield* compilePolicy(owned);
+        const state = yield* Ref.make<RbacState>({ document: owned, compiled });
 
         const authorize = (principalId: string, request: AccessRequest): Effect.Effect<Decision> =>
           Effect.map(Ref.get(state), (current) => evaluate(current.compiled, principalId, request));
@@ -349,13 +356,14 @@ export class Rbac extends Context.Service<Rbac, RbacShape>()("@arona/enterprise/
           });
 
         return Rbac.of({
-          policy: Effect.map(Ref.get(state), (current) => current.document),
+          policy: Effect.map(Ref.get(state), (current) => clonePolicy(current.document)),
           authorize,
           require,
           replace: (next) =>
             Effect.gen(function* () {
-              const nextCompiled = yield* compilePolicy(next);
-              yield* Ref.set(state, { document: next, compiled: nextCompiled });
+              const ownedNext = clonePolicy(next);
+              const nextCompiled = yield* compilePolicy(ownedNext);
+              yield* Ref.set(state, { document: ownedNext, compiled: nextCompiled });
             }),
         });
       }),

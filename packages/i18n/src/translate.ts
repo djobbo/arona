@@ -5,7 +5,7 @@ import {
   type Messages,
   type ParamsOf,
 } from "./dictionary";
-import { formatDateTime, formatDateTimeWith, formatNumber } from "./format";
+import { formatDateTime, formatNumber } from "./format";
 import { localeMetadataOrEnglish, type LocaleMetadata, type TextDirection } from "./locale";
 import {
   resolveLocale,
@@ -116,8 +116,21 @@ export interface Translator<Dictionary extends Messages> {
 
 const placeholderPattern = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
-const interpolate = (template: string, values: Readonly<Record<string, string>>): string =>
-  template.replace(placeholderPattern, (match, name: string) => values[name] ?? match);
+const interpolate = (
+  template: string,
+  values: Readonly<Record<string, string>>,
+): { readonly text: string; readonly missing: ReadonlyArray<string> } => {
+  const missing: Array<string> = [];
+  const text = template.replace(placeholderPattern, (match, name: string) => {
+    const value = values[name];
+    if (value === undefined) {
+      missing.push(name);
+      return match;
+    }
+    return value;
+  });
+  return { text, missing };
+};
 
 const formatParamValue = (value: unknown, locale: string, timeZone: string | undefined): string => {
   if (Predicate.isString(value)) return value;
@@ -131,9 +144,8 @@ const formatParamValue = (value: unknown, locale: string, timeZone: string | und
     });
   }
   if (Predicate.isDate(value)) {
-    return formatDateTimeWith(DateTime.makeUnsafe(value), {
+    return formatDateTime(DateTime.makeUnsafe(value), {
       locale,
-      dateStyle: "medium",
       ...(timeZone === undefined ? {} : { timeZone }),
     });
   }
@@ -213,11 +225,21 @@ export const createTranslator = <Dictionary extends Messages>(
       if (text === undefined) continue;
       const usedFallback = locale !== resolved.locale;
       if (Predicate.isString(text)) {
+        const interpolated = interpolate(text, valuesOf(values, locale, options.timeZone));
+        if (interpolated.missing.length > 0) {
+          report(
+            missingFor(
+              key,
+              "invalid-params",
+              `missing parameter values: ${interpolated.missing.join(", ")}`,
+            ),
+          );
+        }
         return {
-          text: interpolate(text, valuesOf(values, locale, options.timeZone)),
+          text: interpolated.text,
           locale,
           usedFallback,
-          missing: false,
+          missing: interpolated.missing.length > 0,
         };
       }
 
@@ -232,11 +254,21 @@ export const createTranslator = <Dictionary extends Messages>(
         report(missingFor(key, "missing-plural-form", `no form for ${category}`));
         continue;
       }
+      const interpolated = interpolate(form, valuesOf(values, locale, options.timeZone));
+      if (interpolated.missing.length > 0) {
+        report(
+          missingFor(
+            key,
+            "invalid-params",
+            `missing parameter values: ${interpolated.missing.join(", ")}`,
+          ),
+        );
+      }
       return {
-        text: interpolate(form, valuesOf(values, locale, options.timeZone)),
+        text: interpolated.text,
         locale,
         usedFallback,
-        missing: false,
+        missing: interpolated.missing.length > 0,
       };
     }
 

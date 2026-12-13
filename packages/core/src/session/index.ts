@@ -33,6 +33,7 @@ export {
   TimerRecord,
   asStrongStore,
   encodeInteractionId,
+  interactionIdError,
   isStrongStore,
   makeSessionId,
   nowMillis,

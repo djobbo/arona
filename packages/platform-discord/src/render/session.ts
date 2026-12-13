@@ -4,6 +4,7 @@ import {
   bindMessageTimers,
   makeSessionId,
   makeTimers,
+  parseInteractionId,
   MessageRootClient,
   MessageSessionStore,
   mountBotMessage,
@@ -308,6 +309,17 @@ const runInteraction = (context: LeaseContext) =>
             return;
           }
 
+          // The custom id carries the version the message was painted with.
+          // Re-check it inside the lease: another writer may have committed
+          // after the client read the session but before this lease. Running
+          // the stale tree would overwrite that newer state with an older one.
+          const incomingVersion =
+            incomingId === undefined ? undefined : parseInteractionId(incomingId)?.version;
+          if (incomingVersion !== undefined && incomingVersion !== current.version) {
+            yield* acknowledgeUnhandled(incoming);
+            return;
+          }
+
           const before = host.commits;
           host.setSessionVersion(current.version + 1);
           const handled = yield* host.dispatchInteraction(incoming);
@@ -342,8 +354,9 @@ const runInteraction = (context: LeaseContext) =>
 
     if (Option.isNone(claimed)) {
       yield* Effect.logWarning(
-        `Message session ${sessionId} stayed busy beyond the interaction window; dropping the press`,
+        `Message session ${sessionId} stayed busy beyond the interaction window; acknowledging the press`,
       );
+      yield* acknowledgeUnhandled(context.incoming);
     }
   });
 
@@ -479,13 +492,17 @@ export const mountSessionMessageWith = <
       session: { id: session.id, version: session.version },
     }).pipe(
       Effect.onError(() =>
-        store
-          .close(session.id)
-          .pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Could not close a failed session mount", cause),
-            ),
-          ),
+        options.session !== undefined
+          ? Effect.logWarning(
+              `A resumed session ${session.id} failed to mount; leaving it active for the next delivery`,
+            )
+          : store
+              .close(session.id)
+              .pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Could not close a failed session mount", cause),
+                ),
+              ),
       ),
     );
 

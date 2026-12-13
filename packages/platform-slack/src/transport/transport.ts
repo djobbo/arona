@@ -80,6 +80,8 @@ export interface SlackSocketTransportOptions {
   readonly timeout?: Duration.Input | undefined;
   readonly readyTimeout?: Duration.Input | undefined;
   readonly maxReconnectAttempts?: number | undefined;
+  /** Interactions buffered for a subscriber before the socket reader waits. Defaults to 256. */
+  readonly interactionCapacity?: number | undefined;
   /** Rate-limit-aware retry budget for Web API calls. */
   readonly retry?: Reliability.RetryPolicy | undefined;
 }
@@ -185,6 +187,9 @@ export class SlackTransport extends Context.Service<SlackTransport, SlackTranspo
             ...(options.maxReconnectAttempts === undefined
               ? {}
               : { maxReconnectAttempts: options.maxReconnectAttempts }),
+            ...(options.interactionCapacity === undefined
+              ? {}
+              : { interactionCapacity: options.interactionCapacity }),
           }),
         ),
       ),
@@ -207,6 +212,7 @@ export class SlackTransport extends Context.Service<SlackTransport, SlackTranspo
           ...(options.onEvent === undefined ? {} : { onEvent: options.onEvent }),
           ...(options.onInteraction === undefined ? {} : { onInteraction: options.onInteraction }),
           ...(options.now === undefined ? {} : { now: options.now }),
+          ...(options.maxBodyBytes === undefined ? {} : { maxBodyBytes: options.maxBodyBytes }),
         });
         const transport: SlackHttpTransport = {
           mode: "http",

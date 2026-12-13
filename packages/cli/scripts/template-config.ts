@@ -1,8 +1,11 @@
 const CATALOG_VERSIONS: Readonly<Record<string, string>> = {
   effect: "4.2.0",
-  typescript: "^5.9.3",
+  typescript: "^7.0.2",
   "@types/node": "^26.6.11",
   "vite-plus": "1.9.0",
+  "@alchemy.run/cloudflare": "2.0.0-beta.88",
+  alchemy: "2.0.0-beta.88",
+  "@cloudflare/workers-types": "^5.20261201.1",
 };
 
 // The nightly workflow passes the version it publishes, so scaffolded apps
@@ -71,13 +74,13 @@ export const templatePackageJson = (
   // The bundled CLI owns the development command, so a scaffolded app does
   // not need to remember `vp build --watch` or `alchemy dev`. The CLI package
   // is injected beside the bot dependencies.
-  const runsBot = scripts.dev !== undefined;
+  const runsBot = scripts.dev !== undefined && /(vp build|alchemy)/.test(scripts.dev);
   if (runsBot) scripts.dev = "arona dev";
 
   let devDependencies = rewrite(packageJson.devDependencies);
   if (runsBot) {
     devDependencies ??= {};
-    devDependencies["@arona/cli"] = LOCAL_PACKAGE_VERSION;
+    devDependencies["@arona/cli"] = localVersion;
   }
 
   const result: TemplatePackageJson = {

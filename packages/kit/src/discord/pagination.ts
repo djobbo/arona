@@ -20,7 +20,7 @@ export const PaginationComponent = discordComponent({
     const labels = Pagination.controlLabels();
     return Container(h, {
       children: [
-        Text(h, Pagination.indicator(model, undefined)),
+        Text(h, Pagination.indicator(model, h.props.label)),
         ActionRow(h, {
           children: [
             Button(h, {

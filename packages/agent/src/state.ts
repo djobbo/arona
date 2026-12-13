@@ -408,6 +408,9 @@ export const completeState = (
       activity: summary ?? "Completed",
       progress: null,
       summary: summary ?? null,
+      // A later successful completion clears a recoverable error that was
+      // rendered while the run was still active.
+      failure: null,
     },
     at,
   );
@@ -453,14 +456,16 @@ export const foldEvent = (state: AgentState, event: AgentEvent, at: number): Age
   Match.value(event).pipe(
     Match.tag("Started", (event) => startState(state, event.title, event.detail, at)),
     Match.tag("Status", (event) =>
-      touch(
-        {
-          ...state,
-          status: event.status,
-          activity: event.detail ?? state.activity,
-        },
-        at,
-      ),
+      isFinished(state.status)
+        ? state
+        : touch(
+            {
+              ...state,
+              status: event.status,
+              activity: event.detail ?? state.activity,
+            },
+            at,
+          ),
     ),
     Match.tag("Progress", (event) =>
       touch(
@@ -478,27 +483,29 @@ export const foldEvent = (state: AgentState, event: AgentEvent, at: number): Age
       ),
     ),
     Match.tag("ToolCall", (event) =>
-      touch(
-        {
-          ...state,
-          status: isFinished(state.status) ? state.status : "running",
-          activity: `Calling ${event.name}`,
-          steps: [
-            ...state.steps,
+      state.steps.some((step) => step.id === event.toolCallId)
+        ? state
+        : touch(
             {
-              id: event.toolCallId,
-              name: event.name,
-              input: event.input ?? null,
-              status: "running",
-              summary: null,
-              startedAt: at,
-              finishedAt: null,
-              output: null,
+              ...state,
+              status: isFinished(state.status) ? state.status : "running",
+              activity: `Calling ${event.name}`,
+              steps: [
+                ...state.steps,
+                {
+                  id: event.toolCallId,
+                  name: event.name,
+                  input: event.input ?? null,
+                  status: "running",
+                  summary: null,
+                  startedAt: at,
+                  finishedAt: null,
+                  output: null,
+                },
+              ],
             },
-          ],
-        },
-        at,
-      ),
+            at,
+          ),
     ),
     Match.tag("ToolResult", (event) => {
       const index = state.steps.findIndex((step) => step.id === event.toolCallId);
@@ -526,7 +533,9 @@ export const foldEvent = (state: AgentState, event: AgentEvent, at: number): Age
         at,
       );
     }),
-    Match.tag("ApprovalRequested", (event) => requestApprovalInState(state, event, at) ?? state),
+    Match.tag("ApprovalRequested", (event) =>
+      isFinished(state.status) ? state : (requestApprovalInState(state, event, at) ?? state),
+    ),
     Match.tag("ApprovalDecided", (event) => applyDecisionInState(state, event, at) ?? state),
     Match.tag("Artifact", (event) =>
       touch(

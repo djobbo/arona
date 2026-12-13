@@ -29,7 +29,6 @@ const rtlLanguages = new Set([
   "he",
   "khw",
   "ks",
-  "ku",
   "nqo",
   "prs",
   "ps",

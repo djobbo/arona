@@ -38,7 +38,12 @@ const REQUIRED_ENV: Readonly<Record<Exclude<Platform, "none">, ReadonlyArray<str
   both: ["DISCORD_APP_TOKEN", "DISCORD_APP_ID", "SLACK_BOT_TOKEN", "SLACK_APP_TOKEN"],
 };
 
-const REQUIRED_MIGRATIONS = ["0001_message_sessions.sql", "0002_session_leases.sql"] as const;
+const REQUIRED_MIGRATIONS = [
+  "0001_message_sessions.sql",
+  "0002_session_leases.sql",
+  "0003_session_timers.sql",
+  "0004_session_rev.sql",
+] as const;
 
 const isSnowflake = (value: string): boolean => /^\d{17,20}$/.test(value);
 
@@ -114,16 +119,23 @@ export const checkProject = (input: DoctorInput): ReadonlyArray<Finding> => {
 
   if (input.project.platform !== "none") {
     const required = REQUIRED_ENV[input.project.platform] ?? [];
+    const missingRequired = required.some(
+      (key) => input.env[key] === undefined || input.env[key]?.trim() === "",
+    );
     if (!input.hasEnvFile) {
-      add(
-        "fail",
-        "env-file",
-        ".env is missing",
-        `The ${input.project.platform} client reads its secrets from .env.`,
-        input.project.envExampleKeys.length > 0
-          ? "Run `cp .env.example .env`, then fill in the values."
-          : "Run `touch .env`, then add the variables below.",
-      );
+      if (missingRequired) {
+        add(
+          "fail",
+          "env-file",
+          ".env is missing",
+          `The ${input.project.platform} client reads its secrets from .env.`,
+          input.project.envExampleKeys.length > 0
+            ? "Run `cp .env.example .env`, then fill in the values."
+            : "Run `touch .env`, then add the variables below.",
+        );
+      } else {
+        add("ok", "env-file", "Environment variables are provided without a .env file");
+      }
     } else {
       add("ok", "env-file", ".env found");
     }

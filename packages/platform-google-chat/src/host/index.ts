@@ -101,8 +101,14 @@ export class GoogleChatHost extends BaseBotHost {
    */
   snapshot(inert = false): GoogleChatMessagePayload {
     const nodes = this.nodes();
-    if (inert) this.freeze(nodes);
-    return serializeMessage(this.container);
+    if (!inert) return serializeMessage(this.container);
+    const saved = nodes.map((node) => [node, node.props] as const);
+    this.freeze(nodes);
+    try {
+      return serializeMessage(this.container);
+    } finally {
+      for (const [node, props] of saved) node.props = props;
+    }
   }
 
   /** Whether a rendered control owns this action id. */
@@ -129,14 +135,23 @@ export class GoogleChatHost extends BaseBotHost {
   #dispatchInteraction(payload: GoogleChatActionPayload): Effect.Effect<boolean> {
     return Effect.gen({ self: this }, function* () {
       const actionId = actionIdFrom(payload.action);
-      if (actionId === undefined) return false;
+      if (actionId === undefined) {
+        yield* payload.ack;
+        return false;
+      }
 
       const node = this.#nodesByActionId.get(actionId);
-      if (node === undefined) return false;
+      if (node === undefined) {
+        yield* payload.ack;
+        return false;
+      }
 
       const event = eventOf(node);
       const handler = node.handlers[event];
-      if (handler === undefined || node.dispatch === null) return false;
+      if (handler === undefined || node.dispatch === null) {
+        yield* payload.ack;
+        return false;
+      }
 
       yield* payload.ack;
       const before = this.commits;

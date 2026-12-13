@@ -244,4 +244,52 @@ describe("AronaSlackHttpClient", () => {
       expect(listener).not.toHaveBeenCalled();
     }).pipe(Effect.provide(httpLayer)),
   );
+
+  const signedAction = (triggerId: string) => {
+    const body = new URLSearchParams({
+      payload: JSON.stringify({
+        type: "block_actions",
+        actions: [{ type: "button", action_id: "increment" }],
+        user: { id: "U1", username: "tester" },
+        trigger_id: triggerId,
+      }),
+    }).toString();
+    return {
+      body,
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "x-slack-request-timestamp": timestamp,
+        "x-slack-signature": signatureFor(body),
+      },
+    };
+  };
+
+  it.effect("runs a retried interaction once", () =>
+    Effect.gen(function* () {
+      const slack = yield* AronaSlackHttpClient;
+      const { root, listener } = fakeRoot("increment");
+      slack.addRoot(root);
+
+      const request = signedAction("retry-trigger");
+      const first = yield* slack.handler(request);
+      const retry = yield* slack.handler(request);
+
+      expect(first.status).toBe(200);
+      expect(retry.status).toBe(200);
+      expect(listener).toHaveBeenCalledOnce();
+    }).pipe(Effect.provide(httpLayer)),
+  );
+
+  it.effect("runs two distinct actions separately", () =>
+    Effect.gen(function* () {
+      const slack = yield* AronaSlackHttpClient;
+      const { root, listener } = fakeRoot("increment");
+      slack.addRoot(root);
+
+      yield* slack.handler(signedAction("first-trigger"));
+      yield* slack.handler(signedAction("second-trigger"));
+
+      expect(listener).toHaveBeenCalledTimes(2);
+    }).pipe(Effect.provide(httpLayer)),
+  );
 });
