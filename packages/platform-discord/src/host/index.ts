@@ -1,11 +1,9 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
 import {
   BotHost as BaseBotHost,
-  MessageErrorCode,
-  MessageRepair,
   TelemetrySpans,
   fingerprintNodes,
-  messageTargetError,
+  sendTargetError,
   withSpan,
 } from "@arona/core";
 import { Effect } from "effect";
@@ -333,15 +331,7 @@ export function create(
     {
       ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
       onCommit: (snapshot) => target.queue(snapshot),
-      onCommitError: (message) =>
-        target.fail(
-          messageTargetError(
-            message,
-            new Error(message),
-            MessageErrorCode.send,
-            MessageRepair.send,
-          ),
-        ),
+      onCommitError: (message) => target.fail(sendTargetError(message)),
     },
     wire,
   );

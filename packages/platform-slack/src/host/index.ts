@@ -2,9 +2,7 @@
 import {
   BotHost as BaseBotHost,
   CodedErrorFields,
-  MessageErrorCode,
-  MessageRepair,
-  messageTargetError,
+  sendTargetError,
   type BotNode,
   TelemetrySpans,
   withSpan,
@@ -382,9 +380,6 @@ export function create(target: SlackMessageTarget, options: SlackHostLayerOption
     ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
     ...(options.openModal === undefined ? {} : { openModal: options.openModal }),
     onCommit: (blocks) => target.queue(blocks),
-    onCommitError: (message) =>
-      target.fail(
-        messageTargetError(message, new Error(message), MessageErrorCode.send, MessageRepair.send),
-      ),
+    onCommitError: (message) => target.fail(sendTargetError(message)),
   });
 }

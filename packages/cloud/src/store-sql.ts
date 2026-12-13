@@ -49,15 +49,12 @@ import {
 import { cloudConflict, cloudNotFound, cloudStoreError } from "./errors";
 import {
   CloudStore,
-  DEFAULT_DEPLOYMENT_LIMIT,
-  DEFAULT_USAGE_RECORD_LIMIT,
-  MAX_DEPLOYMENT_LIMIT,
-  MAX_USAGE_RECORD_LIMIT,
   type ListDeploymentsInput,
   type StoreError,
   type UsageRecordsQuery,
   type UsageTotalsQuery,
 } from "./store";
+import { deploymentLimit, usageRecordLimit } from "./limits";
 
 /*
  * The SQL store talks to `effect/sql`'s `SqlClient`, not a driver. It uses
@@ -351,18 +348,6 @@ const totalsFrom = (row: UsageRow): UsageTotals => ({
   updatedAt: row.updated_at,
   ...(row.environment_id === "" ? {} : { environmentId: EnvironmentId.make(row.environment_id) }),
 });
-
-const usageRecordLimit = (limit: number | undefined): number => {
-  if (limit === undefined) return DEFAULT_USAGE_RECORD_LIMIT;
-  if (!Number.isFinite(limit)) return DEFAULT_USAGE_RECORD_LIMIT;
-  return Math.min(MAX_USAGE_RECORD_LIMIT, Math.max(1, Math.trunc(limit)));
-};
-
-const deploymentLimit = (limit: number | undefined): number => {
-  if (limit === undefined) return DEFAULT_DEPLOYMENT_LIMIT;
-  if (!Number.isFinite(limit)) return DEFAULT_DEPLOYMENT_LIMIT;
-  return Math.min(MAX_DEPLOYMENT_LIMIT, Math.max(1, Math.trunc(limit)));
-};
 
 /** A column identifier for a usage metric, never a SQL parameter. */
 const metricColumn = (metric: UsageMetric) => {

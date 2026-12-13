@@ -1,9 +1,7 @@
 // fallow-ignore-file unused-class-member -- public host API used by renderers and tests
 import {
   BotHost as BaseBotHost,
-  MessageErrorCode,
-  MessageRepair,
-  messageTargetError,
+  sendTargetError,
   parseInteractionId,
   TelemetrySpans,
   withSpan,
@@ -203,9 +201,6 @@ export function create(target: TeamsMessageTarget, options: TeamsHostLayerOption
     ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
     ...(options.onUnsupported === undefined ? {} : { onUnsupported: options.onUnsupported }),
     onCommit: (snapshot) => target.queue(snapshot),
-    onCommitError: (message) =>
-      target.fail(
-        messageTargetError(message, new Error(message), MessageErrorCode.send, MessageRepair.send),
-      ),
+    onCommitError: (message) => target.fail(sendTargetError(message)),
   });
 }

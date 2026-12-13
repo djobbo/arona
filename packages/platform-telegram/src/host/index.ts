@@ -1,9 +1,7 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
 import {
   BotHost as BaseBotHost,
-  MessageErrorCode,
-  MessageRepair,
-  messageTargetError,
+  sendTargetError,
   type BotNode,
   TelemetrySpans,
   withSpan,
@@ -200,9 +198,6 @@ export function create(
   return new TelegramHost({
     ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
     onCommit: (payload) => target.queue(payload),
-    onCommitError: (message) =>
-      target.fail(
-        messageTargetError(message, new Error(message), MessageErrorCode.send, MessageRepair.send),
-      ),
+    onCommitError: (message) => target.fail(sendTargetError(message)),
   });
 }

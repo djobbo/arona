@@ -90,10 +90,10 @@ packages/core/src/
   session/
     schema.ts            public types and errors
     advance.ts           pure transition decisions
-    mutation.ts          guard order + failure mapping (new)
-    codec.ts             neutral field bag (new)
-    paging.ts            cursor contract (new)
-    sql-schema.ts        dialect-neutral column catalog (new)
+    mutation.ts          guard order + failure mapping
+    codec.ts             neutral field bag
+    paging.ts            cursor contract (planned)
+    sql-schema.ts        dialect-neutral column catalog (planned)
     sql.ts               SQL adapter using the modules above
     lease.ts             lease orchestration
   reliability/           gate, single-flight, retry, drain
@@ -126,15 +126,19 @@ Provider packages keep only:
 7. **Done:** a portable page-walk test asserts every active session is visited
    exactly once when a closed record sits inside the scan. Page fullness stays
    provider-specific; DynamoDB cannot see closed ids in its active index.
-8. **Next:** extract the aligned guard into `session/mutation.ts` and use it in
-   every adapter; then add a leased `setState` op if the contract expands.
-9. **Next:** `session/paging.ts` for the shared cursor construction, without
-   forcing identical page fullness.
-10. **Then:** column catalog + migration contract test.
-11. **Then:** commit-port kernel (`SessionRecordPort` + `makeSessionStore`) one
+8. **Done:** `session/mutation.ts` owns the guard precedence and the next-session
+   decision. Memory, File, SQL, KV and DynamoDB use it; Redis mirrors the same
+   order in its CAS script.
+9. **Done:** `sendTargetError` and `cloud/src/limits.ts` remove the last small
+   cross-file copies (target failure construction and page clamps).
+10. **Next:** extract `hostLayer` / `targetLayer` / `mountPlatformMessage`; the
+    platform audit estimates ~250–350 production lines removed.
+11. **Next:** a multi-candidate conformance kit, then delete the duplicated
+    SQLite/Cloudflare property suites.
+12. **Then:** column catalog + migration contract test.
+13. **Then:** commit-port kernel (`SessionRecordPort` + `makeSessionStore`) one
     adapter at a time.
-12. **Then:** conformance kit consolidation and deletion of duplicated test
-    files.
+14. **Then:** cloud store rules and god-service projections.
 
 ## DX and AI-agent rules
 

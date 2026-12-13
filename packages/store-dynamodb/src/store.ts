@@ -2,6 +2,7 @@ import {
   advanceError,
   advanceSession,
   checkSessionMutable,
+  decideMutation,
   isActive,
   MessageSessionStore,
   nowMillis,
@@ -510,17 +511,27 @@ export const make = (
         const found = yield* readRow(id);
         if (Option.isNone(found)) return yield* sessionNotFound(id);
         const current = found.value.session;
-        const blocked = checkSessionMutable(current, now);
-        if (blocked !== undefined) return yield* blocked;
-        if (leaseOwner !== undefined && !holdsLease(found.value, leaseOwner, now)) {
-          return yield* sessionLeaseLost(id, leaseOwner);
+        const decision = decideMutation({
+          current,
+          now,
+          mutation: SessionMutation.update({ now, update }),
+          expectedVersion,
+          leaseOwner,
+          lease:
+            found.value.leaseOwner === undefined || found.value.leaseUntil === undefined
+              ? undefined
+              : { owner: found.value.leaseOwner, until: found.value.leaseUntil },
+        });
+        if (decision.kind === "closed" || decision.kind === "expired") {
+          return yield* decision.error;
         }
-        if (current.version !== expectedVersion) {
-          return yield* sessionConflict(id, expectedVersion, current.version);
+        if (decision.kind === "leaseLost") {
+          return yield* sessionLeaseLost(id, leaseOwner ?? "");
         }
-        const advanced = advanceSession(current, SessionMutation.update({ now, update }));
-        if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
-        const next = advanced.session;
+        if (decision.kind === "conflict") {
+          return yield* sessionConflict(id, expectedVersion, decision.actual);
+        }
+        const next = decision.session;
         const expression = sessionUpdate(next, found.value.rev + 1);
         const conditionNames: Array<NameKey> = [
           "version",

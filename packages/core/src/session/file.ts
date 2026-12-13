@@ -2,7 +2,7 @@ import { Effect, FileSystem, Option, Path, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import type { FileSystem as FileSystemService } from "effect/FileSystem";
 import type { Path as PathService } from "effect/Path";
-import { LeaseEvent, leaseOwnerAt, leaseTransition, type Lease } from "../state-machine";
+import { LeaseEvent, LeaseState, leaseTransition, type Lease } from "../state-machine";
 import {
   SessionAdvance,
   SessionMutation,
@@ -11,6 +11,7 @@ import {
   checkSessionMutable,
   isActive,
 } from "./advance";
+import { decideMutation } from "./mutation";
 import {
   MessageSessionSchema,
   SessionAlreadyExists,
@@ -128,20 +129,30 @@ export const fileStore = (
     ): Effect.Effect<MessageSession, MutationError> =>
       Effect.gen(function* () {
         const current = yield* readOrFail(id, `Could not read session ${id}`);
-        const advanced = advanceSession(current, mutation);
-        if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
-        if (leaseOwner !== undefined) {
-          const now = clock();
-          const held = yield* readLease(id);
-          if (leaseOwnerAt(leaseStateOf(held), now) !== leaseOwner) {
-            return yield* sessionLeaseLost(id, leaseOwner);
-          }
+        const now = clock();
+        const held = yield* readLease(id);
+        const leaseState = leaseStateOf(held);
+        const decision = decideMutation({
+          current,
+          now,
+          mutation,
+          expectedVersion,
+          leaseOwner,
+          lease: LeaseState.$is("held")(leaseState)
+            ? { owner: leaseState.owner, until: leaseState.until }
+            : undefined,
+        });
+        if (decision.kind === "closed" || decision.kind === "expired") {
+          return yield* decision.error;
         }
-        if (current.version !== expectedVersion) {
-          return yield* sessionConflict(id, expectedVersion, current.version);
+        if (decision.kind === "leaseLost") {
+          return yield* sessionLeaseLost(id, leaseOwner ?? "");
         }
-        yield* write(advanced.session);
-        return advanced.session;
+        if (decision.kind === "conflict") {
+          return yield* sessionConflict(id, expectedVersion, decision.actual);
+        }
+        yield* write(decision.session);
+        return decision.session;
       });
 
     const leaseOf = (id: string): string => `${fileOf(id)}.lock`;

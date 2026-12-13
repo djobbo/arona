@@ -1,20 +1,8 @@
 import type { Renderer } from "effect/ui";
 import { Data, Effect, HashMap, Option, Ref } from "effect";
-import {
-  LeaseEvent,
-  LeaseState,
-  isExpired,
-  leaseOwnerAt,
-  leaseTransition,
-  type Lease,
-} from "../state-machine";
-import {
-  SessionAdvance,
-  SessionMutation,
-  advanceSession,
-  checkSessionMutable,
-  isActive,
-} from "./advance";
+import { LeaseEvent, LeaseState, isExpired, leaseTransition, type Lease } from "../state-machine";
+import { SessionAdvance, SessionMutation, advanceSession, isActive } from "./advance";
+import { decideMutation } from "./mutation";
 import {
   SessionClosed,
   SessionExpired,
@@ -145,40 +133,35 @@ export const memoryStore = (
         const outcome = yield* Ref.modify(ref, (state): readonly [MutationOutcome, MemoryState] => {
           const current = hget(state.sessions, id);
           if (current === undefined) return [MutationOutcome.missing(), state];
-          const blocked = checkSessionMutable(current, now);
-          if (blocked !== undefined) {
-            return [
-              blocked instanceof SessionClosed
-                ? MutationOutcome.closed()
-                : MutationOutcome.expired({ expiresAt: blocked.expiresAt }),
-              state,
-            ];
-          }
-          if (
-            leaseOwner !== undefined &&
-            leaseOwnerAt(leaseStateOf(hget(state.leases, id)), now) !== leaseOwner
-          ) {
-            return [MutationOutcome.leaseLost(), state];
-          }
-          if (current.version !== expectedVersion) {
-            return [MutationOutcome.conflict({ actual: current.version }), state];
-          }
-          const advanced = advanceSession(
-            current,
+          const mutation =
             event === "interactionStored"
               ? SessionMutation.update({ now, update })
               : SessionMutation.setState({
                   now,
                   state: update(current).state as Renderer.State,
-                }),
-          );
-          if (SessionAdvance.$is("closed")(advanced)) {
-            return [MutationOutcome.closed(), state];
+                });
+          const decision = decideMutation({
+            current,
+            now,
+            mutation,
+            expectedVersion,
+            leaseOwner,
+            lease: (() => {
+              const lease = leaseStateOf(hget(state.leases, id));
+              return LeaseState.$is("held")(lease)
+                ? { owner: lease.owner, until: lease.until }
+                : undefined;
+            })(),
+          });
+          if (decision.kind === "closed") return [MutationOutcome.closed(), state];
+          if (decision.kind === "expired") {
+            return [MutationOutcome.expired({ expiresAt: decision.error.expiresAt }), state];
           }
-          if (SessionAdvance.$is("expired")(advanced)) {
-            return [MutationOutcome.expired({ expiresAt: advanced.expiresAt }), state];
+          if (decision.kind === "leaseLost") return [MutationOutcome.leaseLost(), state];
+          if (decision.kind === "conflict") {
+            return [MutationOutcome.conflict({ actual: decision.actual }), state];
           }
-          const next = advanced.session;
+          const next = decision.session;
           return [
             MutationOutcome.ok({ value: next }),
             {

@@ -51,6 +51,15 @@ export const messageTargetError = (
     repair,
   });
 
+/** A host commit could not be serialized or queued. */
+export const sendTargetError = (message: string, cause?: unknown): MessageTargetError =>
+  messageTargetError(
+    message,
+    cause ?? new Error(message),
+    MessageErrorCode.send,
+    MessageRepair.send,
+  );
+
 /** What a platform target must provide to the shared message lifecycle. */
 export interface MessageTarget<Message, Snapshot> {
   /** The first platform message, once it has been created. */

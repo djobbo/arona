@@ -11,6 +11,7 @@ import {
 } from "./schema";
 
 export * from "./codec";
+export * from "./mutation";
 
 export {
   DEFAULT_SESSION_PAGE_LIMIT,

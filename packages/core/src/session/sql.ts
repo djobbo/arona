@@ -9,6 +9,7 @@ import {
   SessionMutation,
 } from "./advance";
 import { fieldsOf, sessionOf, type SessionFields } from "./codec";
+import { decideMutation } from "./mutation";
 import {
   SessionConflict,
   SessionNotFound,
@@ -344,31 +345,40 @@ export const sqlSessionStore = (
         if (Option.isNone(found)) return yield* sessionNotFound(id);
         const current = yield* rowToSession(found.value);
         const rev = found.value.rev;
-        const blocked = checkSessionMutable(current, now);
-        if (blocked !== undefined) return yield* blocked;
-        if (leaseOwner !== undefined) {
-          const held = yield* run(
-            client<{ readonly lease_owner: string | null; readonly lease_until: number | null }>`
-              SELECT lease_owner, lease_until FROM ${client(TABLE)} WHERE id = ${id}
-            `,
-            "lease",
-          );
-          const row = held[0];
-          if (
-            row === undefined ||
-            row.lease_owner !== leaseOwner ||
-            row.lease_until === null ||
-            row.lease_until <= now
-          ) {
-            return yield* sessionLeaseLost(id, leaseOwner);
-          }
+        const held =
+          leaseOwner === undefined
+            ? undefined
+            : yield* run(
+                client<{
+                  readonly lease_owner: string | null;
+                  readonly lease_until: number | null;
+                }>`
+                  SELECT lease_owner, lease_until FROM ${client(TABLE)} WHERE id = ${id}
+                `,
+                "lease",
+              );
+        const leaseRow = held?.[0];
+        const decision = decideMutation({
+          current,
+          now,
+          mutation: SessionMutation.update({ now, update }),
+          expectedVersion,
+          leaseOwner,
+          lease:
+            leaseRow === undefined || leaseRow.lease_owner === null || leaseRow.lease_until === null
+              ? undefined
+              : { owner: leaseRow.lease_owner, until: leaseRow.lease_until },
+        });
+        if (decision.kind === "closed" || decision.kind === "expired") {
+          return yield* decision.error;
         }
-        if (current.version !== expectedVersion) {
-          return yield* sessionConflict(id, expectedVersion, current.version);
+        if (decision.kind === "leaseLost") {
+          return yield* sessionLeaseLost(id, leaseOwner ?? "");
         }
-        const advanced = advanceSession(current, SessionMutation.update({ now, update }));
-        if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
-        const next = advanced.session;
+        if (decision.kind === "conflict") {
+          return yield* sessionConflict(id, expectedVersion, decision.actual);
+        }
+        const next = decision.session;
         const changed =
           leaseOwner === undefined
             ? yield* run(
