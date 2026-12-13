@@ -227,6 +227,28 @@ export const sessionStorePaging = (
     } while (cursor !== undefined);
 
     expect(removed).toBe(3);
+
+    // A closed record can sit anywhere in the scan. Walking every page must
+    // still see each active session exactly once, regardless of page fullness.
+    for (const id of ["a0", "a1", "a2"]) yield* store.create(fixture(id, 1));
+    yield* store.close("a1");
+
+    const seen: Array<string> = [];
+    let walk: string | undefined;
+    do {
+      const page = yield* store.listActive({
+        limit: 2,
+        ...(walk === undefined ? {} : { cursor: walk }),
+      });
+      seen.push(...page.sessions.map((entry) => entry.id));
+      walk = page.cursor;
+    } while (walk !== undefined);
+    expect(new Set(seen)).toEqual(new Set(["a0", "a2", "d", "e"]));
+    expect(seen).toHaveLength(new Set(seen).size);
+
+    yield* store.close("a0");
+    yield* store.close("a2");
+    yield* store.sweep(1_000, { limit: 10 });
   });
 
 type Op = Data.TaggedEnum<{

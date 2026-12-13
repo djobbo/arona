@@ -123,14 +123,17 @@ Provider packages keep only:
 6. **Done:** all stores check a supplied lease before the version. The
    conformance `update` op now carries an optional lease owner and asserts
    `SessionLeaseLost` for a foreign lease even with a stale version.
-7. **Next:** extract the aligned guard into `session/mutation.ts` and use it in
+7. **Done:** a portable page-walk test asserts every active session is visited
+   exactly once when a closed record sits inside the scan. Page fullness stays
+   provider-specific; DynamoDB cannot see closed ids in its active index.
+8. **Next:** extract the aligned guard into `session/mutation.ts` and use it in
    every adapter; then add a leased `setState` op if the contract expands.
-8. **Next:** `session/paging.ts`; add the interleaved-close/variable-limit op,
-   decide filter-before or filter-after `LIMIT`, and align SQL/Redis.
-9. **Then:** column catalog + migration contract test.
-10. **Then:** commit-port kernel (`SessionRecordPort` + `makeSessionStore`) one
+9. **Next:** `session/paging.ts` for the shared cursor construction, without
+   forcing identical page fullness.
+10. **Then:** column catalog + migration contract test.
+11. **Then:** commit-port kernel (`SessionRecordPort` + `makeSessionStore`) one
     adapter at a time.
-11. **Then:** conformance kit consolidation and deletion of duplicated test
+12. **Then:** conformance kit consolidation and deletion of duplicated test
     files.
 
 ## DX and AI-agent rules
