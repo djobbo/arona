@@ -133,7 +133,7 @@ export const memoryStore = (
         const outcome = yield* Ref.modify(ref, (state): readonly [MutationOutcome, MemoryState] => {
           const current = hget(state.sessions, id);
           if (current === undefined) return [MutationOutcome.missing(), state];
-          const mutation =
+          const mutation = () =>
             event === "interactionStored"
               ? SessionMutation.update({ now, update })
               : SessionMutation.setState({

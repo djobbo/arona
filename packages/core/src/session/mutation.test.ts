@@ -68,6 +68,21 @@ describe("decideMutation", () => {
     expect(decision).toEqual({ kind: "conflict", actual: 3 });
   });
 
+  it("does not build a lazy mutation when a guard fails", () => {
+    let built = false;
+    const decision = decideMutation({
+      current: current(),
+      now: 10,
+      expectedVersion: 0,
+      mutation: () => {
+        built = true;
+        return update;
+      },
+    });
+    expect(decision.kind).toBe("conflict");
+    expect(built).toBe(false);
+  });
+
   it("advances when every guard passes", () => {
     const decision = decideMutation({
       current: current(),

@@ -21,7 +21,11 @@ export interface MutationLease {
 export interface MutationGuardInput {
   readonly current: MessageSession;
   readonly now: number;
-  readonly mutation: SessionMutation;
+  /**
+   * A value, or a factory evaluated only after the guards pass. The factory
+   * keeps `setState` from running its callback on a conflicting write.
+   */
+  readonly mutation: SessionMutation | (() => SessionMutation);
   /** Set for compare-and-set mutations; omitted for close/attach. */
   readonly expectedVersion?: number | undefined;
   /** Set when the caller must hold a live lease. */
@@ -65,7 +69,10 @@ export const decideMutation = (input: MutationGuardInput): MutationDecision => {
     return { kind: "conflict", actual: input.current.version };
   }
 
-  const advanced = advanceSession(input.current, input.mutation);
+  const advanced = advanceSession(
+    input.current,
+    typeof input.mutation === "function" ? input.mutation() : input.mutation,
+  );
   if (SessionAdvance.$is("closed")(advanced)) {
     return { kind: "closed", error: sessionClosed(input.current.id) };
   }
