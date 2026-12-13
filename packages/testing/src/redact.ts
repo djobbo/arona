@@ -1,29 +1,9 @@
-import { Schema } from "effect";
+import { makeRedaction, type Redaction } from "@arona/core";
+import { Match, type Schema } from "effect";
 import { isJsonObject } from "./json";
 import type { Timeline, TimelineEvent } from "./recorder";
 
-/**
- * Sensitive keys are matched case-insensitively. A matching key's value is
- * replaced wholesale, whatever its type, so a token nested in an array or an
- * object does not leak through a partial walk.
- */
-export const DEFAULT_SENSITIVE_KEYS: ReadonlyArray<string> = [
-  "authorization",
-  "cookie",
-  "password",
-  "secret",
-  "signature",
-  "token",
-  "accesstoken",
-  "refreshToken",
-  "apiKey",
-  "apikey",
-  "botToken",
-  "bottoken",
-  "webhook",
-  "email",
-  "x-signature-ed25519",
-];
+export { DEFAULT_SENSITIVE_KEYS } from "@arona/core";
 
 export interface RedactionOptions {
   /** Extra property names to redact, matched case-insensitively. */
@@ -34,50 +14,62 @@ export interface RedactionOptions {
   readonly replacement?: string | undefined;
 }
 
-const normalizeKey = (key: string): string => key.toLowerCase().replaceAll(/[_-]/g, "");
+interface CompiledRedaction {
+  readonly redaction: Redaction;
+  readonly values: ReadonlySet<string>;
+}
 
-const redactValue = (
+const compile = (options: RedactionOptions): CompiledRedaction => ({
+  redaction: makeRedaction(options),
+  values: new Set(options.values ?? []),
+});
+
+const redactExactValues = (
   value: Schema.Json,
-  sensitive: ReadonlySet<string>,
   values: ReadonlySet<string>,
   replacement: string,
 ): Schema.Json => {
   if (typeof value === "string") return values.has(value) ? replacement : value;
   if (Array.isArray(value)) {
-    return value.map((entry) => redactValue(entry, sensitive, values, replacement));
+    return value.map((entry) => redactExactValues(entry, values, replacement));
   }
   if (!isJsonObject(value)) return value;
-  const out: Record<string, Schema.Json> = {};
+  const output: Record<string, Schema.Json> = {};
   for (const [key, child] of Object.entries(value)) {
-    out[key] = sensitive.has(normalizeKey(key))
-      ? replacement
-      : redactValue(child, sensitive, values, replacement);
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+    Object.defineProperty(output, key, {
+      value: redactExactValues(child, values, replacement),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   }
-  return out;
+
+  return output;
 };
+
+const redactValue = (value: Schema.Json, compiled: CompiledRedaction): Schema.Json =>
+  compiled.redaction.json(
+    redactExactValues(value, compiled.values, compiled.redaction.replacement),
+  );
 
 /** Redacts secrets in any JSON payload. */
-export const redactJson = (value: Schema.Json, options: RedactionOptions = {}): Schema.Json => {
-  const sensitive = new Set(
-    (options.keys ?? DEFAULT_SENSITIVE_KEYS).map((key) => normalizeKey(key)),
-  );
-  const values = new Set(options.values ?? []);
-  return redactValue(value, sensitive, values, options.replacement ?? "[REDACTED]");
-};
+export const redactJson = (value: Schema.Json, options: RedactionOptions = {}): Schema.Json =>
+  redactValue(value, compile(options));
 
-const redactEvent = (event: TimelineEvent, options: RedactionOptions): TimelineEvent => {
-  switch (event._tag) {
-    case "Mount":
-      return { ...event, props: redactJson(event.props, options) };
-    case "Send":
-    case "Edit":
-      return { ...event, payload: redactJson(event.payload, options) };
-    case "Interaction":
-      return { ...event, interaction: redactJson(event.interaction, options) };
-    case "Clock":
-      return event;
-  }
-};
+const redactEvent = (event: TimelineEvent, compiled: CompiledRedaction): TimelineEvent =>
+  Match.value(event).pipe(
+    Match.tagsExhaustive({
+      Mount: (mount) => ({ ...mount, props: redactValue(mount.props, compiled) }),
+      Send: (send) => ({ ...send, payload: redactValue(send.payload, compiled) }),
+      Edit: (edit) => ({ ...edit, payload: redactValue(edit.payload, compiled) }),
+      Interaction: (interaction) => ({
+        ...interaction,
+        interaction: redactValue(interaction.interaction, compiled),
+      }),
+      Clock: (clock) => clock,
+    }),
+  );
 
 /**
  * Redacts a recorded timeline while preserving sequence and timing.
@@ -85,7 +77,7 @@ const redactEvent = (event: TimelineEvent, options: RedactionOptions): TimelineE
  * Record fixtures before sharing them; platform payloads routinely carry user
  * names, mentions, and tokens from a development bot.
  */
-export const redactTimeline = (timeline: Timeline, options: RedactionOptions = {}): Timeline => ({
-  version: 1,
-  events: timeline.events.map((event) => redactEvent(event, options)),
-});
+export const redactTimeline = (timeline: Timeline, options: RedactionOptions = {}): Timeline => {
+  const compiled = compile(options);
+  return { version: 1, events: timeline.events.map((event) => redactEvent(event, compiled)) };
+};

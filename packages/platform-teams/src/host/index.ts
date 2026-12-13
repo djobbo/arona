@@ -1,6 +1,8 @@
 // fallow-ignore-file unused-class-member -- public host API used by renderers and tests
 import {
   BotHost as BaseBotHost,
+  hostLayer,
+  hostLayerFrom,
   sendTargetError,
   parseInteractionId,
   TelemetrySpans,
@@ -9,7 +11,6 @@ import {
 } from "@arona/core";
 import { Effect } from "effect";
 import { Renderer } from "effect/ui";
-import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import { actionIdOf, serializeCard } from "../card";
 import type { AdaptiveCardActionInvoke, TeamsInvokePayload } from "../transport/types";
@@ -172,19 +173,17 @@ export class TeamsHost extends BaseBotHost {
   static layer(
     options: TeamsHostLayerOptions = {},
   ): Layer.Layer<Host | Renderer.Renderer, never, MessageTarget> {
-    return Layer.effectContext(
-      Effect.gen(function* () {
-        const target = yield* MessageTarget;
-        const host = create(target, options);
-        const context = yield* Effect.context();
-        return Context.add(Context.add(context, Host, host), Renderer.Renderer, { host });
-      }),
-    );
+    return hostLayer({
+      hostTag: Host,
+      targetTag: MessageTarget,
+      create,
+      hostOptions: options,
+    });
   }
 
   /** Provides an existing host instance and the renderer. */
   static layerFrom(host: TeamsHost): Layer.Layer<Host | Renderer.Renderer> {
-    return Layer.merge(Layer.succeed(Host, host), Renderer.layer(host));
+    return hostLayerFrom(Host, host);
   }
 }
 

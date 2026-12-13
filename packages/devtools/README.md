@@ -35,7 +35,7 @@ bot, and stops the server with the watcher. When `ARONA_DEVTOOLS_URL` is
 already set (the CLI is supervising the server), it stays out of the way.
 
 ```ts
-import Arona from "@arona/core/vite";
+import Arona from "@arona/plugin-vite";
 import { DevToolsVite } from "@arona/devtools/node";
 import { defineConfig } from "vite-plus";
 

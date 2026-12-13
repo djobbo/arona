@@ -5,8 +5,6 @@ export default defineConfig({
     entry: {
       index: "src/index.ts",
       node: "src/session/node.ts",
-      orphan: "src/vite/orphan.ts",
-      vite: "src/vite/index.ts",
     },
     outExtensions: () => ({ js: ".js", dts: ".d.ts" }),
     format: ["esm"],

@@ -1,7 +1,7 @@
 import path from "node:path";
 import dotenv from "dotenv";
 import { Effect } from "effect";
-import type { Plugin } from "vite";
+import type { ConfigEnv, InlineConfig, Plugin, UserConfig } from "vite";
 import {
   formatPreviewFailures,
   loadPreviews,
@@ -29,6 +29,11 @@ export interface AronaOptions {
   readonly budgetPreviews?: string | undefined;
 }
 
+/** The Vite plugin Arona contributes to a bot's `vite.config.ts`. */
+export interface AronaPlugin extends Omit<Plugin, "config"> {
+  readonly config: (userConfig: UserConfig, env: ConfigEnv) => InlineConfig;
+}
+
 /**
  * Wraps a bot entry as a Node SSR build and, in watch mode, keeps the built
  * bot running. Use it with `vp build` and `vp build --watch --mode development`.
@@ -36,7 +41,7 @@ export interface AronaOptions {
  * Configure the entry here rather than on the command line so `vite.config.ts`
  * is the single place a bot is described.
  */
-export const plugin = (options: AronaOptions): Plugin => {
+export const plugin = (options: AronaOptions): AronaPlugin => {
   let watching = false;
   let mode = "production";
   let outputFile = "";
@@ -101,7 +106,7 @@ export const plugin = (options: AronaOptions): Plugin => {
   };
 };
 
-/** The `@arona/core/vite` namespace. */
+/** The `@arona/plugin-vite` namespace. */
 const Arona = { plugin } as const;
 
 export {

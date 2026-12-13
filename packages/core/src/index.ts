@@ -15,6 +15,7 @@ export * from "./message/control";
 export * from "./message/interaction-index";
 export * from "./message/mount";
 export * from "./message/timers";
+export * from "./redaction";
 export * from "./state-machine";
 export * as Reliability from "./reliability";
 export * from "./session";

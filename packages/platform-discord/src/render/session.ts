@@ -1,14 +1,12 @@
 import {
   alreadyFired,
   asStrongStore,
-  bindMessageTimers,
   makeSessionId,
   makeTimers,
   parseInteractionId,
   MessageRootClient,
   MessageSessionStore,
-  mountBotMessage,
-  paintMessageSnapshot,
+  mountPlatformMessage,
   RootSend,
   scheduleTimers,
   SessionConflict,
@@ -96,37 +94,28 @@ export const mountMessageWith = <
     const target = makeDiscordMessageTarget(ref, options);
     const host = createHost(target, wire);
     const timers = makeTimers({ origin: yield* Clock.currentTimeMillis });
-    const layer = layerOf(target, host, options.layer, timers);
-    const paint =
-      options.layer !== undefined && options.paintLayer === undefined
-        ? undefined
-        : (state: (path: string) => Renderer.Recorded | undefined) =>
-            paintMessageSnapshot({
-              component,
-              props,
-              state,
-              capture: createCapture(wire),
-              layerFor: (capture) =>
-                layerOf(target, capture, options.paintLayer, makeTimers({ origin: 0 })),
-              target,
-              session: host.session,
-            });
 
-    const mounted = yield* mountBotMessage<
+    return yield* mountPlatformMessage<
       DiscordHost,
       DiscordMessage,
       MessageSnapshot,
       DiscordInteraction,
       Props,
       LayerR,
-      LayerE
+      LayerE,
+      DiscordHost
     >({
       component,
       props,
       host,
       target,
       container: host.container,
-      layer,
+      baseLayer: layerOf(target, host, undefined, timers),
+      layer: options.layer,
+      createCapture: () => createCapture(wire),
+      captureLayer: (capture) => layerOf(target, capture, undefined, makeTimers({ origin: 0 })),
+      paintLayer: options.paintLayer,
+      paintSession: host.session,
       onInteraction: (interaction) =>
         host.dispatchInteraction(interaction).pipe(
           Effect.asVoid,
@@ -136,13 +125,10 @@ export const mountMessageWith = <
         ),
       renderOptions: options,
       timers,
-      ...(paint === undefined ? {} : { paint }),
+      bindTimers: true,
+      timerDeclarations: options.timers,
       ...(options.state === undefined ? {} : { state: options.state }),
     });
-
-    yield* bindMessageTimers(timers, mounted.root, host);
-    yield* scheduleTimers(timers, mounted.root, options.timers);
-    return mounted;
   });
 
 export interface SessionMountOptions<LayerR = never, LayerE = never> extends MountWireOptions<
@@ -426,21 +412,6 @@ export const mountSessionMessageWith = <
     const host = createHost(target, wire);
     host.setSession({ id: session.id, version: session.version });
 
-    const layer = layerOf(target, host, options.layer, timers);
-    const paint =
-      options.layer !== undefined && options.paintLayer === undefined
-        ? undefined
-        : (state: (path: string) => Renderer.Recorded | undefined) =>
-            paintMessageSnapshot({
-              component,
-              props,
-              state,
-              capture: createCapture(wire),
-              layerFor: (capture) =>
-                layerOf(target, capture, options.paintLayer, makeTimers({ origin: 0 })),
-              target,
-              session: host.session,
-            });
     const contextualClient = yield* Effect.serviceOption(MessageRootClient);
     const client = Option.getOrUndefined(contextualClient);
     client?.registerComponent?.(options.componentKey, component);
@@ -469,25 +440,30 @@ export const mountSessionMessageWith = <
           ),
         );
 
-    const { message, root } = yield* mountBotMessage<
+    const { message, root } = yield* mountPlatformMessage<
       DiscordHost,
       DiscordMessage,
       MessageSnapshot,
       DiscordInteraction,
       Props,
       LayerR,
-      LayerE
+      LayerE,
+      DiscordHost
     >({
       component,
       props,
       host,
       target,
       container: host.container,
-      layer,
+      baseLayer: layerOf(target, host, undefined, timers),
+      layer: options.layer,
+      createCapture: () => createCapture(wire),
+      captureLayer: (capture) => layerOf(target, capture, undefined, makeTimers({ origin: 0 })),
+      paintLayer: options.paintLayer,
+      paintSession: host.session,
       onInteraction: interaction,
       renderOptions: options,
       timers,
-      ...(paint === undefined ? {} : { paint }),
       ...(session.state === undefined ? {} : { state: session.state }),
       session: { id: session.id, version: session.version },
     }).pipe(

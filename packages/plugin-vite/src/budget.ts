@@ -1,16 +1,12 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { Reliability } from "@arona/core";
 import { Effect, Predicate, Schema } from "effect";
-import {
-  validateRenderBudget,
-  type BudgetViolation,
-  type RenderPlatform,
-} from "../reliability/budget";
 
 /** One serialized message validated at build time. */
 export interface BudgetPreview {
   readonly name: string;
-  readonly platform: RenderPlatform;
+  readonly platform: Reliability.RenderPlatform;
   readonly payload: unknown;
 }
 
@@ -39,8 +35,8 @@ export class RenderBudgetBuildError extends Schema.TaggedError<
 /** One preview that would fail at the provider. */
 export interface PreviewFailure {
   readonly name: string;
-  readonly platform: RenderPlatform;
-  readonly violations: ReadonlyArray<BudgetViolation>;
+  readonly platform: Reliability.RenderPlatform;
+  readonly violations: ReadonlyArray<Reliability.BudgetViolation>;
 }
 
 const recordOf = (value: unknown): Record<string, unknown> | undefined =>
@@ -110,7 +106,7 @@ export const previewFailures = (
   previews: ReadonlyArray<BudgetPreview>,
 ): ReadonlyArray<PreviewFailure> =>
   previews.flatMap((preview) => {
-    const violations = validateRenderBudget(preview.platform, preview.payload);
+    const violations = Reliability.validateRenderBudget(preview.platform, preview.payload);
     return violations.length === 0
       ? []
       : [{ name: preview.name, platform: preview.platform, violations }];

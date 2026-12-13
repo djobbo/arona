@@ -1,4 +1,4 @@
-import Arona from "@arona/core/vite";
+import Arona from "@arona/plugin-vite";
 import { DevToolsVite } from "@arona/devtools/node";
 import { defineConfig } from "vite-plus";
 

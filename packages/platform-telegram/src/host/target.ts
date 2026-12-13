@@ -4,6 +4,8 @@ import {
   MessageRepair,
   makeBotMessageTarget,
   messageTargetError,
+  targetLayer,
+  targetLayerFrom,
 } from "@arona/core";
 import { Effect } from "effect";
 import * as Context from "effect/Context";
@@ -100,17 +102,14 @@ export class MessageTarget extends Context.Service<MessageTarget, TelegramMessag
     ref: TelegramMessageRef,
     options: MessageRenderOptions = {},
   ): Layer.Layer<MessageTarget, never, TelegramTransport> =>
-    Layer.effect(
+    targetLayer(
       MessageTarget,
       Effect.gen(function* () {
         const transport = yield* TelegramTransport;
-        return yield* Effect.acquireRelease(
-          Effect.sync(() => makeTelegramMessageTarget(transport, ref, options)),
-          (target) => Effect.sync(() => target.close()),
-        );
+        return makeTelegramMessageTarget(transport, ref, options);
       }),
     );
 
   static readonly layerFrom = (target: TelegramMessageTarget): Layer.Layer<MessageTarget> =>
-    Layer.succeed(MessageTarget, target);
+    targetLayerFrom(MessageTarget, target);
 }

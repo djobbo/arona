@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { Array, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 import {
   emptyUsageTotals,
@@ -46,7 +46,7 @@ import {
   type UsageRecord,
   type UsageTotals,
 } from "./domain";
-import { cloudConflict, cloudNotFound, cloudStoreError } from "./errors";
+import { cloudNotFound, cloudStoreError } from "./errors";
 import {
   CloudStore,
   type ListDeploymentsInput,
@@ -55,6 +55,19 @@ import {
   type UsageTotalsQuery,
 } from "./store";
 import { deploymentLimit, usageRecordLimit } from "./limits";
+import {
+  admitApp,
+  admitDomain,
+  admitEnvironment,
+  admitProject,
+  admitRollback,
+  admitSecret,
+  admitUsageScope,
+  planDeploy,
+  planRollback,
+  storeRuleError,
+  type UsageScopeFacts,
+} from "./store-rules";
 
 /*
  * The SQL store talks to `effect/sql`'s `SqlClient`, not a driver. It uses
@@ -311,6 +324,13 @@ const deploymentFrom = (row: DeploymentRow): Effect.Effect<Deployment, StoreErro
     };
   });
 
+const deploymentOf = (
+  row: DeploymentRow | undefined,
+): Effect.Effect<Option.Option<Deployment>, StoreError> =>
+  row === undefined
+    ? Effect.succeedNone
+    : decode(DeploymentRow, row, "deployment").pipe(Effect.flatMap(deploymentFrom), Effect.asSome);
+
 const domainFrom = (row: DomainRow): Domain => ({
   id: row.id,
   environmentId: row.environment_id,
@@ -382,14 +402,16 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
             const existing = yield* sql<{ readonly id: string }>`
               SELECT id FROM ${sql(TABLES.projects)} WHERE slug = ${input.slug} LIMIT 1
             `;
-            if (existing.length > 0) {
-              return yield* cloudConflict(
-                "project",
-                "slug",
-                input.slug,
-                `Project slug ${input.slug} is already in use`,
-              );
+            const owner = existing[0];
+            const admission = admitProject({
+              slug: input.slug,
+              slugOwner:
+                owner === undefined ? Option.none() : Option.some(ProjectId.make(owner.id)),
+            });
+            if (Result.isFailure(admission)) {
+              return yield* storeRuleError(admission.failure);
             }
+
             yield* sql`
               INSERT INTO ${sql(TABLES.projects)} (id, name, slug, plan, created_at, updated_at)
               VALUES (${project.id}, ${project.name}, ${project.slug}, ${project.plan}, ${project.createdAt}, ${project.updatedAt})
@@ -457,21 +479,21 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
             const project = yield* sql<{ readonly id: string }>`
               SELECT id FROM ${sql(TABLES.projects)} WHERE id = ${input.projectId} LIMIT 1
             `;
-            if (project.length === 0) {
-              return yield* cloudNotFound("project", input.projectId);
-            }
             const existing = yield* sql<{ readonly id: string }>`
               SELECT id FROM ${sql(TABLES.apps)}
               WHERE project_id = ${input.projectId} AND slug = ${input.slug} LIMIT 1
             `;
-            if (existing.length > 0) {
-              return yield* cloudConflict(
-                "app",
-                "slug",
-                input.slug,
-                `App slug ${input.slug} is already in use in this project`,
-              );
+            const owner = existing[0];
+            const admission = admitApp({
+              projectId: input.projectId,
+              projectExists: Array.isReadonlyArrayNonEmpty(project),
+              slug: input.slug,
+              slugOwner: owner === undefined ? Option.none() : Option.some(AppId.make(owner.id)),
+            });
+            if (Result.isFailure(admission)) {
+              return yield* storeRuleError(admission.failure);
             }
+
             yield* sql`
               INSERT INTO ${sql(TABLES.apps)} (id, project_id, name, slug, created_at)
               VALUES (${app.id}, ${app.projectId}, ${app.name}, ${app.slug}, ${app.createdAt})
@@ -528,21 +550,22 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
             const app = yield* sql<{ readonly id: string }>`
               SELECT id FROM ${sql(TABLES.apps)} WHERE id = ${input.appId} LIMIT 1
             `;
-            if (app.length === 0) {
-              return yield* cloudNotFound("app", input.appId);
-            }
             const existing = yield* sql<{ readonly id: string }>`
               SELECT id FROM ${sql(TABLES.environments)}
               WHERE app_id = ${input.appId} AND name = ${input.name} LIMIT 1
             `;
-            if (existing.length > 0) {
-              return yield* cloudConflict(
-                "environment",
-                "name",
-                input.name,
-                `Environment ${input.name} already exists for this app`,
-              );
+            const owner = existing[0];
+            const admission = admitEnvironment({
+              appId: input.appId,
+              appExists: Array.isReadonlyArrayNonEmpty(app),
+              name: input.name,
+              nameOwner:
+                owner === undefined ? Option.none() : Option.some(EnvironmentId.make(owner.id)),
+            });
+            if (Result.isFailure(admission)) {
+              return yield* storeRuleError(admission.failure);
             }
+
             yield* sql`
               INSERT INTO ${sql(TABLES.environments)} (id, app_id, name, current_deployment_id, created_at)
               VALUES (${environment.id}, ${environment.appId}, ${environment.name}, ${null}, ${environment.createdAt})
@@ -585,6 +608,13 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
       );
     });
 
+    const deploymentById = (id: DeploymentId) =>
+      sql<DeploymentRow>`
+        SELECT id, app_id, environment_id, version, manifest, status,
+          previous_deployment_id, created_at
+        FROM ${sql(TABLES.deployments)} WHERE id = ${id} LIMIT 1
+      `;
+
     const deploy = Effect.fnUntraced(function* (
       input: DeployInput,
     ): Effect.fn.Return<Deployment, StoreError> {
@@ -592,41 +622,57 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
       return yield* guard(
         sql.withTransaction(
           Effect.gen(function* () {
-            const environments = yield* sql<EnvironmentRow>`
-              SELECT id, app_id, name, current_deployment_id, created_at
+            const environments = yield* sql<{
+              readonly app_id: string;
+              readonly current_deployment_id: string | null;
+            }>`
+              SELECT app_id, current_deployment_id
               FROM ${sql(TABLES.environments)} WHERE id = ${input.environmentId} LIMIT 1
             `;
             const environmentRow = environments[0];
-            if (environmentRow === undefined) {
-              return yield* cloudNotFound("environment", input.environmentId);
+            const previousId = environmentRow?.current_deployment_id;
+            const readPrevious =
+              previousId === undefined || previousId === null
+                ? Effect.undefined
+                : deploymentById(DeploymentId.make(previousId));
+            const previousRows = yield* readPrevious;
+            const previous = yield* deploymentOf(previousRows?.[0]);
+            const plan = planDeploy({
+              environmentId: input.environmentId,
+              environmentAppId:
+                environmentRow === undefined
+                  ? Option.none()
+                  : Option.some(AppId.make(environmentRow.app_id)),
+              previous,
+            });
+            if (Result.isFailure(plan)) {
+              return yield* storeRuleError(plan.failure);
             }
-            const environment = environmentFrom(
-              yield* decode(EnvironmentRow, environmentRow, "environment"),
-            );
-            const previousId = environment.currentDeploymentId;
+
             // Two deploys can land in the same millisecond. Keep the history
             // cursor strictly monotonic per environment so listDeployments is
             // deterministic and matches the in-memory store.
             const latest = yield* sql<{ readonly created_at: number }>`
               SELECT created_at FROM ${sql(TABLES.deployments)}
-              WHERE environment_id = ${environment.id}
+              WHERE environment_id = ${plan.success.environmentId}
               ORDER BY created_at DESC, id DESC LIMIT 1
             `;
             const createdAt = Math.max(now, (latest[0]?.created_at ?? 0) + 1);
+            const previousDeploymentId = plan.success.previousDeploymentId;
             const deployment: Deployment = {
               id: newDeploymentId(),
-              appId: environment.appId,
-              environmentId: environment.id,
+              appId: plan.success.appId,
+              environmentId: plan.success.environmentId,
               version: input.version,
               manifest: input.manifest,
               status: "active",
               createdAt,
-              ...(previousId === undefined ? {} : { previousDeploymentId: previousId }),
+              ...(previousDeploymentId === undefined ? {} : { previousDeploymentId }),
             };
-            if (previousId !== undefined) {
+            if (previousDeploymentId !== undefined) {
               yield* sql`
                 UPDATE ${sql(TABLES.deployments)} SET status = 'superseded'
-                WHERE id = ${previousId} AND status = 'active'
+                WHERE id = ${previousDeploymentId}
               `;
             }
             yield* sql`
@@ -635,12 +681,12 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
               VALUES (
                 ${deployment.id}, ${deployment.appId}, ${deployment.environmentId},
                 ${deployment.version}, ${JSON.stringify(deployment.manifest)},
-                ${deployment.status}, ${previousId ?? null}, ${deployment.createdAt}
+                ${deployment.status}, ${previousDeploymentId ?? null}, ${deployment.createdAt}
               )
             `;
             yield* sql`
               UPDATE ${sql(TABLES.environments)} SET current_deployment_id = ${deployment.id}
-              WHERE id = ${environment.id}
+              WHERE id = ${deployment.environmentId}
             `;
             return deployment;
           }),
@@ -655,88 +701,56 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
       return yield* guard(
         sql.withTransaction(
           Effect.gen(function* () {
-            const environments = yield* sql<EnvironmentRow>`
-              SELECT id, app_id, name, current_deployment_id, created_at
+            const environments = yield* sql<{
+              readonly current_deployment_id: string | null;
+            }>`
+              SELECT current_deployment_id
               FROM ${sql(TABLES.environments)} WHERE id = ${input.environmentId} LIMIT 1
             `;
             const environmentRow = environments[0];
-            if (environmentRow === undefined) {
-              return yield* cloudNotFound("environment", input.environmentId);
+            const currentId = environmentRow?.current_deployment_id ?? undefined;
+            const readCurrent =
+              currentId === undefined
+                ? Effect.undefined
+                : deploymentById(DeploymentId.make(currentId));
+            const currentRows = yield* readCurrent;
+            const current = yield* deploymentOf(currentRows?.[0]);
+            const plan = planRollback({
+              environmentId: input.environmentId,
+              environmentExists: environmentRow !== undefined,
+              ...(currentId === undefined
+                ? {}
+                : { currentDeploymentId: DeploymentId.make(currentId) }),
+              current,
+              ...(input.deploymentId === undefined
+                ? {}
+                : { requestedDeploymentId: input.deploymentId }),
+            });
+            if (Result.isFailure(plan)) {
+              return yield* storeRuleError(plan.failure);
             }
-            const environment = environmentFrom(
-              yield* decode(EnvironmentRow, environmentRow, "environment"),
-            );
-            const currentId = environment.currentDeploymentId;
-            if (currentId === undefined) {
-              return yield* cloudConflict(
-                "deployment",
-                "current",
-                input.environmentId,
-                "Environment has no active deployment to roll back",
-              );
+
+            const targetRows = yield* deploymentById(plan.success.targetId);
+            const target = yield* deploymentOf(targetRows[0]);
+            const admission = admitRollback({ plan: plan.success, target });
+            if (Result.isFailure(admission)) {
+              return yield* storeRuleError(admission.failure);
             }
-            const currentRows = yield* sql<DeploymentRow>`
-              SELECT id, app_id, environment_id, version, manifest, status,
-                previous_deployment_id, created_at
-              FROM ${sql(TABLES.deployments)} WHERE id = ${currentId} LIMIT 1
-            `;
-            const currentRow = currentRows[0];
-            if (currentRow === undefined) {
-              return yield* cloudNotFound("deployment", currentId);
-            }
-            const current = yield* deploymentFrom(
-              yield* decode(DeploymentRow, currentRow, "deployment"),
-            );
-            const targetId = input.deploymentId ?? current.previousDeploymentId;
-            if (targetId === undefined) {
-              return yield* cloudConflict(
-                "deployment",
-                "previous",
-                currentId,
-                "No previous deployment is available for rollback",
-              );
-            }
-            const targetRows = yield* sql<DeploymentRow>`
-              SELECT id, app_id, environment_id, version, manifest, status,
-                previous_deployment_id, created_at
-              FROM ${sql(TABLES.deployments)} WHERE id = ${targetId} LIMIT 1
-            `;
-            const targetRow = targetRows[0];
-            if (targetRow === undefined) {
-              return yield* cloudNotFound("deployment", targetId);
-            }
-            const target = yield* deploymentFrom(
-              yield* decode(DeploymentRow, targetRow, "deployment"),
-            );
-            if (target.environmentId !== input.environmentId) {
-              return yield* cloudConflict(
-                "deployment",
-                "environmentId",
-                targetId,
-                "A deployment can only be rolled back inside its own environment",
-              );
-            }
-            if (target.id === currentId) {
-              return yield* cloudConflict(
-                "deployment",
-                "deploymentId",
-                targetId,
-                "Deployment is already active",
-              );
-            }
+
+            const restored = admission.success;
             yield* sql`
               UPDATE ${sql(TABLES.deployments)} SET status = 'rolledBack'
-              WHERE id = ${currentId}
+              WHERE id = ${plan.success.current.id}
             `;
             yield* sql`
               UPDATE ${sql(TABLES.deployments)} SET status = 'active'
-              WHERE id = ${targetId}
+              WHERE id = ${restored.id}
             `;
             yield* sql`
-              UPDATE ${sql(TABLES.environments)} SET current_deployment_id = ${targetId}
+              UPDATE ${sql(TABLES.environments)} SET current_deployment_id = ${restored.id}
               WHERE id = ${input.environmentId}
             `;
-            return { ...target, status: "active" } satisfies Deployment;
+            return { ...restored, status: "active" } satisfies Deployment;
           }),
         ),
         "rollback deployment",
@@ -793,22 +807,23 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
             const environment = yield* sql<{ readonly id: string }>`
               SELECT id FROM ${sql(TABLES.environments)} WHERE id = ${input.environmentId} LIMIT 1
             `;
-            if (environment.length === 0) {
-              return yield* cloudNotFound("environment", input.environmentId);
-            }
             const existing = yield* sql<{ readonly id: string }>`
               SELECT id FROM ${sql(TABLES.domains)}
               WHERE hostname = ${input.hostname}
               LIMIT 1
             `;
-            if (existing.length > 0) {
-              return yield* cloudConflict(
-                "domain",
-                "hostname",
-                input.hostname,
-                `Hostname ${input.hostname} is already attached to an environment`,
-              );
+            const owner = existing[0];
+            const admission = admitDomain({
+              environmentId: input.environmentId,
+              environmentExists: Array.isReadonlyArrayNonEmpty(environment),
+              hostname: input.hostname,
+              hostnameOwner:
+                owner === undefined ? Option.none() : Option.some(DomainId.make(owner.id)),
+            });
+            if (Result.isFailure(admission)) {
+              return yield* storeRuleError(admission.failure);
             }
+
             yield* sql`
               INSERT INTO ${sql(TABLES.domains)} (id, environment_id, hostname, status, created_at)
               VALUES (${domain.id}, ${domain.environmentId}, ${domain.hostname}, ${domain.status}, ${domain.createdAt})
@@ -852,40 +867,50 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
       yield* guard(
         sql.withTransaction(
           Effect.gen(function* () {
+            const environmentId = input.environmentId;
             const project = yield* sql<{ readonly id: string }>`
               SELECT id FROM ${sql(TABLES.projects)} WHERE id = ${input.projectId} LIMIT 1
             `;
-            if (project.length === 0) {
-              return yield* cloudNotFound("project", input.projectId);
-            }
-            if (input.environmentId !== undefined) {
-              const environment = yield* sql<{ readonly id: string }>`
-                SELECT e.id FROM ${sql(TABLES.environments)} e
-                JOIN ${sql(TABLES.apps)} a ON a.id = e.app_id
-                WHERE e.id = ${input.environmentId} AND a.project_id = ${input.projectId}
-                LIMIT 1
-              `;
-              if (environment.length === 0) {
-                return yield* cloudConflict(
-                  "secret",
-                  "environmentId",
-                  input.environmentId,
-                  "Environment does not belong to this project",
-                );
-              }
-            }
+            const readEnvironment =
+              environmentId === undefined
+                ? Effect.undefined
+                : sql<{ readonly app_id: string }>`
+                    SELECT app_id FROM ${sql(TABLES.environments)}
+                    WHERE id = ${environmentId} LIMIT 1
+                  `;
+            const environments = yield* readEnvironment;
+            const environmentRow = environments?.[0];
+            const readOwner =
+              environmentRow === undefined
+                ? Effect.undefined
+                : sql<{ readonly project_id: string }>`
+                    SELECT project_id FROM ${sql(TABLES.apps)}
+                    WHERE id = ${environmentRow.app_id} LIMIT 1
+                  `;
+            const owners = yield* readOwner;
+            const owner = owners?.[0];
             const existing = yield* sql<{ readonly id: string }>`
               SELECT id FROM ${sql(TABLES.secrets)}
               WHERE project_id = ${input.projectId} AND name = ${input.name} LIMIT 1
             `;
-            if (existing.length > 0) {
-              return yield* cloudConflict(
-                "secret",
-                "name",
-                input.name,
-                `Secret ${input.name} already exists in this project`,
-              );
+            const nameOwner = existing[0];
+            const admission = admitSecret({
+              projectId: input.projectId,
+              projectExists: Array.isReadonlyArrayNonEmpty(project),
+              ...(environmentId === undefined ? {} : { environmentId }),
+              environmentExists: environmentRow !== undefined,
+              environmentProject:
+                owner === undefined ? Option.none() : Option.some(ProjectId.make(owner.project_id)),
+              name: input.name,
+              nameOwner:
+                nameOwner === undefined
+                  ? Option.none()
+                  : Option.some(SecretRefId.make(nameOwner.id)),
+            });
+            if (Result.isFailure(admission)) {
+              return yield* storeRuleError(admission.failure);
             }
+
             yield* sql`
               INSERT INTO ${sql(TABLES.secrets)}
                 (id, project_id, environment_id, name, provider, locator, created_at)
@@ -917,6 +942,36 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
       );
     });
 
+    const usageScope = (
+      appId: AppId,
+      environmentId: EnvironmentId | undefined,
+    ): Effect.Effect<UsageScopeFacts, SqlError.SqlError> =>
+      Effect.gen(function* () {
+        const app = yield* sql<{ readonly id: string }>`
+          SELECT id FROM ${sql(TABLES.apps)} WHERE id = ${appId} LIMIT 1
+        `;
+        const readEnvironment =
+          environmentId === undefined
+            ? Effect.undefined
+            : sql<{ readonly app_id: string }>`
+                SELECT app_id FROM ${sql(TABLES.environments)}
+                WHERE id = ${environmentId} LIMIT 1
+              `;
+        const environments = yield* readEnvironment;
+        const environmentRow = environments?.[0];
+
+        return {
+          appId,
+          appExists: Array.isReadonlyArrayNonEmpty(app),
+          ...(environmentId === undefined ? {} : { environmentId }),
+          environmentExists: environmentRow !== undefined,
+          environmentApp:
+            environmentRow === undefined
+              ? Option.none()
+              : Option.some(AppId.make(environmentRow.app_id)),
+        };
+      });
+
     const bumpUsage = (
       appId: AppId,
       environmentKey: string,
@@ -944,26 +999,12 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
       return yield* guard(
         sql.withTransaction(
           Effect.gen(function* () {
-            const app = yield* sql<{ readonly id: string }>`
-              SELECT id FROM ${sql(TABLES.apps)} WHERE id = ${input.appId} LIMIT 1
-            `;
-            if (app.length === 0) {
-              return yield* cloudNotFound("app", input.appId);
+            const facts = yield* usageScope(input.appId, input.environmentId);
+            const admission = admitUsageScope(facts);
+            if (Result.isFailure(admission)) {
+              return yield* storeRuleError(admission.failure);
             }
-            if (input.environmentId !== undefined) {
-              const environment = yield* sql<{ readonly id: string }>`
-                SELECT id FROM ${sql(TABLES.environments)}
-                WHERE id = ${input.environmentId} AND app_id = ${input.appId} LIMIT 1
-              `;
-              if (environment.length === 0) {
-                return yield* cloudConflict(
-                  "environment",
-                  "appId",
-                  input.environmentId,
-                  "Environment does not belong to this app",
-                );
-              }
-            }
+
             yield* bumpUsage(input.appId, "", period, input.metric, input.quantity, now);
             if (input.environmentId !== undefined) {
               yield* bumpUsage(
@@ -1004,30 +1045,12 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
     const usageTotals = Effect.fnUntraced(function* (
       query: UsageTotalsQuery,
     ): Effect.fn.Return<UsageTotals, StoreError> {
-      const app = yield* guard(
-        sql<{ readonly id: string }>`
-          SELECT id FROM ${sql(TABLES.apps)} WHERE id = ${query.appId} LIMIT 1
-        `,
-        "read app",
-      );
-      if (app.length === 0) return yield* cloudNotFound("app", query.appId);
-      if (query.environmentId !== undefined) {
-        const environment = yield* guard(
-          sql<{ readonly id: string }>`
-            SELECT id FROM ${sql(TABLES.environments)}
-            WHERE id = ${query.environmentId} AND app_id = ${query.appId} LIMIT 1
-          `,
-          "read environment",
-        );
-        if (environment.length === 0) {
-          return yield* cloudConflict(
-            "environment",
-            "appId",
-            query.environmentId,
-            "Environment does not belong to this app",
-          );
-        }
+      const facts = yield* guard(usageScope(query.appId, query.environmentId), "read usage scope");
+      const admission = admitUsageScope(facts);
+      if (Result.isFailure(admission)) {
+        return yield* storeRuleError(admission.failure);
       }
+
       const environmentKey = query.environmentId ?? "";
       const rows = yield* guard(
         sql<UsageRow>`
@@ -1050,30 +1073,12 @@ const sqlStore = (sql: SqlClient.SqlClient): Effect.Effect<CloudStore["Service"]
     const listUsageRecords = Effect.fnUntraced(function* (
       query: UsageRecordsQuery,
     ): Effect.fn.Return<ReadonlyArray<UsageRecord>, StoreError> {
-      const app = yield* guard(
-        sql<{ readonly id: string }>`
-          SELECT id FROM ${sql(TABLES.apps)} WHERE id = ${query.appId} LIMIT 1
-        `,
-        "read app",
-      );
-      if (app.length === 0) return yield* cloudNotFound("app", query.appId);
-      if (query.environmentId !== undefined) {
-        const environment = yield* guard(
-          sql<{ readonly id: string }>`
-            SELECT id FROM ${sql(TABLES.environments)}
-            WHERE id = ${query.environmentId} AND app_id = ${query.appId} LIMIT 1
-          `,
-          "read environment",
-        );
-        if (environment.length === 0) {
-          return yield* cloudConflict(
-            "environment",
-            "appId",
-            query.environmentId,
-            "Environment does not belong to this app",
-          );
-        }
+      const facts = yield* guard(usageScope(query.appId, query.environmentId), "read usage scope");
+      const admission = admitUsageScope(facts);
+      if (Result.isFailure(admission)) {
+        return yield* storeRuleError(admission.failure);
       }
+
       const rows =
         query.environmentId === undefined
           ? yield* guard(

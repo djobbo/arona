@@ -1,11 +1,10 @@
 import {
-  mountBotMessage,
-  paintMessageSnapshot,
+  mountPlatformMessage,
   type AnyComponent,
   type MessageMountError,
   type MessageTargetError,
 } from "@arona/core";
-import { Renderer, type View } from "effect/ui";
+import type { View } from "effect/ui";
 import { Effect, Layer, type Layer as LayerType } from "effect";
 import { createCapture, create as createHost, TelegramHost } from "../host";
 import type { TelegramMessageRoot } from "../host/root";
@@ -67,42 +66,30 @@ export const mountMessage = <
     const transport: TelegramTransportShape = yield* TelegramTransport;
     const target = makeTelegramMessageTarget(transport, ref, options);
     const host = createHost(target);
-    const base = TelegramHost.layerFrom(host).pipe(
-      Layer.provideMerge(MessageTarget.layerFrom(target)),
-    );
-    const layer = options.layer === undefined ? base : Layer.merge(base, options.layer);
-    const paint =
-      options.layer !== undefined && options.paintLayer === undefined
-        ? undefined
-        : (state: (path: string) => Renderer.Recorded | undefined) =>
-            paintMessageSnapshot({
-              component,
-              props,
-              state,
-              capture: createCapture(),
-              layerFor: (capture) =>
-                options.paintLayer === undefined
-                  ? TelegramHost.layerFrom(capture)
-                  : Layer.merge(TelegramHost.layerFrom(capture), options.paintLayer),
-              target,
-              session: host.session,
-            });
 
-    return yield* mountBotMessage<
+    return yield* mountPlatformMessage<
       TelegramHost,
       TelegramMessage,
       TelegramMessagePayload,
       TelegramCallbackQuery,
       Props,
       LayerR,
-      LayerE
+      LayerE,
+      TelegramHost
     >({
       component,
       props,
       host,
       target,
       container: host.container,
-      layer,
+      baseLayer: TelegramHost.layerFrom(host).pipe(
+        Layer.provideMerge(MessageTarget.layerFrom(target)),
+      ),
+      layer: options.layer,
+      createCapture,
+      captureLayer: TelegramHost.layerFrom,
+      paintLayer: options.paintLayer,
+      paintSession: host.session,
       onInteraction: (query) =>
         host.dispatchInteraction(query).pipe(
           Effect.asVoid,
@@ -111,7 +98,6 @@ export const mountMessage = <
           ),
         ),
       renderOptions: options,
-      ...(paint === undefined ? {} : { paint }),
     });
   });
 

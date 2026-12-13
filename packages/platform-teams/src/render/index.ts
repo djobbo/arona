@@ -1,12 +1,11 @@
 import {
   CodedErrorFields,
-  mountBotMessage,
-  paintMessageSnapshot,
+  mountPlatformMessage,
   type AnyComponent,
   type MessageMountError,
   type MessageTargetError,
 } from "@arona/core";
-import { Renderer, type View } from "effect/ui";
+import type { View } from "effect/ui";
 import { Effect, Layer, Option, Schema, type Duration, type Layer as LayerType } from "effect";
 import { createCapture, create as createHost, TeamsHost } from "../host";
 import type { TeamsMessageRoot } from "../host/root";
@@ -77,49 +76,36 @@ export const mountMessage = <
     const transport = yield* transportOf();
     const target = makeTeamsMessageTarget(transport, reference);
     const host = createHost(target);
-    const base = TeamsHost.layerFrom(host).pipe(
-      Layer.provideMerge(MessageTarget.layerFrom(target)),
-    );
-    const layer = options.layer === undefined ? base : Layer.merge(base, options.layer);
-    const paint =
-      options.layer !== undefined && options.paintLayer === undefined
-        ? undefined
-        : (state: (path: string) => Renderer.Recorded | undefined) =>
-            paintMessageSnapshot({
-              component,
-              props,
-              state,
-              capture: createCapture(),
-              layerFor: (capture) =>
-                options.paintLayer === undefined
-                  ? TeamsHost.layerFrom(capture)
-                  : Layer.merge(TeamsHost.layerFrom(capture), options.paintLayer),
-              target,
-              session: host.session,
-            });
 
-    return yield* mountBotMessage<
+    return yield* mountPlatformMessage<
       TeamsHost,
       TeamsMessage,
       TeamsCardSnapshot,
       TeamsInvokePayload,
       Props,
       LayerR,
-      LayerE
+      LayerE,
+      TeamsHost
     >({
       component,
       props,
       host,
       target,
       container: host.container,
-      layer,
+      baseLayer: TeamsHost.layerFrom(host).pipe(
+        Layer.provideMerge(MessageTarget.layerFrom(target)),
+      ),
+      layer: options.layer,
+      createCapture,
+      captureLayer: TeamsHost.layerFrom,
+      paintLayer: options.paintLayer,
+      paintSession: host.session,
       onInteraction: (payload) =>
         host.dispatchInvoke(payload).pipe(
           Effect.asVoid,
           Effect.catchCause((cause) => Effect.logError("Teams invoke dispatch failed", cause)),
         ),
       renderOptions: options,
-      ...(paint === undefined ? {} : { paint }),
     });
   });
 

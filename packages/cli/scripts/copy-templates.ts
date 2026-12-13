@@ -143,7 +143,7 @@ const prepareTemplate = Effect.fnUntraced(function* (
         : `Arona.plugin({ entry: "./src/index.ts" }), DevToolsVite.plugin({ dispatch: true })`;
     yield* fs.writeFileString(
       path.join(templatePath, "vite.config.ts"),
-      `import Arona from "@arona/core/vite";\n${devtools}import { defineConfig } from "vite-plus";\n\nexport default defineConfig({\n  plugins: [${plugins}],\n});\n`,
+      `import Arona from "@arona/plugin-vite";\n${devtools}import { defineConfig } from "vite-plus";\n\nexport default defineConfig({\n  plugins: [${plugins}],\n});\n`,
     );
   }
 });

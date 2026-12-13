@@ -4,6 +4,8 @@ import {
   MessageRepair,
   makeBotMessageTarget,
   messageTargetError,
+  targetLayer,
+  targetLayerFrom,
 } from "@arona/core";
 import { Effect } from "effect";
 import * as Context from "effect/Context";
@@ -121,17 +123,14 @@ export class MessageTarget extends Context.Service<MessageTarget, SlackMessageTa
     ref: SlackMessageRef,
     options: MessageRenderOptions = {},
   ): Layer.Layer<MessageTarget, never, SlackWebClient> =>
-    Layer.effect(
+    targetLayer(
       MessageTarget,
       Effect.gen(function* () {
         const client = yield* SlackWebClient;
-        return yield* Effect.acquireRelease(
-          Effect.sync(() => makeSlackMessageTarget(client, ref, options)),
-          (target) => Effect.sync(() => target.close()),
-        );
+        return makeSlackMessageTarget(client, ref, options);
       }),
     );
 
   static readonly layerFrom = (target: SlackMessageTarget): Layer.Layer<MessageTarget> =>
-    Layer.succeed(MessageTarget, target);
+    targetLayerFrom(MessageTarget, target);
 }

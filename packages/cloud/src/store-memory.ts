@@ -1,4 +1,4 @@
-import { Chunk, Effect, HashMap, Layer, Option, Ref, Result } from "effect";
+import { Array, Chunk, Effect, HashMap, Layer, Option, Ref, Result, pipe } from "effect";
 import {
   addUsage,
   emptyUsageTotals,
@@ -30,12 +30,13 @@ import {
   type RecordUsageInput,
   type RollbackInput,
   type SecretRef,
+  type SecretRefId,
   type UsagePeriod,
   type UsageRecord,
   type UsageRecordId,
   type UsageTotals,
 } from "./domain";
-import { cloudConflict, cloudNotFound } from "./errors";
+import { cloudNotFound } from "./errors";
 import {
   CloudStore,
   type ListDeploymentsInput,
@@ -44,6 +45,19 @@ import {
   type UsageTotalsQuery,
 } from "./store";
 import { deploymentLimit, usageRecordLimit } from "./limits";
+import {
+  admitApp,
+  admitDomain,
+  admitEnvironment,
+  admitProject,
+  admitRollback,
+  admitSecret,
+  admitUsageScope,
+  planDeploy,
+  planRollback,
+  storeRuleError,
+  type StoreRuleFailure,
+} from "./store-rules";
 
 interface MemoryState {
   readonly projects: HashMap.HashMap<ProjectId, Project>;
@@ -60,7 +74,7 @@ interface MemoryState {
   readonly domainIdsByEnvironment: HashMap.HashMap<EnvironmentId, Chunk.Chunk<string>>;
   readonly secrets: HashMap.HashMap<string, SecretRef>;
   readonly secretIdsByProject: HashMap.HashMap<ProjectId, Chunk.Chunk<string>>;
-  readonly secretsByName: HashMap.HashMap<string, string>;
+  readonly secretsByName: HashMap.HashMap<string, SecretRefId>;
   readonly usage: HashMap.HashMap<string, UsageTotals>;
   readonly usageRecords: HashMap.HashMap<UsageRecordId, UsageRecord>;
   readonly usageRecordIdsByAppPeriod: HashMap.HashMap<string, Chunk.Chunk<UsageRecordId>>;
@@ -92,14 +106,12 @@ const emptyState = (): MemoryState => ({
   usageRecordIdsByAppPeriodEnvironment: HashMap.empty(),
 });
 
-const collect = <K, A>(ids: Iterable<K>, values: HashMap.HashMap<K, A>): ReadonlyArray<A> => {
-  const out: Array<A> = [];
-  for (const id of ids) {
-    const value = HashMap.get(values, id);
-    if (Option.isSome(value)) out.push(value.value);
-  }
-  return out;
-};
+const collect = <K, A>(ids: Iterable<K>, values: HashMap.HashMap<K, A>): ReadonlyArray<A> =>
+  pipe(
+    Array.fromIterable(ids),
+    Array.map((id) => HashMap.get(values, id)),
+    Array.getSomes,
+  );
 
 const appendIndex = <K, A>(
   index: HashMap.HashMap<K, Chunk.Chunk<A>>,
@@ -140,26 +152,26 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<CloudStore[
   ): Effect.Effect<A, StoreError> =>
     Ref.modify(ref, update).pipe(Effect.flatMap(Effect.fromResult));
 
+  const reject = (
+    state: MemoryState,
+    failure: StoreRuleFailure,
+  ): readonly [Result.Result<never, StoreError>, MemoryState] => [
+    Result.fail(storeRuleError(failure)),
+    state,
+  ];
+
   const createProject = Effect.fnUntraced(function* (
     input: CreateProjectInput,
   ): Effect.fn.Return<Project, StoreError> {
     const now = nowMillis();
     const id = newProjectId();
     return yield* change((state) => {
-      const existing = HashMap.get(state.projectsBySlug, input.slug);
-      if (Option.isSome(existing)) {
-        return [
-          Result.fail(
-            cloudConflict(
-              "project",
-              "slug",
-              input.slug,
-              `Project slug ${input.slug} is already in use`,
-            ),
-          ),
-          state,
-        ];
-      }
+      const admission = admitProject({
+        slug: input.slug,
+        slugOwner: HashMap.get(state.projectsBySlug, input.slug),
+      });
+      if (Result.isFailure(admission)) return reject(state, admission.failure);
+
       const project: Project = {
         id,
         name: input.name,
@@ -217,23 +229,15 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<CloudStore[
     const now = nowMillis();
     const id = newAppId();
     return yield* change((state) => {
-      if (!HashMap.has(state.projects, input.projectId)) {
-        return [Result.fail(cloudNotFound("project", input.projectId)), state];
-      }
       const key = projectKey(input.projectId, input.slug);
-      if (HashMap.has(state.appSlugs, key)) {
-        return [
-          Result.fail(
-            cloudConflict(
-              "app",
-              "slug",
-              input.slug,
-              `App slug ${input.slug} is already in use in this project`,
-            ),
-          ),
-          state,
-        ];
-      }
+      const admission = admitApp({
+        projectId: input.projectId,
+        projectExists: HashMap.has(state.projects, input.projectId),
+        slug: input.slug,
+        slugOwner: HashMap.get(state.appSlugs, key),
+      });
+      if (Result.isFailure(admission)) return reject(state, admission.failure);
+
       const app: App = {
         id,
         projectId: input.projectId,
@@ -278,23 +282,15 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<CloudStore[
     const now = nowMillis();
     const id = newEnvironmentId();
     return yield* change((state) => {
-      if (!HashMap.has(state.apps, input.appId)) {
-        return [Result.fail(cloudNotFound("app", input.appId)), state];
-      }
       const key = environmentKey(input.appId, input.name);
-      if (HashMap.has(state.environmentNames, key)) {
-        return [
-          Result.fail(
-            cloudConflict(
-              "environment",
-              "name",
-              input.name,
-              `Environment ${input.name} already exists for this app`,
-            ),
-          ),
-          state,
-        ];
-      }
+      const admission = admitEnvironment({
+        appId: input.appId,
+        appExists: HashMap.has(state.apps, input.appId),
+        name: input.name,
+        nameOwner: HashMap.get(state.environmentNames, key),
+      });
+      if (Result.isFailure(admission)) return reject(state, admission.failure);
+
       const environment: Environment = {
         id,
         appId: input.appId,
@@ -341,18 +337,24 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<CloudStore[
     const id = newDeploymentId();
     return yield* change((state) => {
       const environment = HashMap.get(state.environments, input.environmentId);
-      if (Option.isNone(environment)) {
-        return [Result.fail(cloudNotFound("environment", input.environmentId)), state];
-      }
-      const previousId = environment.value.currentDeploymentId;
+      const previousId = Option.isSome(environment)
+        ? environment.value.currentDeploymentId
+        : undefined;
       const previous =
         previousId === undefined
           ? Option.none<Deployment>()
           : HashMap.get(state.deployments, previousId);
-      const previousDeploymentId = Option.isSome(previous) ? previous.value.id : undefined;
+      const plan = planDeploy({
+        environmentId: input.environmentId,
+        environmentAppId: Option.map(environment, (row) => row.appId),
+        previous,
+      });
+      if (Result.isFailure(plan)) return reject(state, plan.failure);
+
+      const previousDeploymentId = plan.success.previousDeploymentId;
       const deployment: Deployment = {
         id,
-        appId: environment.value.appId,
+        appId: plan.success.appId,
         environmentId: input.environmentId,
         version: input.version,
         manifest: input.manifest,
@@ -360,20 +362,22 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<CloudStore[
         createdAt: now,
         ...(previousDeploymentId === undefined ? {} : { previousDeploymentId }),
       };
-      const deployments = Option.isSome(previous)
-        ? HashMap.set(state.deployments, previous.value.id, {
-            ...previous.value,
-            status: "superseded",
-          } satisfies Deployment)
-        : state.deployments;
+      const deployments =
+        previousDeploymentId === undefined || Option.isNone(previous)
+          ? state.deployments
+          : HashMap.set(state.deployments, previous.value.id, {
+              ...previous.value,
+              status: "superseded",
+            } satisfies Deployment);
       return [
         Result.succeed(deployment),
         {
           ...state,
-          environments: HashMap.set(state.environments, input.environmentId, {
-            ...environment.value,
-            currentDeploymentId: id,
-          }),
+          environments: HashMap.modifyAt(
+            state.environments,
+            input.environmentId,
+            Option.map((row: Environment) => ({ ...row, currentDeploymentId: id })),
+          ),
           deployments: HashMap.set(deployments, id, deployment),
           deploymentOrder: appendIndex(state.deploymentOrder, input.environmentId, id),
         },
@@ -386,81 +390,45 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<CloudStore[
   ): Effect.fn.Return<Deployment, StoreError> {
     return yield* change((state) => {
       const environment = HashMap.get(state.environments, input.environmentId);
-      if (Option.isNone(environment)) {
-        return [Result.fail(cloudNotFound("environment", input.environmentId)), state];
-      }
-      const currentId = environment.value.currentDeploymentId;
-      if (currentId === undefined) {
-        return [
-          Result.fail(
-            cloudConflict(
-              "deployment",
-              "current",
-              input.environmentId,
-              "Environment has no active deployment to roll back",
-            ),
-          ),
-          state,
-        ];
-      }
-      const current = HashMap.get(state.deployments, currentId);
-      if (Option.isNone(current)) {
-        return [Result.fail(cloudNotFound("deployment", currentId)), state];
-      }
-      const targetId = input.deploymentId ?? current.value.previousDeploymentId;
-      if (targetId === undefined) {
-        return [
-          Result.fail(
-            cloudConflict(
-              "deployment",
-              "previous",
-              currentId,
-              "No previous deployment is available for rollback",
-            ),
-          ),
-          state,
-        ];
-      }
-      const target = HashMap.get(state.deployments, targetId);
-      if (Option.isNone(target)) {
-        return [Result.fail(cloudNotFound("deployment", targetId)), state];
-      }
-      if (target.value.environmentId !== input.environmentId) {
-        return [
-          Result.fail(
-            cloudConflict(
-              "deployment",
-              "environmentId",
-              targetId,
-              "A deployment can only be rolled back inside its own environment",
-            ),
-          ),
-          state,
-        ];
-      }
-      if (target.value.id === currentId) {
-        return [
-          Result.fail(
-            cloudConflict("deployment", "deploymentId", targetId, "Deployment is already active"),
-          ),
-          state,
-        ];
-      }
-      const active: Deployment = { ...target.value, status: "active" };
+      const currentId = Option.isSome(environment)
+        ? environment.value.currentDeploymentId
+        : undefined;
+      const current =
+        currentId === undefined
+          ? Option.none<Deployment>()
+          : HashMap.get(state.deployments, currentId);
+      const plan = planRollback({
+        environmentId: input.environmentId,
+        environmentExists: Option.isSome(environment),
+        ...(currentId === undefined ? {} : { currentDeploymentId: currentId }),
+        current,
+        ...(input.deploymentId === undefined ? {} : { requestedDeploymentId: input.deploymentId }),
+      });
+      if (Result.isFailure(plan)) return reject(state, plan.failure);
+
+      const target = HashMap.get(state.deployments, plan.success.targetId);
+      const admission = admitRollback({ plan: plan.success, target });
+      if (Result.isFailure(admission)) return reject(state, admission.failure);
+
+      const active: Deployment = { ...admission.success, status: "active" };
       return [
         Result.succeed(active),
         {
           ...state,
-          environments: HashMap.set(state.environments, input.environmentId, {
-            ...environment.value,
-            currentDeploymentId: target.value.id,
-          }),
+          environments: HashMap.modifyAt(
+            state.environments,
+            input.environmentId,
+            Option.map((row: Environment) => ({
+              ...row,
+              currentDeploymentId: active.id,
+            })),
+          ),
           deployments: HashMap.set(
-            HashMap.set(state.deployments, currentId, {
-              ...current.value,
+            HashMap.set(state.deployments, plan.success.current.id, {
+              ...plan.success.current,
               status: "rolledBack",
             } satisfies Deployment),
-            target.value.id,
+            active.id,
             active,
           ),
         },
@@ -496,28 +464,15 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<CloudStore[
     const now = nowMillis();
     const id = newDomainId();
     return yield* change((state) => {
-      if (!HashMap.has(state.environments, input.environmentId)) {
-        return [Result.fail(cloudNotFound("environment", input.environmentId)), state];
-      }
       const key = input.hostname;
-      const duplicate = HashMap.reduce(
-        state.domains,
-        false,
-        (found, domain) => found || domain.hostname === input.hostname,
-      );
-      if (duplicate || HashMap.has(state.domains, key)) {
-        return [
-          Result.fail(
-            cloudConflict(
-              "domain",
-              "hostname",
-              input.hostname,
-              `Hostname ${input.hostname} is already attached to an environment`,
-            ),
-          ),
-          state,
-        ];
-      }
+      const admission = admitDomain({
+        environmentId: input.environmentId,
+        environmentExists: HashMap.has(state.environments, input.environmentId),
+        hostname: input.hostname,
+        hostnameOwner: Option.map(HashMap.get(state.domains, key), (domain) => domain.id),
+      });
+      if (Result.isFailure(admission)) return reject(state, admission.failure);
+
       const domain: Domain = {
         id,
         environmentId: input.environmentId,
@@ -556,43 +511,25 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<CloudStore[
     const now = nowMillis();
     const id = newSecretRefId();
     return yield* change((state) => {
-      if (!HashMap.has(state.projects, input.projectId)) {
-        return [Result.fail(cloudNotFound("project", input.projectId)), state];
-      }
-      if (input.environmentId !== undefined) {
-        const environment = HashMap.get(state.environments, input.environmentId);
-        if (Option.isNone(environment)) {
-          return [Result.fail(cloudNotFound("environment", input.environmentId)), state];
-        }
-        const app = HashMap.get(state.apps, environment.value.appId);
-        if (Option.isNone(app) || app.value.projectId !== input.projectId) {
-          return [
-            Result.fail(
-              cloudConflict(
-                "secret",
-                "environmentId",
-                input.environmentId,
-                "Environment does not belong to this project",
-              ),
-            ),
-            state,
-          ];
-        }
-      }
+      const environment =
+        input.environmentId === undefined
+          ? Option.none<Environment>()
+          : HashMap.get(state.environments, input.environmentId);
+      const environmentProject = Option.flatMap(environment, (row) =>
+        Option.map(HashMap.get(state.apps, row.appId), (app) => app.projectId),
+      );
       const key = nameKey(input.projectId, input.name);
-      if (HashMap.has(state.secretsByName, key)) {
-        return [
-          Result.fail(
-            cloudConflict(
-              "secret",
-              "name",
-              input.name,
-              `Secret ${input.name} already exists in this project`,
-            ),
-          ),
-          state,
-        ];
-      }
+      const admission = admitSecret({
+        projectId: input.projectId,
+        projectExists: HashMap.has(state.projects, input.projectId),
+        ...(input.environmentId === undefined ? {} : { environmentId: input.environmentId }),
+        environmentExists: Option.isSome(environment),
+        environmentProject,
+        name: input.name,
+        nameOwner: HashMap.get(state.secretsByName, key),
+      });
+      if (Result.isFailure(admission)) return reject(state, admission.failure);
+
       const secret: SecretRef = {
         id,
         projectId: input.projectId,
@@ -630,28 +567,19 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<CloudStore[
     const now = nowMillis();
     const period = input.period ?? currentUsagePeriod();
     return yield* change((state) => {
-      if (!HashMap.has(state.apps, input.appId)) {
-        return [Result.fail(cloudNotFound("app", input.appId)), state];
-      }
-      if (input.environmentId !== undefined) {
-        const environment = HashMap.get(state.environments, input.environmentId);
-        if (Option.isNone(environment)) {
-          return [Result.fail(cloudNotFound("environment", input.environmentId)), state];
-        }
-        if (environment.value.appId !== input.appId) {
-          return [
-            Result.fail(
-              cloudConflict(
-                "environment",
-                "appId",
-                input.environmentId,
-                "Environment does not belong to this app",
-              ),
-            ),
-            state,
-          ];
-        }
-      }
+      const environment =
+        input.environmentId === undefined
+          ? Option.none<Environment>()
+          : HashMap.get(state.environments, input.environmentId);
+      const admission = admitUsageScope({
+        appId: input.appId,
+        appExists: HashMap.has(state.apps, input.appId),
+        ...(input.environmentId === undefined ? {} : { environmentId: input.environmentId }),
+        environmentExists: Option.isSome(environment),
+        environmentApp: Option.map(environment, (row) => row.appId),
+      });
+      if (Result.isFailure(admission)) return reject(state, admission.failure);
+
       const appTotal = addUsage(
         HashMap.get(state.usage, appUsageKey(input.appId, period)).pipe(
           Option.getOrElse(() => emptyUsageTotals(input.appId, period)),
@@ -726,23 +654,18 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<CloudStore[
     query: UsageTotalsQuery,
   ): Effect.fn.Return<UsageTotals, StoreError> {
     const state = yield* Ref.get(ref);
-    if (!HashMap.has(state.apps, query.appId)) {
-      return yield* cloudNotFound("app", query.appId);
-    }
-    if (query.environmentId !== undefined) {
-      const environment = HashMap.get(state.environments, query.environmentId);
-      if (Option.isNone(environment)) {
-        return yield* cloudNotFound("environment", query.environmentId);
-      }
-      if (environment.value.appId !== query.appId) {
-        return yield* cloudConflict(
-          "environment",
-          "appId",
-          query.environmentId,
-          "Environment does not belong to this app",
-        );
-      }
-    }
+    const environment =
+      query.environmentId === undefined
+        ? Option.none<Environment>()
+        : HashMap.get(state.environments, query.environmentId);
+    const admission = admitUsageScope({
+      appId: query.appId,
+      appExists: HashMap.has(state.apps, query.appId),
+      ...(query.environmentId === undefined ? {} : { environmentId: query.environmentId }),
+      environmentExists: Option.isSome(environment),
+      environmentApp: Option.map(environment, (row) => row.appId),
+    });
+    if (Result.isFailure(admission)) return yield* storeRuleError(admission.failure);
     const key =
       query.environmentId === undefined
         ? appUsageKey(query.appId, query.period)
@@ -756,23 +679,18 @@ const memoryStore = Effect.fnUntraced(function* (): Effect.fn.Return<CloudStore[
     query: UsageRecordsQuery,
   ): Effect.fn.Return<ReadonlyArray<UsageRecord>, StoreError> {
     const state = yield* Ref.get(ref);
-    if (!HashMap.has(state.apps, query.appId)) {
-      return yield* cloudNotFound("app", query.appId);
-    }
-    if (query.environmentId !== undefined) {
-      const environment = HashMap.get(state.environments, query.environmentId);
-      if (Option.isNone(environment)) {
-        return yield* cloudNotFound("environment", query.environmentId);
-      }
-      if (environment.value.appId !== query.appId) {
-        return yield* cloudConflict(
-          "environment",
-          "appId",
-          query.environmentId,
-          "Environment does not belong to this app",
-        );
-      }
-    }
+    const environment =
+      query.environmentId === undefined
+        ? Option.none<Environment>()
+        : HashMap.get(state.environments, query.environmentId);
+    const admission = admitUsageScope({
+      appId: query.appId,
+      appExists: HashMap.has(state.apps, query.appId),
+      ...(query.environmentId === undefined ? {} : { environmentId: query.environmentId }),
+      environmentExists: Option.isSome(environment),
+      environmentApp: Option.map(environment, (row) => row.appId),
+    });
+    if (Result.isFailure(admission)) return yield* storeRuleError(admission.failure);
     const ids =
       query.environmentId === undefined
         ? HashMap.get(

@@ -6,6 +6,8 @@ import { BotNode } from "../message/node";
 import { InteractionIndex } from "../message/interaction-index";
 import { encodeInteractionId, interactionIdError } from "../session";
 
+export * from "./layer";
+
 /** The session an Arona host stamps onto its generated interaction ids. */
 export interface HostSession {
   readonly id: string;

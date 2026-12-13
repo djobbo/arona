@@ -1,4 +1,4 @@
-import { Context, type Effect, type Option } from "effect";
+import { Context, Struct, type Effect, type Option } from "effect";
 import type { GrantConflict, StoreError, TrialConflict } from "./errors";
 import type {
   EndTrialInput,
@@ -83,3 +83,43 @@ export interface EntitlementStoreShape {
 export class EntitlementStore extends Context.Service<EntitlementStore, EntitlementStoreShape>()(
   "@arona/monetization/EntitlementStore",
 ) {}
+
+const operations = {
+  catalog: ["putPlan", "getPlan", "listPlans", "putSku", "getSku", "listSkus"],
+  grants: ["grant", "getGrant", "grantsFor", "revoke", "revokeByKey"],
+  trials: ["startTrial", "endTrial", "trialFor", "trialsFor"],
+  entitlements: ["entitlementsFor", "hasEntitlement"],
+} as const satisfies Record<string, ReadonlyArray<keyof EntitlementStoreShape>>;
+
+/** Plans and SKUs: the merchandising catalog. */
+export type CatalogStore = Pick<EntitlementStoreShape, (typeof operations.catalog)[number]>;
+
+/** Grants a subject holds, including revoked and expired history. */
+export type GrantStore = Pick<EntitlementStoreShape, (typeof operations.grants)[number]>;
+
+/** Trials a subject can start, end, and look up. */
+export type TrialStore = Pick<EntitlementStoreShape, (typeof operations.trials)[number]>;
+
+/** The read-only access question guards ask. */
+export type EntitlementReader = Pick<
+  EntitlementStoreShape,
+  (typeof operations.entitlements)[number]
+>;
+
+/** The store split by record family, so each caller receives only its slice. */
+export interface EntitlementStoreProjections {
+  readonly catalog: CatalogStore;
+  readonly grants: GrantStore;
+  readonly trials: TrialStore;
+  readonly entitlements: EntitlementReader;
+}
+
+/** Narrows an entitlement store to per-record views that delegate to the same store. */
+export const projectEntitlementStore = (
+  store: EntitlementStoreShape,
+): EntitlementStoreProjections => ({
+  catalog: Struct.pick(store, operations.catalog),
+  grants: Struct.pick(store, operations.grants),
+  trials: Struct.pick(store, operations.trials),
+  entitlements: Struct.pick(store, operations.entitlements),
+});

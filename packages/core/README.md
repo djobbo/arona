@@ -2,8 +2,6 @@
 
 The platform-agnostic part of Arona:
 
-- the `arona()` Vite plugin, which builds the bot as a Node SSR bundle and
-  restarts it in watch mode
 - `BotNode`, `BotHost`, and `BotMessageTarget`: the shared renderer tree, host operations, and coalescing message lifecycle
 - `mountBotMessage`, the scoped mount used by the Discord and Slack integrations
 - `Telemetry`, an Effect Layer for OTLP tracing, metrics, and logs built on `effect/observability`
@@ -11,7 +9,7 @@ The platform-agnostic part of Arona:
 
 ```ts
 // vite.config.ts
-import Arona from "@arona/core/vite";
+import Arona from "@arona/plugin-vite";
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
@@ -29,6 +27,8 @@ vp build
 
 Bots are built as Node SSR bundles. Workspace packages stay external so native
 modules and peer singletons resolve at runtime.
+
+The Vite plugin lives in `@arona/plugin-vite`.
 
 ## Durable timers
 

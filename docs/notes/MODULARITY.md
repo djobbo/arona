@@ -131,14 +131,25 @@ Provider packages keep only:
    order in its CAS script.
 9. **Done:** `sendTargetError` and `cloud/src/limits.ts` remove the last small
    cross-file copies (target failure construction and page clamps).
-10. **Next:** extract `hostLayer` / `targetLayer` / `mountPlatformMessage`; the
-    platform audit estimates ~250–350 production lines removed.
-11. **Next:** a multi-candidate conformance kit, then delete the duplicated
-    SQLite/Cloudflare property suites.
-12. **Then:** column catalog + migration contract test.
-13. **Then:** commit-port kernel (`SessionRecordPort` + `makeSessionStore`) one
+10. **Done:** `hostLayer` / `targetLayer` / `mountPlatformMessage` are shared by
+    all five platforms; the host and target statics delegate to them.
+11. **Done:** the conformance kit supports multiple candidates. Cloudflare runs
+    D1 and KV through it, and the duplicated SQLite/Cloudflare property suites
+    are deleted.
+12. **Done:** cloud memory and SQL stores call one `store-rules.ts`; a shared
+    contract suite runs against both.
+13. **Done:** core owns runtime redaction; inspector and `@arona/testing`
+    compose it with event/timeline wrappers and exact-value replacement.
+14. **Done:** `ControlPlane`, `EntitlementStore` and `Marketplace` expose narrow
+    projections behind the unchanged facades.
+15. **Done:** `@arona/plugin-vite` owns the Vite plugin, supervisor, orphan
+    watchdog and budget previews; core no longer depends on Vite or dotenv.
+16. **Next:** column catalog + migration contract test.
+17. **Next:** commit-port kernel (`SessionRecordPort` + `makeSessionStore`) one
     adapter at a time.
-14. **Then:** cloud store rules and god-service projections.
+18. **Next:** finish the cloud rule matrix if new aggregates are added, then
+    split `workflow/src/runtime.ts`, `enterprise/src/audit.ts`,
+    `agent/src/session.ts` and `inspector/src/store.ts` by role.
 
 ## DX and AI-agent rules
 

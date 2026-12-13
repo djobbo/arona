@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Struct } from "effect";
 import {
   currentUsagePeriod,
   toSecretRefView,
@@ -342,3 +342,52 @@ const controlPlane = Effect.fnUntraced(function* (): Effect.fn.Return<
 export const layer = Layer.effect(ControlPlane, controlPlane());
 
 export const make = controlPlane;
+
+const operations = {
+  projects: [
+    "createProject",
+    "getProject",
+    "updatePlan",
+    "createApp",
+    "getApp",
+    "listApps",
+    "createEnvironment",
+    "getEnvironment",
+    "listEnvironments",
+    "addDomain",
+    "listDomains",
+  ],
+  deployments: ["deploy", "rollback", "listDeployments"],
+  usage: ["checkPlanLimit", "recordUsage", "usageTotals", "usageRecords", "invoicePreview"],
+  secrets: ["addSecretRef", "listSecretRefs"],
+} as const satisfies Record<string, ReadonlyArray<keyof ControlPlane["Service"]>>;
+
+/** The project, app, environment, and domain lifecycle. */
+export type Projects = Pick<ControlPlane["Service"], (typeof operations.projects)[number]>;
+
+/** Shipping a version and rolling an environment back to an earlier one. */
+export type Deployments = Pick<ControlPlane["Service"], (typeof operations.deployments)[number]>;
+
+/** Plan limits, usage records, and the provider-neutral invoice preview. */
+export type Usage = Pick<ControlPlane["Service"], (typeof operations.usage)[number]>;
+
+/** Secret references, exposed only as redacted views. */
+export type Secrets = Pick<ControlPlane["Service"], (typeof operations.secrets)[number]>;
+
+/** The control plane split by job, so each caller receives only what it needs. */
+export interface ControlPlaneProjections {
+  readonly projects: Projects;
+  readonly deployments: Deployments;
+  readonly usage: Usage;
+  readonly secrets: Secrets;
+}
+
+/** Narrows a control plane to per-job views that delegate to the same service. */
+export const projectControlPlane = (
+  controlPlane: ControlPlane["Service"],
+): ControlPlaneProjections => ({
+  projects: Struct.pick(controlPlane, operations.projects),
+  deployments: Struct.pick(controlPlane, operations.deployments),
+  usage: Struct.pick(controlPlane, operations.usage),
+  secrets: Struct.pick(controlPlane, operations.secrets),
+});

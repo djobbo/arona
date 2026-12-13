@@ -1,12 +1,11 @@
 import {
   CodedErrorFields,
-  mountBotMessage,
-  paintMessageSnapshot,
+  mountPlatformMessage,
   type AnyComponent,
   type MessageMountError,
   type MessageTargetError,
 } from "@arona/core";
-import { Renderer, type View } from "effect/ui";
+import type { View } from "effect/ui";
 import { Effect, Layer, Option, Schema, type Layer as LayerType } from "effect";
 import { createCapture, create as createHost, GoogleChatHost } from "../host";
 import type { GoogleChatMessageRoot } from "../host/root";
@@ -82,42 +81,30 @@ export const mountMessage = <
     const transport = yield* transportOf();
     const target = makeGoogleChatMessageTarget(transport, ref, options);
     const host = createHost(target);
-    const base = GoogleChatHost.layerFrom(host).pipe(
-      Layer.provideMerge(MessageTarget.layerFrom(target)),
-    );
-    const layer = options.layer === undefined ? base : Layer.merge(base, options.layer);
-    const paint =
-      options.layer !== undefined && options.paintLayer === undefined
-        ? undefined
-        : (state: (path: string) => Renderer.Recorded | undefined) =>
-            paintMessageSnapshot({
-              component,
-              props,
-              state,
-              capture: createCapture(),
-              layerFor: (capture) =>
-                options.paintLayer === undefined
-                  ? GoogleChatHost.layerFrom(capture)
-                  : Layer.merge(GoogleChatHost.layerFrom(capture), options.paintLayer),
-              target,
-              session: host.session,
-            });
 
-    return yield* mountBotMessage<
+    return yield* mountPlatformMessage<
       GoogleChatHost,
       GoogleChatMessage,
       GoogleChatMessagePayload,
       GoogleChatActionPayload,
       Props,
       LayerR,
-      LayerE
+      LayerE,
+      GoogleChatHost
     >({
       component,
       props,
       host,
       target,
       container: host.container,
-      layer,
+      baseLayer: GoogleChatHost.layerFrom(host).pipe(
+        Layer.provideMerge(MessageTarget.layerFrom(target)),
+      ),
+      layer: options.layer,
+      createCapture,
+      captureLayer: GoogleChatHost.layerFrom,
+      paintLayer: options.paintLayer,
+      paintSession: host.session,
       onInteraction: (payload) =>
         host.dispatchInteraction(payload).pipe(
           Effect.asVoid,
@@ -126,7 +113,6 @@ export const mountMessage = <
           ),
         ),
       renderOptions: options,
-      ...(paint === undefined ? {} : { paint }),
     });
   });
 

@@ -3,13 +3,14 @@ import {
   BotHost as BaseBotHost,
   TelemetrySpans,
   fingerprintNodes,
+  hostLayer,
+  hostLayerFrom,
   sendTargetError,
   withSpan,
 } from "@arona/core";
 import { Effect } from "effect";
 import { Renderer } from "effect/ui";
 import { DiscordInteractionKind, discordInteractionKind, type DiscordInteraction } from "../model";
-import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import type { DiscordMessageError } from "../errors";
 import { type DiscordNode } from "../node";
@@ -303,19 +304,17 @@ export class DiscordHost extends BaseBotHost {
   static layer(
     options: DiscordHostLayerOptions,
   ): Layer.Layer<Host | Renderer.Renderer, never, MessageTarget> {
-    return Layer.effectContext(
-      Effect.gen(function* () {
-        const target = yield* MessageTarget;
-        const host = create(target, options);
-        const context = yield* Effect.context();
-        return Context.add(Context.add(context, Host, host), Renderer.Renderer, { host });
-      }),
-    );
+    return hostLayer({
+      hostTag: Host,
+      targetTag: MessageTarget,
+      create,
+      hostOptions: options,
+    });
   }
 
   /** Provides an existing host instance and the renderer. */
   static layerFrom(host: DiscordHost): Layer.Layer<Host | Renderer.Renderer> {
-    return Layer.merge(Layer.succeed(Host, host), Renderer.layer(host));
+    return hostLayerFrom(Host, host);
   }
 }
 

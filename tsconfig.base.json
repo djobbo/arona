@@ -22,7 +22,7 @@
       "@arona/cli": ["./packages/cli/src/index.ts"],
       "@arona/core": ["./packages/core/src/index.ts"],
       "@arona/core/node": ["./packages/core/src/session/node.ts"],
-      "@arona/core/vite": ["./packages/core/src/vite/index.ts"],
+      "@arona/plugin-vite": ["./packages/plugin-vite/src/index.ts"],
       "@arona/devtools": ["./packages/devtools/src/index.ts"],
       "@arona/devtools/node": ["./packages/devtools/src/node/index.ts"],
       "@arona/monetization": ["./packages/monetization/src/index.ts"],

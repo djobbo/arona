@@ -1,4 +1,4 @@
-import { Context, DateTime, Effect, Layer, Option } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Struct } from "effect";
 import { Digest } from "effect/crypto";
 import { checkCompatibility, type CompatibilityReport, type HostVersions } from "./compatibility";
 import {
@@ -308,6 +308,41 @@ export interface MarketplaceShape {
 export class Marketplace extends Context.Service<Marketplace, MarketplaceShape>()(
   "@arona/marketplace/Marketplace",
 ) {}
+
+const operations = {
+  catalog: ["publish", "find", "versions", "resolve"],
+  search: ["search"],
+  install: ["plan"],
+  revenue: ["revenue"],
+} as const satisfies Record<string, ReadonlyArray<keyof MarketplaceShape>>;
+
+/** Publishing and version reads: the registry's catalog of releases. */
+export type Catalog = Pick<MarketplaceShape, (typeof operations.catalog)[number]>;
+
+/** Free-text and facet search over the latest release of each package. */
+export type Search = Pick<MarketplaceShape, (typeof operations.search)[number]>;
+
+/** Dry-run install planning, including dependencies, compatibility, and charges. */
+export type Install = Pick<MarketplaceShape, (typeof operations.install)[number]>;
+
+/** Revenue splits for one release. */
+export type Revenue = Pick<MarketplaceShape, (typeof operations.revenue)[number]>;
+
+/** The registry split by job, so each caller receives only what it needs. */
+export interface MarketplaceProjections {
+  readonly catalog: Catalog;
+  readonly search: Search;
+  readonly install: Install;
+  readonly revenue: Revenue;
+}
+
+/** Narrows a marketplace to per-job views that delegate to the same service. */
+export const projectMarketplace = (marketplace: MarketplaceShape): MarketplaceProjections => ({
+  catalog: Struct.pick(marketplace, operations.catalog),
+  search: Struct.pick(marketplace, operations.search),
+  install: Struct.pick(marketplace, operations.install),
+  revenue: Struct.pick(marketplace, operations.revenue),
+});
 
 const makeService = (
   options: PublishOptions,

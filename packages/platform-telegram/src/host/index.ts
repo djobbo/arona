@@ -1,6 +1,8 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
 import {
   BotHost as BaseBotHost,
+  hostLayer,
+  hostLayerFrom,
   sendTargetError,
   type BotNode,
   TelemetrySpans,
@@ -8,7 +10,6 @@ import {
 } from "@arona/core";
 import { Effect, Result } from "effect";
 import { Renderer } from "effect/ui";
-import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import { SecureRandom } from "effect/crypto";
 import { encodeCallbackData } from "../serialize/callback-data";
@@ -167,19 +168,17 @@ export class TelegramHost extends BaseBotHost {
   static layer(
     options: TelegramHostLayerOptions = {},
   ): Layer.Layer<Host | Renderer.Renderer, never, MessageTarget> {
-    return Layer.effectContext(
-      Effect.gen(function* () {
-        const target = yield* MessageTarget;
-        const host = create(target, options);
-        const context = yield* Effect.context();
-        return Context.add(Context.add(context, Host, host), Renderer.Renderer, { host });
-      }),
-    );
+    return hostLayer({
+      hostTag: Host,
+      targetTag: MessageTarget,
+      create,
+      hostOptions: options,
+    });
   }
 
   /** Provides an existing host instance and the renderer. */
   static layerFrom(host: TelegramHost): Layer.Layer<Host | Renderer.Renderer> {
-    return Layer.merge(Layer.succeed(Host, host), Renderer.layer(host));
+    return hostLayerFrom(Host, host);
   }
 }
 

@@ -4,6 +4,8 @@ import {
   MessageRepair,
   makeBotMessageTarget,
   messageTargetError,
+  targetLayer,
+  targetLayerFrom,
   type BotMessageTarget,
 } from "@arona/core";
 import { Effect } from "effect";
@@ -101,17 +103,14 @@ export class MessageTarget extends Context.Service<MessageTarget, TeamsMessageTa
   static readonly layer = (
     reference: TeamsConversationReference,
   ): Layer.Layer<MessageTarget, never, TeamsTransport> =>
-    Layer.effect(
+    targetLayer(
       MessageTarget,
       Effect.gen(function* () {
         const transport = yield* TeamsTransport;
-        return yield* Effect.acquireRelease(
-          Effect.sync(() => makeTeamsMessageTarget(transport, reference)),
-          (target) => Effect.sync(() => target.close()),
-        );
+        return makeTeamsMessageTarget(transport, reference);
       }),
     );
 
   static readonly layerFrom = (target: TeamsMessageTarget): Layer.Layer<MessageTarget> =>
-    Layer.succeed(MessageTarget, target);
+    targetLayerFrom(MessageTarget, target);
 }

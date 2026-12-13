@@ -4,6 +4,7 @@ import {
   Deferred,
   Effect,
   Exit,
+  Layer,
   Option,
   Predicate,
   type Layer as LayerType,
@@ -25,7 +26,7 @@ import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry"
 import { CodedErrorFields } from "../error";
 import type { AnyComponent } from "../component";
 import type { HostSession } from "../host";
-import type { TimersShape } from "./timers";
+import { bindMessageTimers, scheduleTimers, type TimerOptions, type TimersShape } from "./timers";
 
 /** The renderer could not be mounted or its first target message failed. */
 export class MessageMountError extends Schema.TaggedError<
@@ -318,4 +319,131 @@ export const mountBotMessage = <Host, Message, Snapshot, Interaction, Props, R =
 
       return { message, root };
     }).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))));
+  });
+
+/** The commit surface durable timers need from their host. */
+export interface TimerHost {
+  readonly commits: number;
+  waitForCommit(after: number, timeoutMs?: number): Effect.Effect<void>;
+}
+
+export interface MountPlatformMessageOptions<
+  Host extends TimerHost,
+  Message,
+  Snapshot,
+  Interaction,
+  Props,
+  R = never,
+  E = never,
+  Capture extends SnapshotCapture<Snapshot> = SnapshotCapture<Snapshot>,
+> {
+  readonly component: AnyComponent;
+  readonly props: Props;
+  readonly host: Host;
+  readonly target: BotMessageTarget<Message, Snapshot>;
+  readonly container: unknown;
+  /** Host, target and timer services the live mount provides. */
+  readonly baseLayer: LayerType.Layer<any, never, never>;
+  /**
+   * Application services for the component tree. The component's provided
+   * services are erased through `AnyComponent`, so the mount treats this layer
+   * as opaque and only forwards its requirements and errors.
+   */
+  readonly layer?: LayerType.Layer<never, E, R> | undefined;
+  /** A fresh host for each historical copy, which must not share live nodes. */
+  readonly createCapture: () => Capture;
+  /** The services a historical capture host needs; paint provides no app layer. */
+  readonly captureLayer: (capture: NoInfer<Capture>) => LayerType.Layer<any, never, never>;
+  /** Extra services a frozen copy needs when the live mount has an app layer. */
+  readonly paintLayer?: LayerType.Layer<never, never, never> | undefined;
+  /** The session the capture host stamps on generated interaction ids. */
+  readonly paintSession?: HostSession | null | undefined;
+  readonly onInteraction: (
+    interaction: Interaction,
+    root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
+  ) => Effect.Effect<void>;
+  readonly renderOptions: MessageRenderOptions;
+  readonly state?: Renderer.State | undefined;
+  readonly session?: RootSession | undefined;
+  /** Timers available to the mounted component. */
+  readonly timers?: TimersShape | undefined;
+  /**
+   * Binds and schedules `timers` after the root exists. Session mounts bind
+   * their own timer dispatch and therefore leave this off.
+   */
+  readonly bindTimers?: boolean | undefined;
+  /** Declarations scheduled when `bindTimers` is on. */
+  readonly timerDeclarations?: ReadonlyArray<TimerOptions<unknown>> | undefined;
+}
+
+/**
+ * Mounts a platform message with the shared paint and timer lifecycle.
+ *
+ * Platforms choose their host, target and services; this keeps the rules they
+ * must all follow in one place: paint is unavailable when an application layer
+ * is supplied without a self-contained paint layer, and durable timers bind
+ * after the root exists.
+ */
+export const mountPlatformMessage = <
+  Host extends TimerHost,
+  Message,
+  Snapshot,
+  Interaction,
+  Props,
+  R = never,
+  E = never,
+  Capture extends SnapshotCapture<Snapshot> = SnapshotCapture<Snapshot>,
+>(
+  options: MountPlatformMessageOptions<Host, Message, Snapshot, Interaction, Props, R, E, Capture>,
+): Effect.Effect<
+  {
+    readonly message: Message;
+    readonly root: BotMessageRoot<Host, Message, Snapshot, Interaction>;
+  },
+  MessageTargetError | MessageMountError | E,
+  R
+> =>
+  Effect.gen(function* () {
+    const layer =
+      options.layer === undefined
+        ? options.baseLayer
+        : Layer.merge(options.baseLayer, options.layer);
+    const paint =
+      options.layer !== undefined && options.paintLayer === undefined
+        ? undefined
+        : (state: (path: string) => Renderer.Recorded | undefined) =>
+            paintMessageSnapshot({
+              component: options.component,
+              props: options.props,
+              state,
+              capture: options.createCapture(),
+              layerFor: (capture) =>
+                options.paintLayer === undefined
+                  ? options.captureLayer(capture)
+                  : Layer.merge(options.captureLayer(capture), options.paintLayer),
+              target: options.target,
+              session: options.paintSession,
+            });
+
+    const mounted = yield* mountBotMessage<Host, Message, Snapshot, Interaction, Props, R, E>({
+      component: options.component,
+      props: options.props,
+      host: options.host,
+      target: options.target,
+      container: options.container,
+      layer,
+      onInteraction: options.onInteraction,
+      renderOptions: options.renderOptions,
+      ...(options.timers === undefined ? {} : { timers: options.timers }),
+      ...(options.state === undefined ? {} : { state: options.state }),
+      ...(options.session === undefined ? {} : { session: options.session }),
+      ...(paint === undefined ? {} : { paint }),
+    });
+
+    if (options.bindTimers === true && options.timers !== undefined) {
+      yield* bindMessageTimers(options.timers, mounted.root, options.host);
+      yield* scheduleTimers(options.timers, mounted.root, options.timerDeclarations);
+    }
+
+    return mounted;
   });

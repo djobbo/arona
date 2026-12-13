@@ -1,16 +1,13 @@
 import {
-  bindMessageTimers,
   CodedErrorFields,
   makeTimers,
-  mountBotMessage,
-  paintMessageSnapshot,
-  scheduleTimers,
+  mountPlatformMessage,
   TimersLayer,
   type AnyComponent,
   type MessageMountError,
   type MessageTargetError,
 } from "@arona/core";
-import { Renderer, type View } from "effect/ui";
+import type { View } from "effect/ui";
 import { Clock, Effect, Layer, Option, Schema, type Layer as LayerType } from "effect";
 import { createCapture, create as createHost, SlackHost, SlackHostError } from "../host";
 import type { SlackMessageRoot } from "../host/root";
@@ -108,43 +105,31 @@ export const mountMessage = <
       },
     });
     const timers = makeTimers({ origin: yield* Clock.currentTimeMillis });
-    const base = Layer.merge(
-      SlackHost.layerFrom(host).pipe(Layer.provideMerge(MessageTarget.layerFrom(target))),
-      TimersLayer(timers),
-    );
-    const layer = options.layer === undefined ? base : Layer.merge(base, options.layer);
-    const paint =
-      options.layer !== undefined && options.paintLayer === undefined
-        ? undefined
-        : (state: (path: string) => Renderer.Recorded | undefined) =>
-            paintMessageSnapshot({
-              component,
-              props,
-              state,
-              capture: createCapture(),
-              layerFor: (capture) =>
-                options.paintLayer === undefined
-                  ? SlackHost.layerFrom(capture)
-                  : Layer.merge(SlackHost.layerFrom(capture), options.paintLayer),
-              target,
-              session: host.session,
-            });
 
-    const mounted = yield* mountBotMessage<
+    return yield* mountPlatformMessage<
       SlackHost,
       SlackMessage,
       ReadonlyArray<SlackBlock>,
       SlackInteractionPayload,
       Props,
       LayerR,
-      LayerE
+      LayerE,
+      SlackHost
     >({
       component,
       props,
       host,
       target,
       container: host.container,
-      layer,
+      baseLayer: Layer.merge(
+        SlackHost.layerFrom(host).pipe(Layer.provideMerge(MessageTarget.layerFrom(target))),
+        TimersLayer(timers),
+      ),
+      layer: options.layer,
+      createCapture,
+      captureLayer: SlackHost.layerFrom,
+      paintLayer: options.paintLayer,
+      paintSession: host.session,
       onInteraction: (payload) =>
         host.dispatchInteraction(payload).pipe(
           Effect.asVoid,
@@ -152,12 +137,9 @@ export const mountMessage = <
         ),
       renderOptions: options,
       timers,
-      ...(paint === undefined ? {} : { paint }),
+      bindTimers: true,
+      timerDeclarations: options.timers,
     });
-
-    yield* bindMessageTimers(timers, mounted.root, host);
-    yield* scheduleTimers(timers, mounted.root, options.timers);
-    return mounted;
   });
 
 /**

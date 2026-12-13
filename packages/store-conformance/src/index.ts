@@ -22,7 +22,10 @@ import { describe, expect, it } from "@effect/vitest";
  * a test file. The kit checks the lifecycle contract, bounded pagination and
  * sweeping, and then runs a differential property test against the in-memory
  * reference store: the adapter must return the same value or the same error
- * for every operation sequence a bot can send.
+ * for every operation sequence a bot can send. A backend that ships two
+ * storage shapes calls {@link describeStoreConformanceAgainst} instead, so
+ * each shape gets the shared checks and one differential test compares them
+ * all against the same reference.
  *
  * The kit is Effect-native. It never starts a promise or a manual scope; every
  * probe is an `Effect`, and `it.effect` owns the test scope, so an adapter's
@@ -30,8 +33,11 @@ import { describe, expect, it } from "@effect/vitest";
  */
 
 /** A store under test and the hook that clears it between property runs. */
-export interface StoreUnderTest<E = never> {
-  readonly store: StrongMessageSessionStore;
+export interface StoreUnderTest<
+  E = never,
+  S extends MessageSessionStoreShape = StrongMessageSessionStore,
+> {
+  readonly store: S;
   /**
    * Removes every session. Durable stores need this between property runs; an
    * in-memory store can omit it. When omitted, the differential test reopens
@@ -48,6 +54,36 @@ export interface StoreConformanceOptions<E = never> {
    * advance time; every store call must read it at call time.
    */
   readonly open: (clock: () => number) => Effect.Effect<StoreUnderTest<E>, E, Scope.Scope>;
+  /** Deterministic sequence count for the differential test. Defaults to 60. */
+  readonly numRuns?: number | undefined;
+  /** fast-check seed for the differential test. Defaults to 42. */
+  readonly seed?: number | undefined;
+}
+
+/**
+ * One store in a multi-candidate suite.
+ *
+ * A backend that ships two storage shapes (D1 for strong writes, KV for
+ * eventual reads) proves both against the same in-memory reference in one
+ * suite. A candidate may be an eventual store; the differential always starts
+ * from the strongly consistent `MemoryStore`.
+ */
+export interface StoreConformanceCandidate<E = never> {
+  /** Distinguishes this store in test titles and divergence messages. */
+  readonly label?: string | undefined;
+  readonly open: (
+    clock: () => number,
+  ) => Effect.Effect<StoreUnderTest<E, MessageSessionStoreShape>, E, Scope.Scope>;
+}
+
+/** How an adapter provides several stores to the kit. */
+export interface StoreConformanceAgainstOptions<E = never> {
+  /**
+   * The stores compared in this suite. Every candidate gets its own lifecycle,
+   * paging and wall-clock checks; the differential test runs all of them
+   * against one `MemoryStore`.
+   */
+  readonly candidates: ReadonlyArray<StoreConformanceCandidate<E>>;
   /** Deterministic sequence count for the differential test. Defaults to 60. */
   readonly numRuns?: number | undefined;
   /** fast-check seed for the differential test. Defaults to 42. */
@@ -105,6 +141,39 @@ const timerLedger: ReadonlyArray<TimerRecord> = [
 const normOption = (value: Option.Option<MessageSession>) =>
   Option.isNone(value) ? null : normSession(value.value);
 
+interface OpenedStore<E> {
+  readonly name: string;
+  readonly store: MessageSessionStoreShape;
+  readonly reset?: Effect.Effect<void, E> | undefined;
+}
+
+type NamedStore = readonly [name: string, store: MessageSessionStoreShape];
+
+/** Opens every candidate in one scope, keeping the order it was declared in. */
+const openCandidates = <E>(
+  candidates: ReadonlyArray<StoreConformanceCandidate<E>>,
+  clock: () => number,
+): Effect.Effect<ReadonlyArray<OpenedStore<E>>, E, Scope.Scope> =>
+  Effect.forEach(
+    candidates,
+    (candidate) =>
+      candidate.open(clock).pipe(
+        Effect.map((underTest) => ({
+          name: candidate.label ?? "adapter",
+          store: underTest.store,
+          reset: underTest.reset,
+        })),
+      ),
+    { concurrency: 1 },
+  );
+
+const namedStores = <E>(candidates: ReadonlyArray<OpenedStore<E>>): ReadonlyArray<NamedStore> =>
+  candidates.map((candidate) => [candidate.name, candidate.store] as const);
+
+/** Picks the next page size so a walk is not tuned to one full page. */
+const rotatingLimit = (limits: ReadonlyArray<number>, page: number): number =>
+  limits[page % limits.length] ?? 1;
+
 /** The lifecycle every store must support. */
 export const sessionStoreLifecycle = (
   store: MessageSessionStoreShape,
@@ -148,6 +217,16 @@ export const sessionStoreLifecycle = (
     const byMessage = yield* store.findByMessage("message-1");
     expect(Option.getOrUndefined(byMessage)).toBe(id);
 
+    // A second attach reindexes the message pointer: the old id must stop
+    // resolving once the record names the new one.
+    const reattached = yield* store.attachMessage(id, {
+      id: "message-2",
+      channelId: "channel-1",
+    });
+    expect(reattached.message?.id).toBe("message-2");
+    expect(Option.isNone(yield* store.findByMessage("message-1"))).toBe(true);
+    expect(Option.getOrUndefined(yield* store.findByMessage("message-2"))).toBe(id);
+
     expect((yield* store.listActive({ limit: 10 })).sessions.length).toBe(1);
 
     expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);
@@ -188,7 +267,12 @@ export const sessionStoreLifecycle = (
     yield* store.release(id, "owner-b");
 
     yield* store.close(id);
-    expect(Option.getOrUndefined(yield* store.get(id))?.status).toBe("closed");
+    const closed = Option.getOrUndefined(yield* store.get(id));
+    expect(closed?.status).toBe("closed");
+
+    // Closing an already-closed record is a no-op, not a second version bump.
+    yield* store.close(id);
+    expect(Option.getOrUndefined(yield* store.get(id))?.version).toBe(closed?.version);
 
     expect((yield* store.sweep(1_000, { limit: 10 })).removed).toBe(1);
     expect(Option.isNone(yield* store.get(id))).toBe(true);
@@ -215,33 +299,45 @@ export const sessionStorePaging = (
 
     for (const id of ["a", "b", "c"]) yield* store.close(id);
 
+    // Change the page size on every request: a sweep must remove each closed
+    // record exactly once, whatever a page happens to hold.
+    const sweepLimits = [1, 3, 2];
     let cursor: string | undefined;
     let removed = 0;
+    let sweepPage = 0;
     do {
       const page = yield* store.sweep(1_000, {
-        limit: 2,
+        limit: rotatingLimit(sweepLimits, sweepPage),
         ...(cursor === undefined ? {} : { cursor }),
       });
       removed += page.removed;
       cursor = page.cursor;
+      sweepPage += 1;
     } while (cursor !== undefined);
 
     expect(removed).toBe(3);
+    expect((yield* store.listActive({ limit: 10 })).sessions.map((entry) => entry.id)).toEqual([
+      "d",
+      "e",
+    ]);
 
-    // A closed record can sit anywhere in the scan. Walking every page must
-    // still see each active session exactly once, regardless of page fullness.
+    // A closed record can sit anywhere in the scan. Walking every page with a
+    // changing size must still see each active session exactly once.
     for (const id of ["a0", "a1", "a2"]) yield* store.create(fixture(id, 1));
     yield* store.close("a1");
 
+    const listLimits = [3, 1, 2];
     const seen: Array<string> = [];
     let walk: string | undefined;
+    let walkPage = 0;
     do {
       const page = yield* store.listActive({
-        limit: 2,
+        limit: rotatingLimit(listLimits, walkPage),
         ...(walk === undefined ? {} : { cursor: walk }),
       });
       seen.push(...page.sessions.map((entry) => entry.id));
       walk = page.cursor;
+      walkPage += 1;
     } while (walk !== undefined);
     expect(new Set(seen)).toEqual(new Set(["a0", "a2", "d", "e"]));
     expect(seen).toHaveLength(new Set(seen).size);
@@ -261,7 +357,7 @@ type Op = Data.TaggedEnum<{
     readonly leaseOwner?: string | undefined;
   };
   setState: { readonly id: string; readonly expected: number; readonly n: number };
-  attach: { readonly id: string };
+  attach: { readonly id: string; readonly variant: number };
   acquire: { readonly id: string; readonly owner: string; readonly ttl: number };
   renew: { readonly id: string; readonly owner: string; readonly ttl: number };
   acquireOrRenew: { readonly id: string; readonly owner: string; readonly ttl: number };
@@ -276,8 +372,12 @@ type Op = Data.TaggedEnum<{
 const Op = Data.taggedEnum<Op>();
 
 const ids = fc.constantFrom("a", "b", "c");
+const variants = fc.constantFrom(0, 1);
 const owners = fc.constantFrom("alice", "bob");
 const ttl = fc.integer({ min: 0, max: 20 });
+
+/** A platform message belongs to one session, so its id names the owner. */
+const messageIdOf = (id: string, variant: number): string => `m-${id}-${variant}`;
 
 const opArb: fc.Arbitrary<Op> = fc.oneof(
   fc
@@ -298,7 +398,7 @@ const opArb: fc.Arbitrary<Op> = fc.oneof(
   fc
     .record({ id: ids, expected: fc.nat({ max: 6 }), n: fc.integer({ min: 0, max: 5 }) })
     .map(Op.setState),
-  fc.record({ id: ids }).map(Op.attach),
+  fc.record({ id: ids, variant: variants }).map(Op.attach),
   fc.record({ id: ids, owner: owners, ttl }).map(Op.acquire),
   fc.record({ id: ids, owner: owners, ttl }).map(Op.renew),
   fc.record({ id: ids, owner: owners, ttl }).map(Op.acquireOrRenew),
@@ -307,10 +407,14 @@ const opArb: fc.Arbitrary<Op> = fc.oneof(
   fc.constant(Op.sweep()),
   fc.record({ ms: fc.integer({ min: 0, max: 15 }) }).map(Op.advance),
   fc.constant(Op.listActive()),
-  fc.record({ messageId: fc.constantFrom("m-a", "m-b", "m-c") }).map(Op.findByMessage),
+  fc
+    .record({ id: ids, variant: variants })
+    .map((op) => Op.findByMessage({ messageId: messageIdOf(op.id, op.variant) })),
 );
 
-const sequenceArb: fc.Arbitrary<ReadonlyArray<Op>> = fc.array(opArb, { maxLength: 50 });
+const sequenceArb: fc.Arbitrary<ReadonlyArray<Op>> = fc
+  .integer({ min: 0, max: 50 })
+  .chain((length) => fc.array(opArb, { minLength: length, maxLength: length }));
 
 const timedFixture = (id: string, now: number, ttl: number | undefined): MessageSession => ({
   ...fixture(id, now, ttl === undefined ? undefined : now + ttl),
@@ -336,7 +440,20 @@ const eventOf = (op: Op, now: number, store: MessageSessionStoreShape) =>
       store
         .setState(op.id, op.expected, { [`/${op.id}`]: { n: op.n } })
         .pipe(Effect.map(normSession)),
-    attach: (op) => store.attachMessage(op.id, { id: `m-${op.id}` }).pipe(Effect.map(normSession)),
+    attach: (op) =>
+      Effect.gen(function* () {
+        const session = yield* store.attachMessage(op.id, { id: messageIdOf(op.id, op.variant) });
+        // Observe both index entries after every attach, so a store that keeps
+        // the previous pointer diverges on the very next attach rather than
+        // waiting for a lucky later lookup.
+        const current = yield* store.findByMessage(messageIdOf(op.id, op.variant));
+        const previous = yield* store.findByMessage(messageIdOf(op.id, 1 - op.variant));
+        return {
+          session: normSession(session),
+          current: Option.getOrNull(current),
+          previous: Option.getOrNull(previous),
+        };
+      }),
     acquire: (op) => store.acquire(op.id, op.owner, op.ttl),
     renew: (op) => store.renew(op.id, op.owner, op.ttl),
     acquireOrRenew: (op) =>
@@ -366,15 +483,12 @@ const eventOf = (op: Op, now: number, store: MessageSessionStoreShape) =>
 const runSequence = (
   ops: ReadonlyArray<Op>,
   clock: { now: number },
-  store: StrongMessageSessionStore,
+  candidates: ReadonlyArray<NamedStore>,
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
     clock.now = 1_000;
     const memory = yield* MemoryStore.make(() => clock.now);
-    const stores: ReadonlyArray<readonly [string, MessageSessionStoreShape]> = [
-      ["memory", memory],
-      ["adapter", store],
-    ];
+    const stores: ReadonlyArray<NamedStore> = [["memory", memory], ...candidates];
 
     for (const op of ops) {
       const results = yield* Effect.forEach(
@@ -399,7 +513,9 @@ const runSequence = (
       const outcomes = yield* Effect.forEach(
         stores,
         ([storeName, candidate]) =>
-          capture(candidate.get(id)).pipe(Effect.map((outcome) => [storeName, outcome] as const)),
+          capture(candidate.get(id).pipe(Effect.map(normOption))).pipe(
+            Effect.map((outcome) => [storeName, outcome] as const),
+          ),
         { concurrency: 1 },
       );
       const baseline = outcomes[0]?.[1];
@@ -413,7 +529,7 @@ const runSequence = (
   });
 
 const differential = <E>(
-  options: StoreConformanceOptions<E>,
+  options: StoreConformanceAgainstOptions<E>,
   clock: { now: number },
 ): Effect.Effect<void, E, Scope.Scope> =>
   Effect.gen(function* () {
@@ -422,30 +538,102 @@ const differential = <E>(
       seed: options.seed ?? 42,
     });
 
-    // One store serves the whole property test when it can reset in place.
-    // Otherwise reopen it for each sequence, which keeps an in-memory store
-    // correct without inventing a delete-all operation.
-    const first = yield* options.open(() => clock.now);
-    const reset = first.reset;
-    if (reset !== undefined) {
+    // Every candidate that can reset in place serves the whole property test.
+    // Otherwise reopen the whole set for each sequence, which keeps an
+    // in-memory store correct without inventing a delete-all operation.
+    const first = yield* openCandidates(options.candidates, () => clock.now);
+    const resettable = first.every((candidate) => candidate.reset !== undefined);
+    if (resettable) {
       for (const ops of sequences) {
-        yield* reset;
-        yield* runSequence(ops, clock, first.store);
+        yield* Effect.forEach(first, (candidate) => candidate.reset ?? Effect.void, {
+          discard: true,
+        });
+        yield* runSequence(ops, clock, namedStores(first));
       }
       return;
     }
 
     const head = sequences[0];
-    if (head !== undefined) yield* runSequence(head, clock, first.store);
+    if (head !== undefined) yield* runSequence(head, clock, namedStores(first));
     for (const ops of sequences.slice(1)) {
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const reopened = yield* options.open(() => clock.now);
-          yield* runSequence(ops, clock, reopened.store);
+          const reopened = yield* openCandidates(options.candidates, () => clock.now);
+          yield* runSequence(ops, clock, namedStores(reopened));
         }),
       );
     }
   });
+
+const suffixOf = <E>(candidate: StoreConformanceCandidate<E>): string =>
+  candidate.label === undefined ? "" : ` on ${candidate.label}`;
+
+/**
+ * Registers the conformance suite for several stores under `name`.
+ *
+ * ```ts
+ * describeStoreConformanceAgainst("@arona/store-cloudflare", {
+ *   candidates: [
+ *     { label: "d1", open: (clock) => openD1(clock) },
+ *     { label: "kv", open: (clock) => Effect.succeed({ store: makeKV(new MemoryKV(), clock) }) },
+ *   ],
+ * });
+ * ```
+ *
+ * Each candidate gets its own lifecycle, paging and wall-clock checks, and one
+ * differential test compares every candidate against a single `MemoryStore`.
+ */
+export const describeStoreConformanceAgainst = <E = never>(
+  name: string,
+  options: StoreConformanceAgainstOptions<E>,
+): void => {
+  describe(name, () => {
+    for (const candidate of options.candidates) {
+      const suffix = suffixOf(candidate);
+
+      it.effect(`runs the session lifecycle${suffix}`, () =>
+        Effect.gen(function* () {
+          const underTest = yield* candidate.open(() => 1_000);
+          yield* sessionStoreLifecycle(underTest.store);
+        }),
+      );
+
+      it.effect(`pages active sessions and sweeps in bounded batches${suffix}`, () =>
+        Effect.gen(function* () {
+          const underTest = yield* candidate.open(() => 1_000);
+          yield* sessionStorePaging(underTest.store);
+        }),
+      );
+
+      it.effect(`round-trips wall-clock timestamps${suffix}`, () =>
+        Effect.gen(function* () {
+          const underTest = yield* candidate.open(() => Date.now());
+          const store = underTest.store;
+          // Production clocks are epoch milliseconds, not small integers.
+          // This keeps the wide-integer driver path covered.
+          const now = Date.now();
+          yield* store.create(fixture("wall-clock", now));
+          const found = yield* store.get("wall-clock");
+          expect(Option.getOrUndefined(found)?.createdAt).toBe(now);
+
+          expect(yield* store.acquire("wall-clock", "wall-clock-owner", 60_000)).toBe(true);
+          expect(yield* store.renew("wall-clock", "wall-clock-owner", 60_000)).toBe(true);
+          yield* store.release("wall-clock", "wall-clock-owner");
+
+          yield* store.close("wall-clock");
+          expect((yield* store.sweep(now + 1_000, { limit: 10 })).removed).toBe(1);
+        }),
+      );
+    }
+
+    it.effect("agrees with the in-memory reference for every operation sequence", () =>
+      Effect.gen(function* () {
+        const clock = { now: 1_000 };
+        yield* differential(options, clock);
+      }),
+    );
+  });
+};
 
 /**
  * Registers the conformance suite under `name`.
@@ -462,47 +650,9 @@ const differential = <E>(
 export const describeStoreConformance = <E = never>(
   name: string,
   options: StoreConformanceOptions<E>,
-): void => {
-  describe(name, () => {
-    it.effect("runs the session lifecycle", () =>
-      Effect.gen(function* () {
-        const underTest = yield* options.open(() => 1_000);
-        yield* sessionStoreLifecycle(underTest.store);
-      }),
-    );
-
-    it.effect("pages active sessions and sweeps in bounded batches", () =>
-      Effect.gen(function* () {
-        const underTest = yield* options.open(() => 1_000);
-        yield* sessionStorePaging(underTest.store);
-      }),
-    );
-
-    it.effect("round-trips wall-clock timestamps", () =>
-      Effect.gen(function* () {
-        const underTest = yield* options.open(() => Date.now());
-        const store = underTest.store;
-        // Production clocks are epoch milliseconds, not small integers.
-        // This keeps the wide-integer driver path covered.
-        const now = Date.now();
-        yield* store.create(fixture("wall-clock", now));
-        const found = yield* store.get("wall-clock");
-        expect(Option.getOrUndefined(found)?.createdAt).toBe(now);
-
-        expect(yield* store.acquire("wall-clock", "wall-clock-owner", 60_000)).toBe(true);
-        expect(yield* store.renew("wall-clock", "wall-clock-owner", 60_000)).toBe(true);
-        yield* store.release("wall-clock", "wall-clock-owner");
-
-        yield* store.close("wall-clock");
-        expect((yield* store.sweep(now + 1_000, { limit: 10 })).removed).toBe(1);
-      }),
-    );
-
-    it.effect("agrees with the in-memory reference for every operation sequence", () =>
-      Effect.gen(function* () {
-        const clock = { now: 1_000 };
-        yield* differential(options, clock);
-      }),
-    );
+): void =>
+  describeStoreConformanceAgainst(name, {
+    candidates: [{ open: options.open }],
+    numRuns: options.numRuns,
+    seed: options.seed,
   });
-};

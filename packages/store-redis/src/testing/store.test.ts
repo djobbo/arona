@@ -199,44 +199,6 @@ describe("@arona/store-redis conformance", () => {
     }),
   );
 
-  it.effect("pages active sessions by id and sweeps in bounded batches", () =>
-    Effect.gen(function* () {
-      const clock = { now: 1_000 };
-      const { store } = yield* testStore(clock);
-      for (const id of ["a", "b", "c", "d", "e"]) yield* store.create(fixture(id));
-
-      const first = yield* store.listActive({ limit: 2 });
-      expect(first.sessions.map((entry) => entry.id)).toEqual(["a", "b"]);
-      expect(first.cursor).toBeDefined();
-
-      const second = yield* store.listActive({ limit: 2, cursor: first.cursor });
-      expect(second.sessions.map((entry) => entry.id)).toEqual(["c", "d"]);
-
-      const third = yield* store.listActive({ limit: 2, cursor: second.cursor });
-      expect(third.sessions.map((entry) => entry.id)).toEqual(["e"]);
-      expect(third.cursor).toBeUndefined();
-
-      for (const id of ["a", "b", "c"]) yield* store.close(id);
-
-      let cursor: string | undefined;
-      let removed = 0;
-      do {
-        const page = yield* store.sweep(1_000, {
-          limit: 2,
-          ...(cursor === undefined ? {} : { cursor }),
-        });
-        removed += page.removed;
-        cursor = page.cursor;
-      } while (cursor !== undefined);
-
-      expect(removed).toBe(3);
-      expect((yield* store.listActive({ limit: 10 })).sessions.map((entry) => entry.id)).toEqual([
-        "d",
-        "e",
-      ]);
-    }),
-  );
-
   it.effect("serializes concurrent writers on one version", () =>
     Effect.gen(function* () {
       const clock = { now: 1_000 };

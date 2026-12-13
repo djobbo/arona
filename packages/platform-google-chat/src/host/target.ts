@@ -4,6 +4,8 @@ import {
   MessageRepair,
   makeBotMessageTarget,
   messageTargetError,
+  targetLayer,
+  targetLayerFrom,
 } from "@arona/core";
 import { Effect } from "effect";
 import * as Context from "effect/Context";
@@ -91,17 +93,14 @@ export class MessageTarget extends Context.Service<MessageTarget, GoogleChatMess
     ref: GoogleChatMessageRef,
     options: MessageRenderOptions = {},
   ): Layer.Layer<MessageTarget, never, GoogleChatTransport> =>
-    Layer.effect(
+    targetLayer(
       MessageTarget,
       Effect.gen(function* () {
         const transport = yield* GoogleChatTransport;
-        return yield* Effect.acquireRelease(
-          Effect.sync(() => makeGoogleChatMessageTarget(transport, ref, options)),
-          (target) => Effect.sync(() => target.close()),
-        );
+        return makeGoogleChatMessageTarget(transport, ref, options);
       }),
     );
 
   static readonly layerFrom = (target: GoogleChatMessageTarget): Layer.Layer<MessageTarget> =>
-    Layer.succeed(MessageTarget, target);
+    targetLayerFrom(MessageTarget, target);
 }

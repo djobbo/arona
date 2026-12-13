@@ -117,8 +117,8 @@ vpr build
 Final gate on the merged tree:
 
 - `vpr check` — **0 errors**, 2,410 unstable-API warnings.
-- `vpr test` — **206 files passed, 2 skipped; 1,264 tests passed, 4 skipped**.
-- `vpr build` — **41/41 tasks successful**, 899 documentation pages.
+- `vpr test` — **213 files passed, 2 skipped; 1,310 tests passed, 4 skipped**.
+- `vpr build` — **42/42 tasks successful**, 899 documentation pages.
 - Package contract — **30 packages match 0.0.3**; audit passes.
 - Publish dry run — **29 public packages**, dependency-ordered, 0 failed;
   private `@arona/bench` is excluded.

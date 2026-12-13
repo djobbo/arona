@@ -155,40 +155,6 @@ const expiry = (store: MessageSessionStoreShape, clock: { now: number }) =>
     expect(Option.isNone(yield* store.get(id))).toBe(true);
   });
 
-const paging = (store: MessageSessionStoreShape, clock: { now: number }) =>
-  Effect.gen(function* () {
-    for (const id of ["a", "b", "c", "d", "e"]) yield* store.create(fixture(id, clock.now));
-
-    const first = yield* store.listActive({ limit: 2 });
-    expect(first.sessions.map((session) => session.id)).toEqual(["a", "b"]);
-    expect(first.cursor).toBeDefined();
-
-    const second = yield* store.listActive({ limit: 2, cursor: first.cursor });
-    expect(second.sessions.map((session) => session.id)).toEqual(["c", "d"]);
-    expect(second.cursor).toBeDefined();
-
-    const third = yield* store.listActive({ limit: 2, cursor: second.cursor });
-    expect(third.sessions.map((session) => session.id)).toEqual(["e"]);
-    expect(third.cursor).toBeUndefined();
-
-    for (const id of ["a", "b", "c"]) yield* store.close(id);
-
-    let cursor: string | undefined;
-    const removed: Array<string> = [];
-    do {
-      const page = yield* store.sweep(clock.now, {
-        limit: 2,
-        ...(cursor === undefined ? {} : { cursor }),
-      });
-      removed.push(...Array.from({ length: page.removed }, () => "x"));
-      cursor = page.cursor;
-    } while (cursor !== undefined);
-    expect(removed.length).toBe(3);
-
-    const remaining = yield* store.listActive({ limit: 10 });
-    expect(remaining.sessions.map((session) => session.id)).toEqual(["d", "e"]);
-  });
-
 const skipsInactiveIndexEntries = (store: MessageSessionStoreShape, clock: { now: number }) =>
   Effect.gen(function* () {
     yield* store.create(fixture("0-expired", clock.now, clock.now - 1));
@@ -258,10 +224,6 @@ describe("@arona/store-dynamodb", () => {
 
   it.effect("expires by timestamp and TTL", () =>
     withStore((store, clock) => expiry(store, clock)),
-  );
-
-  it.effect("pages the active-session index in id order", () =>
-    withStore((store, clock) => paging(store, clock)),
   );
 
   it.effect("skips expired and closed records while paging", () =>
