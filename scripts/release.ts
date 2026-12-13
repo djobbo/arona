@@ -2,6 +2,7 @@ import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Console, Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { auditWorkspace, formatFindings, loadWorkspace } from "./package-contract.ts";
 
 class ReleaseError extends Schema.TaggedError<ReleaseError, { readonly brand: unique symbol }>()(
   "ReleaseError",
@@ -236,6 +237,16 @@ const release = Effect.fnUntraced(function* (targetVersion: string, dryRun: bool
   }
 
   yield* Console.log(`Releasing ${currentVersion} -> ${targetVersion}`);
+
+  // A tag is immutable once pushed. Run the same contract the publish script
+  // enforces before creating one.
+  const workspace = yield* loadWorkspace(root);
+  const findings = auditWorkspace(workspace.packages, workspace.rootVersion);
+  if (findings.length > 0) {
+    return yield* new ReleaseError({
+      message: `The package contract failed:\n${formatFindings(findings)}`,
+    });
+  }
 
   yield* Console.log("Bumping package.json");
   yield* mutate(

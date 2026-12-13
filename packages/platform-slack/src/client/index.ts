@@ -491,7 +491,7 @@ export class AronaSlackClient extends Context.Service<
   static readonly layerFromTransport = (options: SlackClientOptions = {}) =>
     Layer.effectContext(
       Effect.gen(function* () {
-        const transport = yield* PushTransport<SlackSocketTransport>();
+        const transport = yield* PushTransport<SlackSocketTransport>("slack.socket");
         const base = yield* makeBase(transport, options);
         const client: AronaSlackSocketClientShape = {
           mode: "socket",
@@ -545,7 +545,7 @@ export class AronaSlackHttpClient extends Context.Service<
   static readonly layerFromTransport = (options: SlackClientOptions = {}) =>
     Layer.effectContext(
       Effect.gen(function* () {
-        const transport = yield* RequestTransport<SlackHttpTransport>();
+        const transport = yield* RequestTransport<SlackHttpTransport>("slack.http");
         const base = yield* makeBase(transport, options);
         const handler: SlackHttpHandler = (request, handlers) =>
           transport.handler(request, {

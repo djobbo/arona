@@ -179,8 +179,12 @@ layer, while `layerGateway` / `layerHttp` expose the concrete client class.
 
 ## Packages
 
-- `@arona/core`: renderer tree, message lifecycle, sessions, telemetry, and the
-  Vite plugin.
+**Runtime and platforms**
+
+- `@arona/core`: renderer tree, message lifecycle, sessions, reliability,
+  telemetry, and the Vite plugin.
+- `@arona/testing`: cross-platform harness, record/replay, fake clock, and
+  session-store fixtures.
 - `@arona/platform-discord`: Components V2 vocabulary, commands, renderer,
   gateway/Worker clients, and the thin Effect-native dfx transport under
   `@arona/platform-discord/transport`.
@@ -189,17 +193,60 @@ layer, while `layerGateway` / `layerHttp` expose the concrete client class.
   `@arona/platform-slack/transport`.
 - `@arona/platform-teams`: Adaptive Cards vocabulary,
   `adaptiveCard/action` invoke routing, and the Bot Framework transport.
-- `@arona/store-sqlite`: durable Node session store.
-- `@arona/store-postgres`: PostgreSQL session store with migrations, a scoped pool and health checks.
-- `@arona/store-conformance`: the contract test kit every durable adapter runs.
-- `@arona/store-cloudflare`: D1 and KV session stores.
+- `@arona/platform-google-chat`: Cards v2 vocabulary and Chat API transport
+  (preview).
+- `@arona/platform-telegram`: text/Markdown, inline keyboards, callback routing,
+  and the Bot API transport (preview).
+
+**Product capabilities**
+
+- `@arona/agent`: durable agent status, tool calls, approvals, artifacts, and
+  citations for Discord and Slack.
+- `@arona/workflow`: schema-first durable workflows with human steps, retries,
+  compensation, and recovery.
+- `@arona/kit`: pagination, confirm, poll, approval, wizard, settings, SLA, and
+  triage patterns for Discord and Slack.
+- `@arona/i18n`: typed dictionaries, locale resolution, plurals, Intl
+  formatting, and platform-neutral markup.
 - `@arona/tenancy`: multi-tenant identity, config, flags, components, secret
   references, and audit history.
+
+**Stores**
+
+- `@arona/store-sqlite`: durable Node session store.
+- `@arona/store-postgres`: PostgreSQL session store with migrations, a scoped
+  pool and health checks.
+- `@arona/store-cloudflare`: D1 and KV session stores.
+- `@arona/store-redis`: Redis session store with Lua CAS and leases.
+- `@arona/store-dynamodb`: DynamoDB session store with conditional writes.
+- `@arona/store-conformance`: the contract test kit every durable adapter runs.
+
+**Production surfaces**
+
+- `@arona/cloud`: projects, apps, environments, deployments, usage, and billing
+  previews.
+- `@arona/monetization`: plans, SKUs, grants, trials, entitlements, and
+  Discord/Slack paywalls.
+- `@arona/marketplace`: manifests, semver resolution, install plans, integrity,
+  search, revenue, and a registry API.
+- `@arona/enterprise`: RBAC, audit chain, redaction, residency, retention, and
+  field-encryption ports.
+- `@arona/inspector`: bounded event buffer, redaction, queries, alerts, and a
+  dashboard.
 - `@arona/deploy-cloudflare`: Cloudflare Worker deployment recipe for Alchemy,
   chat-agnostic across Discord and Slack.
+
+**Tooling**
+
+- `@arona/cli`: the CLI behind `create`, `dev`, `preview`, `doctor`, and
+  `deploy`.
+- `create-arona-app`: compatibility shim delegating to `@arona/cli`.
 - `@arona/devtools`: local control host for pause, time travel, dispatch, and
   MCP.
-- `@arona/cli`: the CLI behind `create`, `dev`, `preview`, `doctor`, and `deploy`.
+- `@arona/playground`: no-token Discord/Slack rendering and interaction replay.
+- `@arona/copilot`: deterministic spec-to-component tools and an MCP-shaped
+  dispatcher.
+- `@arona/bench`: seeded micro-benchmark harness (private).
 
 ## Repository layout
 

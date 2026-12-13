@@ -3,7 +3,6 @@ import {
   advanceSession,
   checkSessionMutable,
   isActive,
-  MessageSessionSchema,
   MessageSessionStore,
   nowMillis,
   SessionAdvance,
@@ -13,10 +12,12 @@ import {
   sessionLeaseLost,
   sessionNotFound,
   sessionPageLimit,
+  sessionOf,
   SessionStoreError,
   storeError,
   type MessageSession,
   type MessageSessionStoreShape,
+  type SessionFields,
   type SessionClosed,
   type SessionExpired,
   type SessionMessageRef,
@@ -134,11 +135,6 @@ interface StoredRow {
 
 const fail = (message: string, cause: unknown): SessionStoreError => storeError(message, cause);
 
-const decodeJson = (text: string, label: string): Effect.Effect<unknown, SessionStoreError> =>
-  Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(text).pipe(
-    Effect.mapError((cause) => fail(`DynamoDB ${label} failed to parse`, cause)),
-  );
-
 const decodeSession = (
   item: DynamoItem,
   operation: string,
@@ -147,36 +143,26 @@ const decodeSession = (
     const row = yield* Schema.decodeUnknownEffect(StoredSession)(item).pipe(
       Effect.mapError((cause) => fail(`DynamoDB session row is invalid (${operation})`, cause)),
     );
-    const props = yield* decodeJson(row.props, `${operation} props`);
-    const state = row.state === undefined ? undefined : yield* decodeJson(row.state, operation);
-    const timers =
-      row.timers === undefined || row.timers === ""
-        ? undefined
-        : yield* decodeJson(row.timers, `${operation} timers`);
-    const message =
-      row.messageId === undefined
-        ? undefined
-        : {
-            id: row.messageId,
-            ...(row.channelId === undefined ? {} : { channelId: row.channelId }),
-            ...(row.guildId === undefined ? {} : { guildId: row.guildId }),
-          };
-    const session = yield* Schema.decodeUnknownEffect(MessageSessionSchema)({
+    const fields: SessionFields = {
       id: row.id,
       version: row.version,
+      rev: row.rev,
       status: row.status,
       component: row.component,
       build: row.build,
-      props,
-      ...(state === undefined ? {} : { state }),
-      ...(timers === undefined ? {} : { timers }),
-      ...(message === undefined ? {} : { message }),
+      props: row.props,
+      state: row.state,
+      timers: row.timers,
+      messageId: row.messageId,
+      channelId: row.channelId,
+      guildId: row.guildId,
       ephemeral: row.ephemeral,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
-      ...(row.expiresAt === undefined ? {} : { expiresAt: row.expiresAt }),
-      ...(row.lastInteractionId === undefined ? {} : { lastInteractionId: row.lastInteractionId }),
-    }).pipe(Effect.mapError((cause) => fail(`DynamoDB session is invalid (${operation})`, cause)));
+      expiresAt: row.expiresAt,
+      lastInteractionId: row.lastInteractionId,
+    };
+    const session = yield* sessionOf(fields, `DynamoDB session (${operation})`);
 
     return {
       session,

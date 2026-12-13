@@ -1,5 +1,6 @@
 import { Blocks, component } from "@arona/platform-slack";
 import * as Confirm from "../components/confirm";
+import { commit } from "../step";
 import { buttonRow, line } from "./view";
 
 /** A confirm/cancel prompt for Slack. */
@@ -11,10 +12,7 @@ export const ConfirmComponent = component({
   events: Confirm.Event,
 }).make({
   init: ($) => Confirm.init($.props),
-  update: ($, message) => {
-    const next = Confirm.transition($.model, message);
-    return next.events.length === 0 ? next.model : $.set(next.model).emit(...next.events);
-  },
+  update: ($, message) => commit($, Confirm.transition($.model, message)),
   view: (h, model) => {
     const settled = Confirm.isSettled(model);
     const outcome = Confirm.outcome(model);

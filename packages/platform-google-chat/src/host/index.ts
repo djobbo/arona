@@ -46,8 +46,6 @@ export interface GoogleChatHostOptions {
 export class GoogleChatHost extends BaseBotHost {
   readonly #onCommit: ((payload: GoogleChatMessagePayload) => void) | undefined;
   readonly #onCommitError: ((message: string) => void) | undefined;
-  #nodesByActionId = new Map<string, BotNode>();
-  #indexListener: ((ids: ReadonlyArray<string>) => void) | undefined;
 
   constructor(options: GoogleChatHostOptions = {}) {
     super({
@@ -60,37 +58,29 @@ export class GoogleChatHost extends BaseBotHost {
     this.#onCommitError = options.onCommitError;
   }
 
-  /** Action ids currently routed by this host. */
-  interactionIds(): ReadonlyArray<string> {
-    return [...this.#nodesByActionId.keys()];
-  }
-
-  /** Replaces the client index whenever a commit changes action ids. */
-  setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void {
-    this.#indexListener = listener;
-    listener(this.interactionIds());
-  }
-
   commit(): void {
     const nodes = this.nodes();
     const invalid = this.prepareInteractionIds(nodes);
-    this.#nodesByActionId.clear();
-    for (const node of nodes) {
-      if (interactiveTags.has(node.tag) && Object.keys(node.handlers).length > 0) {
-        this.#nodesByActionId.set(actionIdOf(node), node);
-      }
-    }
     if (invalid !== undefined) {
       this.#onCommitError?.(invalid);
-    } else {
-      try {
-        this.#onCommit?.(serializeMessage(this.container));
-      } catch (cause) {
-        const message = cause instanceof Error ? cause.message : String(cause);
-        this.#onCommitError?.(message);
+      this.notifyInteractionIndex();
+      this.recordCommit();
+      return;
+    }
+    const entries: Array<readonly [string, BotNode]> = [];
+    for (const node of nodes) {
+      if (interactiveTags.has(node.tag) && Object.keys(node.handlers).length > 0) {
+        entries.push([actionIdOf(node), node]);
       }
     }
-    this.#indexListener?.(this.interactionIds());
+    try {
+      this.#onCommit?.(serializeMessage(this.container));
+      this.replaceInteractionIndex(entries);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      this.#onCommitError?.(message);
+    }
+    this.notifyInteractionIndex();
     this.recordCommit();
   }
 
@@ -112,10 +102,6 @@ export class GoogleChatHost extends BaseBotHost {
   }
 
   /** Whether a rendered control owns this action id. */
-  handles(actionId: string): boolean {
-    return this.#nodesByActionId.has(actionId);
-  }
-
   /**
    * Routes a Google Chat card action to the rendered control handler.
    *
@@ -140,7 +126,7 @@ export class GoogleChatHost extends BaseBotHost {
         return false;
       }
 
-      const node = this.#nodesByActionId.get(actionId);
+      const node = this.interactionNode(actionId);
       if (node === undefined) {
         yield* payload.ack;
         return false;

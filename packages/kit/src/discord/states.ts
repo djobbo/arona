@@ -1,5 +1,6 @@
 import { Container, component } from "@arona/platform-discord";
 import * as States from "../components/states";
+import { commit } from "../step";
 import { buttonRows, line } from "./view";
 
 /** A loading, empty, error or ready panel for Discord. */
@@ -11,10 +12,7 @@ export const StatePanelComponent = component({
   events: States.Event,
 }).make({
   init: ($) => States.init($.props),
-  update: ($, message) => {
-    const next = States.transition($.model, message);
-    return next.events.length === 0 ? next.model : $.set(next.model).emit(...next.events);
-  },
+  update: ($, message) => commit($, States.transition($.model, message)),
   view: (h, model) => {
     const headline = h.props.title ?? States.headline(model.state);
     const detail = States.detail(model, h.props);

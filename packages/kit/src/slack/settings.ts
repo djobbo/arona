@@ -1,5 +1,6 @@
 import { Blocks, component } from "@arona/platform-slack";
 import * as Settings from "../components/settings";
+import { commit } from "../step";
 import { limitsFor, withVisibleSelection } from "../limits";
 import { buttonRows, line } from "./view";
 
@@ -15,10 +16,7 @@ export const SettingsComponent = component({
   events: Settings.Event,
 }).make({
   init: ($) => Settings.init($.props),
-  update: ($, message) => {
-    const next = Settings.transition($.model, message, $.props);
-    return next.events.length === 0 ? next.model : $.set(next.model).emit(...next.events);
-  },
+  update: ($, message) => commit($, Settings.transition($.model, message, $.props)),
   view: (h, model) => {
     const cancelled = model.status === "cancelled";
     const shown = h.props.fields.slice(0, maxFields);

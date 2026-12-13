@@ -44,9 +44,7 @@ export class TelegramHost extends BaseBotHost {
   readonly root: string;
   readonly #onCommit: ((payload: TelegramMessagePayload) => void) | undefined;
   readonly #onCommitError: ((message: string) => void) | undefined;
-  #nodesByCallbackData = new Map<string, BotNode>();
   #callbackDataByNode = new Map<BotNode, string>();
-  #indexListener: ((ids: ReadonlyArray<string>) => void) | undefined;
 
   constructor(options: TelegramHostOptions = {}) {
     const root = options.prefix ?? SecureRandom.uuidV4Unsafe().slice(0, 8);
@@ -56,22 +54,11 @@ export class TelegramHost extends BaseBotHost {
     this.#onCommitError = options.onCommitError;
   }
 
-  /** Callback data currently routed by this host. */
-  interactionIds(): ReadonlyArray<string> {
-    return [...this.#nodesByCallbackData.keys()];
-  }
-
-  /** Replaces the client index whenever a commit changes callback data. */
-  setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void {
-    this.#indexListener = listener;
-    listener(this.interactionIds());
-  }
-
   commit(): void {
     const nodes = this.nodes();
     let failure = this.prepareInteractionIds(nodes);
-    this.#nodesByCallbackData.clear();
-    this.#callbackDataByNode.clear();
+    const entries: Array<readonly [string, BotNode]> = [];
+    const callbackDataByNode = new Map<BotNode, string>();
 
     for (const node of nodes) {
       if (node.tag !== "button" || Object.keys(node.handlers).length === 0) continue;
@@ -85,21 +72,29 @@ export class TelegramHost extends BaseBotHost {
         failure ??= encoded.failure.message;
         continue;
       }
-      this.#nodesByCallbackData.set(encoded.success, node);
-      this.#callbackDataByNode.set(node, encoded.success);
+      entries.push([encoded.success, node]);
+      callbackDataByNode.set(node, encoded.success);
     }
 
     if (failure !== undefined) {
       this.#onCommitError?.(failure);
-    } else {
-      const serialized = serializeMessage(this.container, {
-        callbackData: (node) => this.#callbackDataByNode.get(node),
-      });
-      if (Result.isFailure(serialized)) this.#onCommitError?.(serialized.failure.message);
-      else this.#onCommit?.(serialized.success);
+      this.notifyInteractionIndex();
+      this.recordCommit();
+      return;
     }
 
-    this.#indexListener?.(this.interactionIds());
+    this.#callbackDataByNode = callbackDataByNode;
+    const serialized = serializeMessage(this.container, {
+      callbackData: (node) => this.#callbackDataByNode.get(node),
+    });
+    if (Result.isFailure(serialized)) {
+      this.#onCommitError?.(serialized.failure.message);
+    } else {
+      this.replaceInteractionIndex(entries);
+      this.#onCommit?.(serialized.success);
+    }
+
+    this.notifyInteractionIndex();
     this.recordCommit();
   }
 
@@ -118,10 +113,6 @@ export class TelegramHost extends BaseBotHost {
   }
 
   /** Whether a rendered button owns this callback data. */
-  handles(callbackData: string): boolean {
-    return this.#nodesByCallbackData.has(callbackData);
-  }
-
   /**
    * Routes a callback query to the rendered button handler.
    *
@@ -142,7 +133,7 @@ export class TelegramHost extends BaseBotHost {
 
   #dispatchInteraction(query: TelegramCallbackQuery): Effect.Effect<boolean> {
     return Effect.gen({ self: this }, function* () {
-      const node = this.#nodesByCallbackData.get(query.data);
+      const node = this.interactionNode(query.data);
       const handler = node?.handlers["click"];
       const dispatch = node?.dispatch;
 

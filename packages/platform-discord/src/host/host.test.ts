@@ -103,6 +103,7 @@ describe("DiscordHost", () => {
     const snapshot = host.snapshot(true);
 
     expect(snapshot.components[0]).toMatchObject({ components: [{ disabled: true }] });
+    expect(button.props["disabled"]).toBeUndefined();
   });
 
   it.effect("renders a historical state into a snapshot", () =>
@@ -150,11 +151,13 @@ describe("DiscordHost", () => {
   it.live("routes an interaction to the rendered handler and acknowledges it", () =>
     Effect.gen(function* () {
       const host = new DiscordHost({ prefix: "test" });
+      const row = host.createElement("actionRow");
       const button = host.createElement("button");
       const message = InteractionMessage.Clicked();
       const dispatch = vi.fn(() => true);
       host.setEvents(button, { click: message }, dispatch, {});
-      host.insertBefore(host.container, button, undefined);
+      host.insertBefore(row, button, undefined);
+      host.insertBefore(host.container, row, undefined);
       host.commit();
 
       if (typeof button.customId !== "string") throw new Error("Missing custom id");

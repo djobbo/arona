@@ -10,6 +10,8 @@ import {
   type StrongMessageSessionStore,
 } from "./schema";
 
+export * from "./codec";
+
 export {
   DEFAULT_SESSION_PAGE_LIMIT,
   INTERACTION_ID_PREFIX,

@@ -64,6 +64,17 @@ export class VersionExists extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
+/** A package name is already owned by a different publisher id. */
+export class PublisherMismatch extends Schema.TaggedError<
+  PublisherMismatch,
+  { readonly brand: unique symbol }
+>()("PublisherMismatch", {
+  packageName: Schema.String,
+  expectedPublisher: Schema.String,
+  actualPublisher: Schema.String,
+  message: Schema.String,
+}) {}
+
 export class IntegrityMismatch extends Schema.TaggedError<
   IntegrityMismatch,
   { readonly brand: unique symbol }
@@ -156,6 +167,18 @@ export const versionExists = (name: string, version: string): VersionExists =>
     packageName: name,
     version,
     message: `${name}@${version} is already published; versions are immutable`,
+  });
+
+export const publisherMismatch = (
+  packageName: string,
+  expectedPublisher: string,
+  actualPublisher: string,
+): PublisherMismatch =>
+  new PublisherMismatch({
+    packageName,
+    expectedPublisher,
+    actualPublisher,
+    message: `${packageName} is owned by publisher ${expectedPublisher}, not ${actualPublisher}`,
   });
 
 export const integrityMismatch = (

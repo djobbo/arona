@@ -108,8 +108,6 @@ export class SlackHost extends BaseBotHost {
   readonly #onCommit: ((blocks: ReadonlyArray<SlackBlock>) => void) | undefined;
   readonly #onCommitError: ((message: string) => void) | undefined;
   readonly #openModal: SlackHostOptions["openModal"];
-  #nodesByActionId = new Map<string, BotNode>();
-  #indexListener: ((ids: ReadonlyArray<string>) => void) | undefined;
   #pendingModals: Array<PendingModal> = [];
   #modalShownFor: SlackActionPayload | null = null;
   #interaction: SlackActionPayload | null = null;
@@ -126,29 +124,19 @@ export class SlackHost extends BaseBotHost {
     this.#openModal = options.openModal;
   }
 
-  /** Action and callback ids currently routed by this host. */
-  interactionIds(): ReadonlyArray<string> {
-    return [...this.#nodesByActionId.keys()];
-  }
-
-  /** Replaces the client index whenever a commit changes interaction ids. */
-  setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void {
-    this.#indexListener = listener;
-    listener(this.interactionIds());
-  }
-
   #indexInteractiveNodes(nodes: ReadonlyArray<BotNode>): void {
-    this.#nodesByActionId.clear();
+    const entries: Array<readonly [string, BotNode]> = [];
     for (const node of nodes) {
       if (node.tag === "modal") {
-        this.#nodesByActionId.set(actionIdOf(node), node);
+        entries.push([actionIdOf(node), node]);
         continue;
       }
       if (!interactiveTags.has(node.tag)) continue;
       if (Object.keys(node.handlers).length > 0) {
-        this.#nodesByActionId.set(actionIdOf(node), node);
+        entries.push([actionIdOf(node), node]);
       }
     }
+    this.replaceInteractionIndex(entries);
   }
 
   #collectPendingModals(nodes: ReadonlyArray<BotNode>): boolean {
@@ -189,7 +177,7 @@ export class SlackHost extends BaseBotHost {
     } catch (cause) {
       this.#onCommitError?.(cause instanceof Error ? cause.message : String(cause));
     }
-    this.#indexListener?.(this.interactionIds());
+    this.notifyInteractionIndex();
     this.recordCommit();
   }
 
@@ -219,10 +207,6 @@ export class SlackHost extends BaseBotHost {
   }
 
   /** Whether a rendered control or modal owns this Slack id. */
-  handles(actionId: string): boolean {
-    return this.#nodesByActionId.has(actionId);
-  }
-
   /**
    * Routes a Slack block action, view submission, view close or options
    * request to the rendered handler.
@@ -264,7 +248,7 @@ export class SlackHost extends BaseBotHost {
   #dispatchAction(payload: SlackActionPayload): Effect.Effect<boolean, SlackError> {
     return Effect.gen({ self: this }, function* () {
       const actionId = payload.action.action_id;
-      const node = actionId.length === 0 ? undefined : this.#nodesByActionId.get(actionId);
+      const node = actionId.length === 0 ? undefined : this.interactionNode(actionId);
       if (node === undefined || node.tag === "modal") return false;
       const event = node.tag === "button" ? "click" : "change";
       const handler = node.handlers[event];
@@ -300,7 +284,7 @@ export class SlackHost extends BaseBotHost {
     return Effect.gen({ self: this }, function* () {
       const callbackId = callbackIdOf(payload);
       if (callbackId === undefined) return false;
-      const node = this.#nodesByActionId.get(callbackId);
+      const node = this.interactionNode(callbackId);
       if (node === undefined || node.tag !== "modal") return false;
       const handler = node.handlers["submit"];
       if (handler === undefined || node.dispatch === null) return false;
@@ -320,7 +304,7 @@ export class SlackHost extends BaseBotHost {
     return Effect.gen({ self: this }, function* () {
       const callbackId = callbackIdOf(payload);
       if (callbackId === undefined) return false;
-      const node = this.#nodesByActionId.get(callbackId);
+      const node = this.interactionNode(callbackId);
       if (node === undefined || node.tag !== "modal") return false;
       const handler = node.handlers["close"];
       if (handler === undefined || node.dispatch === null) return false;
@@ -338,7 +322,7 @@ export class SlackHost extends BaseBotHost {
     return Effect.gen({ self: this }, function* () {
       const actionId = payload.body.action_id;
       if (actionId === undefined || actionId.length === 0) return false;
-      const node = this.#nodesByActionId.get(actionId);
+      const node = this.interactionNode(actionId);
       if (node === undefined) return false;
       const handler = node.handlers["options"];
       if (handler === undefined || node.dispatch === null) return false;

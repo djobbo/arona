@@ -232,7 +232,10 @@ export const makeDiscordClient = (
   const addRoot = (root: MessageRootLike): void => {
     interactionRoots.set(root.uuid, root);
     if (root.sessionId !== undefined) sessionRoots.set(root.sessionId, root);
-    root.host?.setInteractionIndex((ids) => reindex(root, ids));
+    root.host?.setInteractionIndex((ids) => {
+      // A removed root can still commit; its listener must not resurrect it.
+      if (interactionRoots.has(root.uuid)) reindex(root, ids);
+    });
   };
 
   const removeInteractionListener = (uuid: string): void => {

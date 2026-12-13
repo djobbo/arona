@@ -166,7 +166,7 @@ export class SlackTransport extends Context.Service<SlackTransport, SlackTranspo
         };
         return Context.add(
           Context.make(SlackTransport, SlackTransport.of(transport)),
-          PushTransport<SlackSocketTransport>(),
+          PushTransport<SlackSocketTransport>("slack.socket"),
           transport,
         );
       }),
@@ -224,7 +224,7 @@ export class SlackTransport extends Context.Service<SlackTransport, SlackTranspo
         };
         return Context.add(
           Context.make(SlackTransport, SlackTransport.of(transport)),
-          RequestTransport<SlackHttpTransport>(),
+          RequestTransport<SlackHttpTransport>("slack.http"),
           transport,
         );
       }),

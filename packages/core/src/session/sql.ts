@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option } from "effect";
 import { Migrator, SqlClient, Statement } from "effect/sql";
 import type { SessionStatus } from "../state-machine";
 import {
@@ -8,8 +8,8 @@ import {
   SessionAdvance,
   SessionMutation,
 } from "./advance";
+import { fieldsOf, sessionOf, type SessionFields } from "./codec";
 import {
-  MessageSessionSchema,
   SessionConflict,
   SessionNotFound,
   SessionStoreError,
@@ -125,52 +125,28 @@ const run = <A extends object>(
 ): Effect.Effect<ReadonlyArray<A>, SessionStoreError> =>
   Effect.mapError(statement, (cause) => fail(`SQL session ${operation} failed`, cause));
 
-const parseJson = (text: string, label: string): Effect.Effect<unknown, SessionStoreError> =>
-  Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(text).pipe(
-    Effect.mapError((cause) => fail(`SQL ${label} failed to parse`, cause)),
-  );
-
-const rowToSession = (row: Row): Effect.Effect<MessageSession, SessionStoreError> =>
-  Effect.gen(function* () {
-    const message =
-      row.message_id === null
-        ? undefined
-        : {
-            id: row.message_id,
-            ...(row.channel_id === null ? {} : { channelId: row.channel_id }),
-            ...(row.guild_id === null ? {} : { guildId: row.guild_id }),
-          };
-    const props = yield* parseJson(row.props, "props");
-    const state =
-      row.state === null || row.state === "" ? undefined : yield* parseJson(row.state, "state");
-    const timers =
-      row.timers === null || row.timers === "" ? undefined : yield* parseJson(row.timers, "timers");
-    return yield* Schema.decodeUnknownEffect(MessageSessionSchema)({
-      id: row.id,
-      version: row.version,
-      status: row.status,
-      component: row.component,
-      build: row.build,
-      props,
-      state,
-      timers,
-      ...(message === undefined ? {} : { message }),
-      ephemeral: row.ephemeral === 1,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      ...(row.expires_at === null ? {} : { expiresAt: row.expires_at }),
-      ...(row.last_interaction_id === null ? {} : { lastInteractionId: row.last_interaction_id }),
-    }).pipe(Effect.mapError((cause) => fail(`SQL session row failed to decode: ${row.id}`, cause)));
-  });
-
-const encodedState = (session: MessageSession): string | null =>
-  session.state === undefined ? null : JSON.stringify(session.state);
-
-const encodedTimers = (session: MessageSession): string | null =>
-  session.timers === undefined ? null : JSON.stringify(session.timers);
-
-const messageField = (session: MessageSession, key: "id" | "channelId" | "guildId"): unknown =>
-  session.message?.[key] ?? null;
+const rowToSession = (row: Row): Effect.Effect<MessageSession, SessionStoreError> => {
+  const fields: SessionFields = {
+    id: row.id,
+    version: row.version,
+    rev: row.rev,
+    status: row.status,
+    component: row.component,
+    build: row.build,
+    props: row.props,
+    state: row.state ?? undefined,
+    timers: row.timers ?? undefined,
+    messageId: row.message_id ?? undefined,
+    channelId: row.channel_id ?? undefined,
+    guildId: row.guild_id ?? undefined,
+    ephemeral: row.ephemeral === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    expiresAt: row.expires_at ?? undefined,
+    lastInteractionId: row.last_interaction_id ?? undefined,
+  };
+  return sessionOf(fields, `SQL session row ${row.id}`);
+};
 
 const optional = (value: unknown): unknown => value ?? null;
 
@@ -290,47 +266,51 @@ export const sqlSessionStore = (
       return blocked === undefined ? false : yield* blocked;
     });
 
-  const setClause = (next: MessageSession) => client`
-    SET version = ${next.version},
-        rev = rev + 1,
-        status = ${next.status},
-        component = ${next.component},
-        build = ${next.build},
-        props = ${JSON.stringify(next.props ?? null)},
-        state = ${encodedState(next)},
-        timers = ${encodedTimers(next)},
-        message_id = ${messageField(next, "id")},
-        channel_id = ${messageField(next, "channelId")},
-        guild_id = ${messageField(next, "guildId")},
-        ephemeral = ${next.ephemeral ? 1 : 0},
-        updated_at = ${next.updatedAt},
-        expires_at = ${optional(next.expiresAt)},
-        last_interaction_id = ${optional(next.lastInteractionId)}
-  `;
+  const setClause = (next: MessageSession) => {
+    const fields = fieldsOf(next);
+    return client`
+      SET version = ${fields.version},
+          rev = rev + 1,
+          status = ${fields.status},
+          component = ${fields.component},
+          build = ${fields.build},
+          props = ${fields.props},
+          state = ${optional(fields.state)},
+          timers = ${optional(fields.timers)},
+          message_id = ${optional(fields.messageId)},
+          channel_id = ${optional(fields.channelId)},
+          guild_id = ${optional(fields.guildId)},
+          ephemeral = ${fields.ephemeral ? 1 : 0},
+          updated_at = ${fields.updatedAt},
+          expires_at = ${optional(fields.expiresAt)},
+          last_interaction_id = ${optional(fields.lastInteractionId)}
+    `;
+  };
 
   return {
     consistency: "strong",
     create: (session) =>
       Effect.gen(function* () {
+        const fields = fieldsOf(session);
         const row = client`
           VALUES (
-            ${session.id},
-            ${session.version},
-            0,
-            ${session.status},
-            ${session.component},
-            ${session.build},
-            ${JSON.stringify(session.props ?? null)},
-            ${encodedState(session)},
-            ${encodedTimers(session)},
-            ${messageField(session, "id")},
-            ${messageField(session, "channelId")},
-            ${messageField(session, "guildId")},
-            ${session.ephemeral ? 1 : 0},
-            ${session.createdAt},
-            ${session.updatedAt},
-            ${optional(session.expiresAt)},
-            ${optional(session.lastInteractionId)}
+            ${fields.id},
+            ${fields.version},
+            ${fields.rev ?? 0},
+            ${fields.status},
+            ${fields.component},
+            ${fields.build},
+            ${fields.props},
+            ${optional(fields.state)},
+            ${optional(fields.timers)},
+            ${optional(fields.messageId)},
+            ${optional(fields.channelId)},
+            ${optional(fields.guildId)},
+            ${fields.ephemeral ? 1 : 0},
+            ${fields.createdAt},
+            ${fields.updatedAt},
+            ${optional(fields.expiresAt)},
+            ${optional(fields.lastInteractionId)}
           )
         `;
         const inserted = yield* run(
@@ -422,7 +402,7 @@ export const sqlSessionStore = (
         const changed = yield* run(
           client`
             UPDATE ${client(TABLE)}
-            SET state = ${encodedState(advanced.session)},
+            SET state = ${state === undefined ? null : JSON.stringify(state)},
                 status = ${advanced.session.status},
                 rev = rev + 1,
                 updated_at = ${advanced.session.updatedAt}

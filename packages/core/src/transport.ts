@@ -98,11 +98,16 @@ export interface PushTransport<Shape extends TransportRole> extends Context.Serv
 /**
  * Creates the `PushTransport` service key for a platform shape.
  *
- * The shape comes from the transport package, so this key is generic while the
- * context id stays stable: one push transport is provided per application.
+ * `id` distinguishes two push transports in one process (for example a Discord
+ * gateway and a Slack Socket Mode client). The default key is kept for
+ * single-platform apps.
  */
-export const PushTransport = <Shape extends TransportRole>(): PushTransport<Shape> =>
-  Context.Service<PushTransport<Shape>, Shape>("@arona/core/transport/PushTransport");
+export const PushTransport = <Shape extends TransportRole>(id?: string): PushTransport<Shape> =>
+  Context.Service<PushTransport<Shape>, Shape>(
+    id === undefined
+      ? "@arona/core/transport/PushTransport"
+      : `@arona/core/transport/PushTransport/${id}`,
+  );
 
 /**
  * A request-driven transport that decodes one inbound request at a time.
@@ -117,8 +122,14 @@ export interface RequestTransport<Shape extends TransportRole> extends Context.S
 > {}
 
 /** Creates the `RequestTransport` service key for a platform shape. */
-export const RequestTransport = <Shape extends TransportRole>(): RequestTransport<Shape> =>
-  Context.Service<RequestTransport<Shape>, Shape>("@arona/core/transport/RequestTransport");
+export const RequestTransport = <Shape extends TransportRole>(
+  id?: string,
+): RequestTransport<Shape> =>
+  Context.Service<RequestTransport<Shape>, Shape>(
+    id === undefined
+      ? "@arona/core/transport/RequestTransport"
+      : `@arona/core/transport/RequestTransport/${id}`,
+  );
 
 /**
  * The common application-facing client shape for adapters that push events.

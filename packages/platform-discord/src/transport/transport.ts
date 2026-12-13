@@ -144,7 +144,7 @@ export class DiscordTransport extends Context.Service<DiscordTransport, DiscordT
         };
         return Context.add(
           Context.make(DiscordTransport, DiscordTransport.of(transport)),
-          PushTransport<DiscordGatewayTransport>(),
+          PushTransport<DiscordGatewayTransport>("discord.gateway"),
           transport,
         );
       }),

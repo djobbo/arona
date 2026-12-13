@@ -1,5 +1,6 @@
 import { Blocks, component } from "@arona/platform-slack";
 import * as Poll from "../components/poll";
+import { commit } from "../step";
 import { limitsFor } from "../limits";
 import { buttonRows, line } from "./view";
 
@@ -15,10 +16,7 @@ export const PollComponent = component({
   events: Poll.Event,
 }).make({
   init: ($) => Poll.init($.props),
-  update: ($, message) => {
-    const next = Poll.transition($.model, message);
-    return next.events.length === 0 ? next.model : $.set(next.model).emit(...next.events);
-  },
+  update: ($, message) => commit($, Poll.transition($.model, message)),
   view: (h, model) => {
     const vote = Poll.canVote(model);
     const shown = model.results.slice(0, maxOptions);

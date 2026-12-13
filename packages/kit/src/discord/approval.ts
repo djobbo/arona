@@ -1,5 +1,6 @@
 import { Container, Label, Modal, TextInput, component } from "@arona/platform-discord";
 import * as Approval from "../components/approval";
+import { commit } from "../step";
 import { buttonRow, line } from "./view";
 
 /** An approval request for Discord, with a modal comment box. */
@@ -11,10 +12,7 @@ export const ApprovalComponent = component({
   events: Approval.Event,
 }).make({
   init: ($) => Approval.init($.props),
-  update: ($, message) => {
-    const next = Approval.transition($.model, message);
-    return next.events.length === 0 ? next.model : $.set(next.model).emit(...next.events);
-  },
+  update: ($, message) => commit($, Approval.transition($.model, message)),
   view: (h, model) => {
     const pending = !Approval.isDecided(model);
     const outcome = Approval.outcome(model);

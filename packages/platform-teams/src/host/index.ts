@@ -52,8 +52,6 @@ export class TeamsHost extends BaseBotHost {
   readonly #onCommit: ((snapshot: TeamsCardSnapshot) => void) | undefined;
   readonly #onCommitError: ((message: string) => void) | undefined;
   readonly #onUnsupported: ((tags: ReadonlyArray<string>) => void) | undefined;
-  #nodesByActionId = new Map<string, BotNode>();
-  #indexListener: ((ids: ReadonlyArray<string>) => void) | undefined;
 
   constructor(options: TeamsHostOptions = {}) {
     super({
@@ -67,39 +65,29 @@ export class TeamsHost extends BaseBotHost {
     this.#onUnsupported = options.onUnsupported;
   }
 
-  /** Action ids currently routed by this host. */
-  interactionIds(): ReadonlyArray<string> {
-    return [...this.#nodesByActionId.keys()];
-  }
-
-  /** Replaces the client index whenever a commit changes action ids. */
-  setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void {
-    this.#indexListener = listener;
-    listener(this.interactionIds());
-  }
-
   commit(): void {
     const nodes = this.nodes();
     const invalid = this.prepareInteractionIds(nodes);
-    this.#nodesByActionId.clear();
+    const entries: Array<readonly [string, BotNode]> = [];
     for (const node of nodes) {
       if (node.tag === "submit" && Object.keys(node.handlers).length > 0) {
-        this.#nodesByActionId.set(actionIdOf(node), node);
+        entries.push([actionIdOf(node), node]);
       }
     }
     if (invalid !== undefined) {
       this.#onCommitError?.(invalid);
-      this.#indexListener?.(this.interactionIds());
+      this.notifyInteractionIndex();
       this.recordCommit();
       return;
     }
+    this.replaceInteractionIndex(entries);
 
     const serialized = serializeCard(this.container);
     this.#onCommit?.({ card: serialized.card, cardId: serialized.cardId });
     if (serialized.unsupported.length > 0) {
       this.#onUnsupported?.(serialized.unsupported);
     }
-    this.#indexListener?.(this.interactionIds());
+    this.notifyInteractionIndex();
     this.recordCommit();
   }
 
@@ -125,10 +113,6 @@ export class TeamsHost extends BaseBotHost {
   }
 
   /** Whether a rendered action owns this Teams action id. */
-  handles(actionId: string): boolean {
-    return this.#nodesByActionId.has(actionId);
-  }
-
   #isStale(actionId: string): boolean {
     const session = this.session;
     if (session === null) return false;
@@ -159,7 +143,7 @@ export class TeamsHost extends BaseBotHost {
       const actionId = actionIdOfInvoke(payload.action);
       if (actionId === undefined) return "ignored";
 
-      const node = this.#nodesByActionId.get(actionId);
+      const node = this.interactionNode(actionId);
       if (node === undefined) {
         yield* payload.ack;
         return "ignored";

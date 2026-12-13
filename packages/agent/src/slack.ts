@@ -46,7 +46,6 @@ const renderBlock = <Msg>(h: H<Msg>, block: AgentBlock, options: AgentRenderOpti
           Actions(h, {
             children: [
               Button(h, {
-                actionId: `agent-approve-${block.approvalId}`,
                 style: "primary",
                 onClick: options.onDecision({
                   approvalId: block.approvalId,
@@ -55,7 +54,6 @@ const renderBlock = <Msg>(h: H<Msg>, block: AgentBlock, options: AgentRenderOpti
                 children: ["Approve"],
               }),
               Button(h, {
-                actionId: `agent-reject-${block.approvalId}`,
                 style: "danger",
                 onClick: options.onDecision({
                   approvalId: block.approvalId,

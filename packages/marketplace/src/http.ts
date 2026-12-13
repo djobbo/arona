@@ -13,6 +13,7 @@ import {
   InvalidRevenueInput,
   MissingDependency,
   PackageNotFound,
+  PublisherMismatch,
   StoreError,
   VersionExists,
   VersionNotFound,
@@ -60,6 +61,7 @@ export type MarketplaceError =
   | PackageNotFound
   | VersionNotFound
   | VersionExists
+  | PublisherMismatch
   | IntegrityMismatch
   | MissingDependency
   | DependencyRangeUnsatisfied
@@ -118,6 +120,7 @@ const errorResponse = (error: MarketplaceError): RegistryResponse =>
     Match.tag("PackageNotFound", (value) => failure(404, "package_not_found", value.message)),
     Match.tag("VersionNotFound", (value) => failure(404, "version_not_found", value.message)),
     Match.tag("VersionExists", (value) => failure(409, "version_exists", value.message)),
+    Match.tag("PublisherMismatch", (value) => failure(409, "publisher_mismatch", value.message)),
     Match.tag("IntegrityMismatch", (value) =>
       failure(409, "integrity_mismatch", value.message, {
         expected: value.expected,

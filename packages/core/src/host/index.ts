@@ -3,6 +3,7 @@ import type { Renderer, View } from "effect/ui";
 import { Duration, Effect, Latch } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { BotNode } from "../message/node";
+import { InteractionIndex } from "../message/interaction-index";
 import { encodeInteractionId, interactionIdError } from "../session";
 
 /** The session an Arona host stamps onto its generated interaction ids. */
@@ -47,6 +48,7 @@ export class BotHost implements Renderer.Host<BotNode> {
   #session: HostSession | null = null;
   #commits = 0;
   #commitLatch = Latch.makeUnsafe(false);
+  readonly #interactionIndex = new InteractionIndex<BotNode>();
 
   /** How many commits this host has completed. */
   get commits(): number {
@@ -129,6 +131,36 @@ export class BotHost implements Renderer.Host<BotNode> {
       node.customId = customId;
     }
     return undefined;
+  }
+
+  /** Interaction ids the current tree routes. */
+  interactionIds(): ReadonlyArray<string> {
+    return this.#interactionIndex.ids();
+  }
+
+  /** Installs the client's reindex listener and publishes the current ids. */
+  setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void {
+    this.#interactionIndex.setListener(listener);
+  }
+
+  /** Whether the current tree routes this id. */
+  handles(id: string): boolean {
+    return this.#interactionIndex.handles(id);
+  }
+
+  /** Resolves the node currently indexed under this id. */
+  protected interactionNode(id: string): BotNode | undefined {
+    return this.#interactionIndex.get(id);
+  }
+
+  /** Replaces the routed table and publishes it once. */
+  protected replaceInteractionIndex(entries: Iterable<readonly [string, BotNode]>): void {
+    this.#interactionIndex.replace(entries);
+  }
+
+  /** Publishes the current table without replacing it. */
+  protected notifyInteractionIndex(): void {
+    this.#interactionIndex.notify();
   }
 
   /**

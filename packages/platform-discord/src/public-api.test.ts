@@ -64,7 +64,7 @@ const httpTransport = (api: DiscordRest["Service"]): DiscordHttpTransport => ({
 const gatewayLayer = (api: DiscordRest["Service"]) =>
   Layer.merge(
     Layer.succeed(DiscordTransport, gatewayTransport(api)),
-    Layer.succeed(PushTransport<DiscordGatewayTransport>(), gatewayTransport(api)),
+    Layer.succeed(PushTransport<DiscordGatewayTransport>("discord.gateway"), gatewayTransport(api)),
   );
 
 describe("Discord bot spec", () => {
@@ -90,7 +90,10 @@ describe("Discord transport injection", () => {
           commands: [ping],
         }).pipe(
           Layer.provide(
-            Layer.succeed(PushTransport<DiscordGatewayTransport>(), gatewayTransport(api)),
+            Layer.succeed(
+              PushTransport<DiscordGatewayTransport>("discord.gateway"),
+              gatewayTransport(api),
+            ),
           ),
         ),
       );

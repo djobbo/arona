@@ -143,7 +143,9 @@ const makeRootRouting = (): TelegramRootRouting => {
   return {
     addRoot(root) {
       roots.set(root.uuid, root);
-      root.host.setInteractionIndex((ids) => reindex(root, ids));
+      root.host.setInteractionIndex((ids) => {
+        if (roots.has(root.uuid)) reindex(root, ids);
+      });
     },
     removeInteractionListener(uuid) {
       roots.delete(uuid);

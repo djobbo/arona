@@ -1,5 +1,6 @@
 import { Blocks, component } from "@arona/platform-slack";
 import * as Wizard from "../components/wizard";
+import { commit } from "../step";
 import { limitsFor } from "../limits";
 import { buttonRows, line } from "./view";
 
@@ -18,10 +19,7 @@ export const WizardComponent = component({
   events: Wizard.Event,
 }).make({
   init: ($) => Wizard.init($.props),
-  update: ($, message) => {
-    const next = Wizard.transition($.model, message, $.props);
-    return next.events.length === 0 ? next.model : $.set(next.model).emit(...next.events);
-  },
+  update: ($, message) => commit($, Wizard.transition($.model, message, $.props)),
   view: (h, model) => {
     const step = Wizard.current(model, h.props);
     const answer = Wizard.answerOf(model, model.step);

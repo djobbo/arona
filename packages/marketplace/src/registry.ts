@@ -9,8 +9,10 @@ import {
   invalidRange,
   missingDependency,
   packageNotFound,
+  publisherMismatch,
   versionExists,
   versionNotFound,
+  type PublisherMismatch,
   type CompatibilityReason,
   type DependencyRangeUnsatisfied,
   type IncompatibleHost,
@@ -140,7 +142,12 @@ export interface InstallPlan {
   readonly warnings: ReadonlyArray<string>;
 }
 
-export type PublishError = InvalidManifest | VersionExists | IntegrityMismatch | StoreError;
+export type PublishError =
+  | InvalidManifest
+  | VersionExists
+  | PublisherMismatch
+  | IntegrityMismatch
+  | StoreError;
 export type ResolveError = PackageNotFound | VersionNotFound | InvalidRange | StoreError;
 export type PlanError =
   | PackageNotFound
@@ -323,6 +330,11 @@ const makeService = (
         const existing = yield* store.get(manifest.name, manifest.version);
         if (Option.isSome(existing)) {
           return yield* versionExists(manifest.name, manifest.version);
+        }
+        const published = yield* store.versions(manifest.name);
+        const owner = published[0]?.manifest.publisher.id;
+        if (owner !== undefined && owner !== manifest.publisher.id) {
+          return yield* publisherMismatch(manifest.name, owner, manifest.publisher.id);
         }
         if (input.artifact === undefined) {
           if (options.requireArtifact === true) {

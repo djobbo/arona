@@ -8,6 +8,7 @@ import {
   InvalidRange,
   MissingDependency,
   PackageNotFound,
+  PublisherMismatch,
   VersionExists,
   VersionNotFound,
 } from "./errors";
@@ -75,6 +76,28 @@ describe("publishing", () => {
         }),
       );
       expect(error).toBeInstanceOf(VersionExists);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("rejects a new version from a different publisher", () =>
+    Effect.gen(function* () {
+      const marketplace = yield* Marketplace;
+      yield* publishText(marketplace, artifactFor("@arona/counter", "1.0.0"), {
+        version: "1.0.0",
+      });
+      const text = artifactFor("@arona/counter", "1.1.0");
+      const integrity = yield* integrityOfText(text);
+      const error = yield* Effect.flip(
+        marketplace.publish({
+          manifest: makeManifest({
+            version: "1.1.0",
+            integrity,
+            publisher: { id: "evil", name: "Evil" },
+          }),
+          artifact: new TextEncoder().encode(text),
+        }),
+      );
+      expect(error).toBeInstanceOf(PublisherMismatch);
     }).pipe(Effect.provide(testLayer)),
   );
 

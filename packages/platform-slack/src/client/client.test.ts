@@ -188,7 +188,9 @@ describe("AronaSlackClient", () => {
     }).pipe(
       Effect.provide(
         AronaSlackClient.layerFromTransport().pipe(
-          Layer.provide(Layer.succeed(PushTransport<SlackSocketTransport>(), transport)),
+          Layer.provide(
+            Layer.succeed(PushTransport<SlackSocketTransport>("slack.socket"), transport),
+          ),
         ),
       ),
     );

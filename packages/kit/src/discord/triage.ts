@@ -1,5 +1,6 @@
 import { Container, component } from "@arona/platform-discord";
 import * as Triage from "../components/triage";
+import { commit } from "../step";
 import { limitsFor } from "../limits";
 import { buttonRows, line } from "./view";
 
@@ -15,10 +16,7 @@ export const TriageComponent = component({
   events: Triage.Event,
 }).make({
   init: ($) => Triage.init($.props),
-  update: ($, message) => {
-    const next = Triage.transition($.model, message, $.props);
-    return next.events.length === 0 ? next.model : $.set(next.model).emit(...next.events);
-  },
+  update: ($, message) => commit($, Triage.transition($.model, message, $.props)),
   view: (h, model) => {
     const ticket = h.props.ticket;
     const resolved = Triage.isResolved(model);
