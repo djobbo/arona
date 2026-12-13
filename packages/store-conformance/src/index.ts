@@ -2,6 +2,7 @@
 import {
   MemoryStore,
   SessionConflict,
+  SessionLeaseLost,
   type MessageSession,
   type MessageSessionStoreShape,
   type MutationError,
@@ -151,6 +152,35 @@ export const sessionStoreLifecycle = (
 
     expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);
     expect(yield* store.renew(id, "owner-a", 1_000)).toBe(true);
+
+    // The lease guard wins over a stale version. A lease held by another owner
+    // must report SessionLeaseLost, not SessionConflict.
+    const foreignStale = yield* Effect.exit(
+      store.update(id, 0, (current) => ({ ...current, props: { n: 99 } }), "owner-b"),
+    );
+    expect(Exit.isFailure(foreignStale)).toBe(true);
+    if (Exit.isFailure(foreignStale)) {
+      expect(Option.getOrUndefined(Cause.findErrorOption(foreignStale.cause))).toBeInstanceOf(
+        SessionLeaseLost,
+      );
+    }
+    const foreignCurrent = yield* Effect.exit(
+      store.update(id, 1, (current) => ({ ...current, props: { n: 99 } }), "owner-b"),
+    );
+    expect(Exit.isFailure(foreignCurrent)).toBe(true);
+    if (Exit.isFailure(foreignCurrent)) {
+      expect(Option.getOrUndefined(Cause.findErrorOption(foreignCurrent.cause))).toBeInstanceOf(
+        SessionLeaseLost,
+      );
+    }
+    const leased = yield* store.update(
+      id,
+      1,
+      (current) => ({ ...current, props: { n: 2 } }),
+      "owner-a",
+    );
+    expect(leased.version).toBe(2);
+
     expect(yield* store.renew(id, "owner-b", 1_000)).toBe(false);
     expect(yield* store.acquire(id, "owner-b", 1_000)).toBe(false);
     yield* store.release(id, "owner-a");
@@ -202,7 +232,12 @@ export const sessionStorePaging = (
 type Op = Data.TaggedEnum<{
   create: { readonly id: string; readonly ttl?: number | undefined };
   get: { readonly id: string };
-  update: { readonly id: string; readonly expected: number; readonly n: number };
+  update: {
+    readonly id: string;
+    readonly expected: number;
+    readonly n: number;
+    readonly leaseOwner?: string | undefined;
+  };
   setState: { readonly id: string; readonly expected: number; readonly n: number };
   attach: { readonly id: string };
   acquire: { readonly id: string; readonly owner: string; readonly ttl: number };
@@ -231,7 +266,12 @@ const opArb: fc.Arbitrary<Op> = fc.oneof(
     .map(Op.create),
   fc.record({ id: ids }).map(Op.get),
   fc
-    .record({ id: ids, expected: fc.nat({ max: 6 }), n: fc.integer({ min: 0, max: 5 }) })
+    .record({
+      id: ids,
+      expected: fc.nat({ max: 6 }),
+      n: fc.integer({ min: 0, max: 5 }),
+      leaseOwner: fc.option(owners, { nil: undefined }),
+    })
     .map(Op.update),
   fc
     .record({ id: ids, expected: fc.nat({ max: 6 }), n: fc.integer({ min: 0, max: 5 }) })
@@ -263,7 +303,12 @@ const eventOf = (op: Op, now: number, store: MessageSessionStoreShape) =>
     get: (op) => store.get(op.id).pipe(Effect.map(normOption)),
     update: (op) =>
       store
-        .update(op.id, op.expected, (session) => ({ ...session, props: { n: op.n } }))
+        .update(
+          op.id,
+          op.expected,
+          (session) => ({ ...session, props: { n: op.n } }),
+          op.leaseOwner,
+        )
         .pipe(Effect.map(normSession)),
     setState: (op) =>
       store

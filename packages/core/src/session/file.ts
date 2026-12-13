@@ -130,15 +130,15 @@ export const fileStore = (
         const current = yield* readOrFail(id, `Could not read session ${id}`);
         const advanced = advanceSession(current, mutation);
         if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
-        if (current.version !== expectedVersion) {
-          return yield* sessionConflict(id, expectedVersion, current.version);
-        }
         if (leaseOwner !== undefined) {
           const now = clock();
           const held = yield* readLease(id);
           if (leaseOwnerAt(leaseStateOf(held), now) !== leaseOwner) {
             return yield* sessionLeaseLost(id, leaseOwner);
           }
+        }
+        if (current.version !== expectedVersion) {
+          return yield* sessionConflict(id, expectedVersion, current.version);
         }
         yield* write(advanced.session);
         return advanced.session;

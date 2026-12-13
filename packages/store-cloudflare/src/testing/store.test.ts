@@ -1,5 +1,6 @@
 import {
   SessionConflict,
+  SessionLeaseLost,
   SessionStoreError,
   type MessageSession,
   type MessageSessionStoreShape,
@@ -76,6 +77,15 @@ const lifecycle = (store: MessageSessionStoreShape) =>
 
     expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);
     expect(yield* store.renew(id, "owner-a", 1_000)).toBe(true);
+    const foreign = yield* Effect.exit(
+      store.update(id, 0, (current) => ({ ...current, props: { n: 99 } }), "owner-b"),
+    );
+    expect(Exit.isFailure(foreign)).toBe(true);
+    if (Exit.isFailure(foreign)) {
+      expect(Option.getOrUndefined(Cause.findErrorOption(foreign.cause))).toBeInstanceOf(
+        SessionLeaseLost,
+      );
+    }
     expect(yield* store.renew(id, "owner-b", 1_000)).toBe(false);
     expect(yield* store.acquire(id, "owner-b", 1_000)).toBe(false);
     yield* store.release(id, "owner-a");

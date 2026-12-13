@@ -120,15 +120,17 @@ Provider packages keep only:
    one process distinct (`discord.gateway`, `slack.socket`, `slack.http`).
 5. **Done:** kit adapters use one `commit($, decision)` step instead of 14
    copied update wrappers.
-6. **Next:** `session/mutation.ts`; choose lease-before-version, extend the
-   conformance `update` op with a lease owner, migrate memory + Dynamo first,
-   then SQL + Redis + KV + File.
-7. **Next:** `session/paging.ts`; add the interleaved-close/variable-limit op,
+6. **Done:** all stores check a supplied lease before the version. The
+   conformance `update` op now carries an optional lease owner and asserts
+   `SessionLeaseLost` for a foreign lease even with a stale version.
+7. **Next:** extract the aligned guard into `session/mutation.ts` and use it in
+   every adapter; then add a leased `setState` op if the contract expands.
+8. **Next:** `session/paging.ts`; add the interleaved-close/variable-limit op,
    decide filter-before or filter-after `LIMIT`, and align SQL/Redis.
-8. **Then:** column catalog + migration contract test.
-9. **Then:** commit-port kernel (`SessionRecordPort` + `makeSessionStore`) one
-   adapter at a time.
-10. **Then:** conformance kit consolidation and deletion of duplicated test
+9. **Then:** column catalog + migration contract test.
+10. **Then:** commit-port kernel (`SessionRecordPort` + `makeSessionStore`) one
+    adapter at a time.
+11. **Then:** conformance kit consolidation and deletion of duplicated test
     files.
 
 ## DX and AI-agent rules

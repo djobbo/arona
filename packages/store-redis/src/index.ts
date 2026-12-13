@@ -349,7 +349,9 @@ export const make = (
           const current = found.value.session;
           const blocked = checkSessionMutable(current, now);
           if (blocked !== undefined) return yield* blocked;
-          if (current.version !== expectedVersion) {
+          // Leased updates let the CAS script decide: it checks the lease
+          // before the version, so a foreign lease reports SessionLeaseLost.
+          if (leaseOwner === undefined && current.version !== expectedVersion) {
             return yield* sessionConflict(id, expectedVersion, current.version);
           }
           const advanced = advanceSession(current, SessionMutation.update({ now, update }));

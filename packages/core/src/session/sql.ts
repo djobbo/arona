@@ -346,6 +346,23 @@ export const sqlSessionStore = (
         const rev = found.value.rev;
         const blocked = checkSessionMutable(current, now);
         if (blocked !== undefined) return yield* blocked;
+        if (leaseOwner !== undefined) {
+          const held = yield* run(
+            client<{ readonly lease_owner: string | null; readonly lease_until: number | null }>`
+              SELECT lease_owner, lease_until FROM ${client(TABLE)} WHERE id = ${id}
+            `,
+            "lease",
+          );
+          const row = held[0];
+          if (
+            row === undefined ||
+            row.lease_owner !== leaseOwner ||
+            row.lease_until === null ||
+            row.lease_until <= now
+          ) {
+            return yield* sessionLeaseLost(id, leaseOwner);
+          }
+        }
         if (current.version !== expectedVersion) {
           return yield* sessionConflict(id, expectedVersion, current.version);
         }

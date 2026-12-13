@@ -177,14 +177,14 @@ export const make = (
       const current = found.value;
       const blocked = checkSessionMutable(current, now);
       if (blocked !== undefined) return yield* blocked;
-      if (current.version !== expectedVersion) {
-        return yield* sessionConflict(id, expectedVersion, current.version);
-      }
       if (leaseOwner !== undefined) {
         const held = yield* readLease(kv, id);
         if (held === undefined || held.owner !== leaseOwner || held.until <= now) {
           return yield* sessionLeaseLost(id, leaseOwner);
         }
+      }
+      if (current.version !== expectedVersion) {
+        return yield* sessionConflict(id, expectedVersion, current.version);
       }
       const advanced = advanceSession(current, SessionMutation.update({ now, update }));
       if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);

@@ -183,12 +183,6 @@ const applyCas = (
       reply: JSON.stringify({ status: "expired", expiresAt: record.session.expiresAt }),
     };
   }
-  if (expectedVersion !== "" && record.session.version !== Number(expectedVersion)) {
-    return {
-      state,
-      reply: JSON.stringify({ status: "conflict", actual: record.session.version }),
-    };
-  }
   if (leaseOwner !== "") {
     const leaseRaw = readString(state, leaseKey);
     if (leaseRaw === undefined) {
@@ -198,6 +192,12 @@ const applyCas = (
     if (lease.owner !== leaseOwner || lease.until <= now) {
       return { state, reply: JSON.stringify({ status: "leaseLost" }) };
     }
+  }
+  if (expectedVersion !== "" && record.session.version !== Number(expectedVersion)) {
+    return {
+      state,
+      reply: JSON.stringify({ status: "conflict", actual: record.session.version }),
+    };
   }
 
   let next = setString(state, sessionKey, nextRaw, ttl, now);

@@ -55,12 +55,6 @@ if ARGV[10] ~= '0' then
     return cjson.encode({ status = 'expired', expiresAt = tonumber(expiresAt) })
   end
 end
-if ARGV[2] ~= '' and tonumber(record.session.version) ~= tonumber(ARGV[2]) then
-  return cjson.encode({
-    status = 'conflict',
-    actual = tonumber(record.session.version)
-  })
-end
 if ARGV[5] ~= '' then
   local leaseRaw = redis.call('GET', KEYS[2])
   if not leaseRaw then
@@ -70,6 +64,12 @@ if ARGV[5] ~= '' then
   if lease.owner ~= ARGV[5] or tonumber(lease.until) <= tonumber(ARGV[4]) then
     return cjson.encode({ status = 'leaseLost' })
   end
+end
+if ARGV[2] ~= '' and tonumber(record.session.version) ~= tonumber(ARGV[2]) then
+  return cjson.encode({
+    status = 'conflict',
+    actual = tonumber(record.session.version)
+  })
 end
 local ttl = tonumber(ARGV[6])
 redis.call('SET', KEYS[1], ARGV[3])

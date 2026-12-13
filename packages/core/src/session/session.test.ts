@@ -234,6 +234,32 @@ describe("MessageSessionStore", () => {
     }),
   );
 
+  it.live("reports a foreign lease before a stale version in the file store", () =>
+    Effect.gen(function* () {
+      const directory = yield* makeTempDirectory("arona-sessions-");
+      yield* Effect.ensuring(
+        inFile(
+          directory,
+          Effect.gen(function* () {
+            const store = yield* MessageSessionStore;
+            const id = "lease-order";
+            yield* store.create(session(id));
+            expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);
+
+            const lost = yield* Effect.exit(store.update(id, 99, (current) => current, "owner-b"));
+            expect(Exit.isFailure(lost)).toBe(true);
+            if (Exit.isFailure(lost)) {
+              expect(Option.getOrUndefined(Cause.findErrorOption(lost.cause))).toBeInstanceOf(
+                SessionLeaseLost,
+              );
+            }
+          }),
+        ),
+        removeDirectory(directory).pipe(Effect.orDie),
+      );
+    }),
+  );
+
   it.effect("observes a lost renewal before the leased body finishes", () =>
     Effect.gen(function* () {
       const store = yield* MemoryStore.make(() => 5_000);
