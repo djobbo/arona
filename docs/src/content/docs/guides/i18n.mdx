@@ -1,0 +1,189 @@
+---
+title: Localization
+description: Typed dictionaries, locale resolution, plural rules, and platform-safe markup.
+sidebar:
+  badge:
+    text: preview
+    variant: note
+---
+
+A chat bot does not have one locale. Discord sends an interaction locale and a
+guild locale, Slack sends a user and workspace locale, and Telegram sends a
+`language_code`. A tenant or a user can override all of them, and the same
+message has to collapse to a safe string for the platform that will display it.
+
+`@arona/i18n` keeps that work in one place. It is a preview package on the
+integration branch; see
+`docs/notes/SWARM-DOCS.md`.
+
+## Dictionary
+
+```ts
+import { Schema } from "effect";
+import { createTranslator, defineMessages, localizedText, message, plural } from "@arona/i18n";
+
+const messages = defineMessages({
+  welcome: message({
+    params: { name: Schema.String },
+    texts: {
+      en: "Welcome, [[b]]{name}[[/b]]!",
+      de: "Willkommen, [[b]]{name}[[/b]]!",
+    },
+  }),
+  items: plural({
+    params: { name: Schema.String },
+    texts: {
+      en: {
+        one: "{count} item for {name}",
+        other: "{count} items for {name}",
+      },
+      "ru-RU": {
+        one: "{count} предмет для {name}",
+        few: "{count} предмета для {name}",
+        many: "{count} предметов для {name}",
+        other: "{count} предмета для {name}",
+      },
+    },
+  }),
+});
+
+const t = createTranslator(messages, {
+  locale: "de-AT",
+  timeZone: "Europe/Berlin",
+});
+
+t.t("welcome", { name: "Ada" }); // "Willkommen, Ada!"
+t.t("items", { count: 1, name: "Ada" }); // "1 item for Ada" (English fallback)
+```
+
+`de-AT` has no dictionary entry, so the chain is `de-AT`, `de`, `en`. The German
+entry wins and no missing key is reported.
+
+Declare every interpolated value in `params` with a `Schema` field. A placeholder
+that is not declared throws while the dictionary is built. Use canonical BCP 47
+locale keys (`en-US`, `pt-BR`, `zh-Hant-TW`); a key such as `en-us` throws with
+the canonical spelling in the message.
+
+`plural` adds `count: number` automatically. Its forms follow the CLDR
+categories from `Intl.PluralRules`; `other` is required and is the fallback when
+a language has no more specific form.
+
+## Locale resolution
+
+```ts
+import {
+  LocaleStore,
+  createTranslatorFor,
+  fromDiscord,
+  layerMemory,
+  resolveLocale,
+} from "@arona/i18n";
+
+const context = fromDiscord({
+  tenantId: "guild-1",
+  userId: "user-1",
+  interactionLocale: "de-AT",
+  guildLocale: "en-GB",
+});
+
+const program = Effect.gen(function* () {
+  const resolved = yield* resolveLocale(context);
+  const t = yield* createTranslatorFor(messages, context, {
+    timeZone: "Europe/Berlin",
+  });
+  return { resolved, welcome: t.t("welcome", { name: "Ada" }) };
+});
+
+Effect.runSync(program.pipe(Effect.provide(layerMemory())));
+```
+
+Discord maps `interaction.locale` to the user locale and
+`guild_locale`/`guild.locale` to the space locale. Slack maps `user.locale` and
+`workspaceLocale`. Telegram maps `from.language_code` to the user locale.
+
+Resolution order:
+
+1. explicit call-site locale;
+2. the user's stored override;
+3. the tenant's stored override;
+4. ordered `preferredLocales`;
+5. the platform user locale;
+6. the platform space locale;
+7. `defaultLocale`;
+8. English.
+
+A requested `zh-Hant-TW` expands to `zh-Hant-TW`, `zh-Hant`, `zh`, then the
+configured fallbacks, then `en`. Invalid tags are ignored rather than throwing.
+
+### Overrides
+
+`LocaleStore` has `tenant`, `user`, `setTenant`, `setUser`, `clearTenant`, and
+`clearUser`. `layerMemory()` is the in-memory adapter; the interface is small
+enough to back with a database or KV store.
+
+```ts
+const store = yield * LocaleStore;
+yield * store.setTenant("guild-1", "de-DE");
+yield * store.setUser("guild-1", "user-1", "fr-CA");
+```
+
+Invalid tags fail with the typed `InvalidLocale` error.
+
+## Formatting
+
+```ts
+formatNumber(1234.5, { locale: "de-DE" }); // "1.234,5"
+formatCurrency(1234.5, { locale: "en-US", currency: "USD" }); // "$1,234.50"
+formatDate(when, { locale: "en-US", timeZone: "UTC" }); // "Jan 1, 2024"
+formatTime(when, { locale: "en-US", timeZone: "Asia/Tokyo" }); // "5:00 AM"
+```
+
+Date and time formatters default to UTC. Pass the user's IANA zone explicitly;
+`isValidTimeZone` checks a tag before using it.
+
+## Platform-safe markup
+
+Dictionaries use neutral markup, not platform syntax:
+
+| Neutral markup                     | Discord              | Slack                | Telegram              | Plain |
+| ---------------------------------- | -------------------- | -------------------- | --------------------- | ----- |
+| `[[b]]x[[/b]]`                     | `**x**`              | `*x*`                | `<b>x</b>`            | `x`   |
+| `[[i]]x[[/i]]`                     | `*x*`                | `_x_`                | `<i>x</i>`            | `x`   |
+| `[[u]]x[[/u]]`                     | `__x__`              | `x`                  | `<u>x</u>`            | `x`   |
+| `[[s]]x[[/s]]`                     | `~~x~~`              | `~x~`                | `<s>x</s>`            | `x`   |
+| `[[code]]x[[/code]]`               | `` `x` ``            | `` `x` ``            | `<code>x</code>`      | `x`   |
+| `[[link=https://e.dev]]x[[/link]]` | `[x](https://e.dev)` | `<https://e.dev\|x>` | `<a href="...">x</a>` | `x`   |
+
+Unsupported tags are removed while their content is preserved. Telegram content
+is HTML-escaped. Use `localizedText(t, key, params, platform)` in an Arona view:
+
+```ts
+const welcome = localizedText(t, "welcome", { name: "Ada" }, "slack");
+welcome.text; // translated string in Slack syntax
+welcome.direction; // "ltr" or "rtl"
+welcome.locale; // the locale that supplied the text
+```
+
+## Missing keys
+
+Every translator collects missing translations:
+
+```ts
+const result = t.translate("welcome", { name: "Ada" });
+result.text; // the key when nothing matched
+result.locale; // the fallback locale
+result.usedFallback;
+result.missing;
+t.missing; // ReadonlyArray<{ key, locale, requestedLocale, reason, detail? }>
+```
+
+Reasons are `missing-key`, `missing-plural-form`, and `invalid-params`.
+`onMissing` forwards the same record to logs or a translation dashboard.
+Fallback is per key, so one untranslated message does not force the whole
+interaction into English.
+
+## Boundaries
+
+- No i18n dependency is required; the package uses `Intl` and Effect.
+- It does not translate content automatically. You supply dictionaries.
+- The package is a preview. Its README is the current API contract.

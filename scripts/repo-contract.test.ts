@@ -2,6 +2,15 @@ import { NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { beforeAll, describe, expect, it } from "@effect/vitest";
+import {
+  auditWorkspace,
+  buildEntriesOf,
+  declaredPaths,
+  formatFindings,
+  generatedPathsOf,
+} from "./package-contract.ts";
+import type { PackageInput, PackageManifest as Manifest } from "./package-contract.ts";
+import { publishPlan } from "./publish-plan.ts";
 
 /**
  * Repo law as executable checks. Each block replaces prose that used to live in
@@ -94,7 +103,6 @@ const exists = (file: string) =>
   snapshot.files.has(absolute(file)) || snapshot.directories.has(absolute(file));
 const readdir = (directory: string) =>
   (snapshot.directories.get(absolute(directory)) ?? []).map((entry) => entry.name);
-const path = { join: (...parts: string[]) => parts.join("/") };
 const skippedDirectories = new Set(["node_modules", "dist", "templates", ".tmp", ".astro"]);
 
 const walk = (directory: string, accept: (file: string) => boolean): Array<string> => {
@@ -112,15 +120,7 @@ const sourceFiles = (packagePath: string) =>
 const workspacePackages = () =>
   ["packages", ...readdir("packages").map((name) => `packages/${name}`)]
     .filter((path) => exists(`${path}/package.json`))
-    .map((path) => ({ path, manifest: readJson<PackageManifest>(`${path}/package.json`) }));
-
-interface PackageManifest {
-  readonly name?: string;
-  readonly dependencies?: Readonly<Record<string, string>>;
-  readonly peerDependencies?: Readonly<Record<string, string>>;
-  readonly devDependencies?: Readonly<Record<string, string>>;
-  readonly scripts?: Readonly<Record<string, string>>;
-}
+    .map((path) => ({ path, manifest: readJson<Manifest>(`${path}/package.json`) }));
 
 /** The top-level `catalog:` map in pnpm-workspace.yaml. */
 const catalog = (): Record<string, string> => {
@@ -188,7 +188,7 @@ describe("toolchain contract", () => {
       ...examples,
     ];
     for (const path of manifests) {
-      const parsed = readJson<PackageManifest>(path);
+      const parsed = readJson<Manifest>(path);
       const declared = {
         ...parsed.dependencies,
         ...parsed.peerDependencies,
@@ -201,7 +201,7 @@ describe("toolchain contract", () => {
 
   it("runs scripts, installs, and binaries through vite-plus", () => {
     const manifests: Array<{ path: string; scripts: Record<string, string> }> = [
-      { path: "package.json", scripts: readJson<PackageManifest>("package.json").scripts ?? {} },
+      { path: "package.json", scripts: readJson<Manifest>("package.json").scripts ?? {} },
       ...workspacePackages().map((p) => ({ path: p.path, scripts: p.manifest.scripts ?? {} })),
     ];
     for (const { path, scripts } of manifests) {
@@ -287,7 +287,7 @@ describe("release and strictness contract", () => {
 
 describe("package boundary contract", () => {
   it("keeps core free of platform, store, and provider imports", () => {
-    const core = readJson<PackageManifest>("packages/core/package.json");
+    const core = readJson<Manifest>("packages/core/package.json");
     for (const name of Object.keys(core.dependencies ?? {})) {
       expect(name, "@arona/core must not depend on platform/store packages").not.toMatch(
         /^@arona\/(platform|store)-/,
@@ -338,6 +338,59 @@ describe("package boundary contract", () => {
         }
       }
     }
+  });
+});
+
+describe("package publishing contract", () => {
+  const packageInput = (packagePath: string): PackageInput => {
+    const manifest = readJson<Manifest>(`${packagePath}/package.json`);
+    const existing = new Set<string>();
+    for (const candidate of declaredPaths(manifest)) {
+      if (exists(`${packagePath}/${candidate}`)) existing.add(candidate);
+    }
+    const readmePath = `${packagePath}/README.md`;
+    const viteConfigPath = `${packagePath}/vite.config.ts`;
+    const gitignorePath = `${packagePath}/.gitignore`;
+    return {
+      directory: packagePath,
+      manifest,
+      readme: exists(readmePath) ? read(readmePath) : undefined,
+      buildEntries: exists(viteConfigPath) ? buildEntriesOf(read(viteConfigPath)) : [],
+      existing,
+      generated: generatedPathsOf(exists(gitignorePath) ? read(gitignorePath) : undefined),
+    };
+  };
+
+  it("audits every packages/* manifest for name, version, exports, and publishability", () => {
+    const packages = workspacePackages().map((pkg) => packageInput(pkg.path));
+    expect(packages.length, "packages/* must declare manifests").toBeGreaterThan(0);
+    const rootVersion = readJson<Manifest>("package.json").version;
+    expect(formatFindings(auditWorkspace(packages, rootVersion))).toBe("");
+  });
+
+  it("ships every declared export from a pack entry", () => {
+    for (const pkg of workspacePackages()) {
+      const input = packageInput(pkg.path);
+      if (input.manifest.exports === undefined) continue;
+      expect(
+        input.buildEntries.length,
+        `${pkg.path} declares exports, so vite.config.ts must declare pack entries`,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it("publishes every package after its workspace dependencies", () => {
+    const packages = workspacePackages().map((pkg) => packageInput(pkg.path));
+    const plan = publishPlan(
+      packages.map((pkg) => ({
+        directory: pkg.directory,
+        name: pkg.manifest.name,
+        version: pkg.manifest.version,
+        dependencies: pkg.manifest.dependencies,
+      })),
+    );
+    expect(plan.cycle, "packages must not form a dependency cycle").toEqual([]);
+    expect(plan.order).toHaveLength(packages.length);
   });
 });
 

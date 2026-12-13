@@ -162,6 +162,56 @@ describe("MessageSessionStore", () => {
     }),
   );
 
+  it.live("pages mixed-case file ids without skipping", () =>
+    Effect.gen(function* () {
+      const directory = yield* makeTempDirectory("arona-sessions-");
+      yield* Effect.ensuring(
+        Effect.gen(function* () {
+          const store = yield* MessageSessionStore;
+          for (const id of ["a", "B"]) yield* store.create(session(id));
+
+          const first = yield* store.listActive({ limit: 1 });
+          expect(first.sessions.map((entry) => entry.id)).toEqual(["B"]);
+
+          const second = yield* store.listActive({ limit: 1, cursor: first.cursor });
+          expect(second.sessions.map((entry) => entry.id)).toEqual(["a"]);
+
+          const third = yield* store.listActive({ limit: 1, cursor: second.cursor });
+          expect(third.sessions).toEqual([]);
+        }).pipe(Effect.provide(FileStore.layerNode(directory))),
+        removeDirectory(directory).pipe(Effect.orDie),
+      );
+    }),
+  );
+
+  it.live("keeps paged ids sorted after writes invalidate the cache", () =>
+    Effect.gen(function* () {
+      const store = yield* MemoryStore.make(() => 5_000);
+      for (const id of ["b", "d", "f"]) yield* store.create(session(id));
+
+      const first = yield* store.listActive({ limit: 2 });
+      expect(first.sessions.map((entry) => entry.id)).toEqual(["b", "d"]);
+      expect(first.cursor).toBe("d");
+
+      // Insert before the cursor after the id list was cached.
+      yield* store.create(session("a"));
+      yield* store.create(session("c"));
+
+      const second = yield* store.listActive({ limit: 2, cursor: first.cursor });
+      expect(second.sessions.map((entry) => entry.id)).toEqual(["f"]);
+
+      yield* store.close("d");
+      yield* store.close("f");
+      const swept = yield* store.sweep(10_000, { limit: 10 });
+      expect(swept.removed).toBe(2);
+      expect((yield* store.listActive({ limit: 10 })).sessions.map((entry) => entry.id)).toEqual([
+        "a",
+        "b",
+        "c",
+      ]);
+    }),
+  );
+
   it.effect("rejects a write when the caller does not hold the lease", () =>
     Effect.gen(function* () {
       const store = yield* MemoryStore.make(() => 5_000);
@@ -181,6 +231,32 @@ describe("MessageSessionStore", () => {
       expect(kept.version).toBe(1);
       const found = yield* store.get(id);
       expect(Option.getOrUndefined(found)?.version).toBe(1);
+    }),
+  );
+
+  it.live("reports a foreign lease before a stale version in the file store", () =>
+    Effect.gen(function* () {
+      const directory = yield* makeTempDirectory("arona-sessions-");
+      yield* Effect.ensuring(
+        inFile(
+          directory,
+          Effect.gen(function* () {
+            const store = yield* MessageSessionStore;
+            const id = "lease-order";
+            yield* store.create(session(id));
+            expect(yield* store.acquire(id, "owner-a", 1_000)).toBe(true);
+
+            const lost = yield* Effect.exit(store.update(id, 99, (current) => current, "owner-b"));
+            expect(Exit.isFailure(lost)).toBe(true);
+            if (Exit.isFailure(lost)) {
+              expect(Option.getOrUndefined(Cause.findErrorOption(lost.cause))).toBeInstanceOf(
+                SessionLeaseLost,
+              );
+            }
+          }),
+        ),
+        removeDirectory(directory).pipe(Effect.orDie),
+      );
     }),
   );
 

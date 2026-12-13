@@ -5,6 +5,8 @@ import {
   type MessageTargetError,
   makeBotMessageTarget,
   messageTargetError,
+  targetLayer,
+  targetLayerFrom,
 } from "@arona/core";
 import { Effect, Predicate } from "effect";
 import * as Context from "effect/Context";
@@ -173,14 +175,11 @@ export class MessageTarget extends Context.Service<MessageTarget, DiscordMessage
     ref: InteractionRef,
     options: MessageRenderOptions = {},
   ): Layer.Layer<MessageTarget> =>
-    Layer.effect(
+    targetLayer(
       MessageTarget,
-      Effect.acquireRelease(
-        Effect.sync(() => makeDiscordMessageTarget(ref, options)),
-        (target) => Effect.sync(() => target.close()),
-      ),
+      Effect.sync(() => makeDiscordMessageTarget(ref, options)),
     );
 
   static readonly layerFrom = (target: DiscordMessageTarget): Layer.Layer<MessageTarget> =>
-    Layer.succeed(MessageTarget, target);
+    targetLayerFrom(MessageTarget, target);
 }

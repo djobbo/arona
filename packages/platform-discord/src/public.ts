@@ -55,12 +55,26 @@ export type { DiscordClientOptions, DiscordClientShape, RegisteredCommand } from
 export { InteractionsClient } from "./client/core";
 export { DiscordApplication } from "./client/core";
 export { BuildId } from "./build";
-export { MessageRootClient } from "@arona/core";
-export type { MessageRootClientShape } from "@arona/core";
+export { MessageRootClient, Timer } from "@arona/core";
+export type { MessageRootClientShape, PendingTimer, TimerOptions } from "@arona/core";
 export type { DiscordWire } from "./wire";
 
 export { DiscordRest, DiscordRestError, DiscordRestTimeout } from "./rest";
 export type { DiscordRestOptions, DiscordRestShape } from "./rest";
 
-export { createInteractionsHandler, Interactions, verifyDiscordSignature } from "./http";
-export type { DiscordInteractionsHandlerOptions } from "./http";
+export {
+  createInteractionsHandler,
+  Interactions,
+  makeInteractionReliability,
+  verifyDiscordSignature,
+} from "./http";
+export type {
+  DiscordInteractionsHandlerOptions,
+  InteractionDedupe,
+  InteractionDrain,
+  InteractionGate,
+  InteractionReliability,
+  InteractionReliabilityOptions,
+  InteractionsLayerOptions,
+  StoredResponse,
+} from "./http";

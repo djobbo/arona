@@ -10,6 +10,8 @@ import {
   type RootState,
 } from "../state-machine";
 import { TelemetryMetrics, TelemetrySpans, count, withSpan } from "../telemetry";
+import { RootSend } from "./control";
+import type { PendingTimer } from "./timers";
 import type { MessageTarget } from "./target";
 
 /** The session a message root is bound to, if it is resumable. */
@@ -48,6 +50,10 @@ export interface BotMessageRootOptions<Host, Message, Snapshot, Interaction> {
     interaction: Interaction,
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
   ) => Effect.Effect<void>;
+  /** Sends a message to the root instance, used by durable timers. */
+  readonly send?: ((message: unknown) => boolean) | undefined;
+  /** Durable timers attached to this mounted component, for inspection. */
+  readonly timers?: { readonly pending: () => ReadonlyArray<PendingTimer> } | undefined;
   /** Encodes the mounted tree's current models for a later resume. */
   readonly snapshot: Effect.Effect<Renderer.State>;
   /** Queues the live tree's current snapshot so resume can repaint it. */
@@ -80,6 +86,8 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     root: BotMessageRoot<Host, Message, Snapshot, Interaction>,
   ) => Effect.Effect<void>;
   readonly #client: MessageRootClientShape | undefined;
+  readonly #send: ((message: unknown) => boolean) | undefined;
+  readonly #timers: { readonly pending: () => ReadonlyArray<PendingTimer> } | undefined;
   readonly #snapshot: Effect.Effect<Renderer.State>;
   readonly #refresh: (() => void) | undefined;
   readonly #interactionLock = Semaphore.makeUnsafe(1);
@@ -95,6 +103,8 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
     this.#target = options.target;
     this.#interaction = options.interaction;
     this.#client = options.client;
+    this.#send = options.send;
+    this.#timers = options.timers;
     this.#snapshot = options.snapshot;
     this.#refresh = options.refresh;
     this.sessionId = options.session?.id;
@@ -130,6 +140,30 @@ export class BotMessageRoot<Host, Message, Snapshot, Interaction> {
   /** Updates the version the host stamps on the next commit. */
   setSessionVersion(version: number): void {
     this.#sessionVersion = version;
+  }
+
+  /**
+   * Sends a message to the root component, as a durable timer or another
+   * host-side event would. A closed root rejects the message instead of
+   * throwing.
+   */
+  send(message: unknown): RootSend {
+    if (this.#state !== "open") return RootSend.Closed();
+    if (this.#send === undefined) return RootSend.Rejected();
+    return this.#send(message) ? RootSend.Sent() : RootSend.Rejected();
+  }
+
+  /** Durable timers waiting on this root, in due order. */
+  get timers(): ReadonlyArray<PendingTimer> {
+    return this.#timers?.pending() ?? [];
+  }
+
+  /**
+   * Runs an effect in the root's Scope. The fiber is interrupted when the
+   * root closes, which is how durable timer loops are owned.
+   */
+  attach(effect: Effect.Effect<void, never>): Effect.Effect<void> {
+    return Effect.forkIn(this.#scope)(effect).pipe(Effect.asVoid);
   }
 
   /** Encodes every mounted instance's model, for a later `mount({ state })`. */

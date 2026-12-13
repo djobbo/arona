@@ -44,6 +44,7 @@ changing the host.
    - `groups:history`
    - `im:history`
    - `mpim:history`
+   - `views:write` (only needed for modals)
 6. Open **Event Subscriptions** and subscribe to these bot events:
    - `message.channels`
    - `message.groups`
@@ -66,8 +67,11 @@ SLACK_APP_TOKEN=xapp-your-app-token
 ## Run the bot
 
 ```bash
-pnpm dev
+arona dev
 ```
+
+`arona dev` starts the bot, the DevTools server and viewer, and stops them on
+Ctrl-C. `arona doctor --online` validates both tokens and the bot scopes.
 
 <Code code={clientExample} lang="ts" title="src/index.ts" />
 
@@ -82,13 +86,51 @@ Slack has no root block. Group more than one block in `Blocks`:
 
 Composition is explicit:
 
-- `Text` and `Markdown` must appear inside a `Section`.
-- `Button` must appear inside `Actions`, or be the `Section` accessory.
+- `Text` and `Markdown` must appear inside a `Section` or `Context`.
+- `Button`, `Overflow`, `Select`, `DatePicker` and `TimePicker` must appear in
+  `Actions`, or be the `Section` accessory.
+- `Image` belongs at the top level, in a `Context`, or on a `Section`.
 - `Section` must contain a `Text` or `Markdown` child.
-- `Actions` must contain at least one `Button`.
+- `Actions` must contain at least one element and at most 25.
+- A modal `Input` must contain exactly one field element.
 
 An invalid tree fails when the host serializes it. Arona does not silently
 drop or wrap a block.
+
+## Slash commands and modals
+
+Declare a slash command once, then build the app manifest from the same list:
+
+```ts
+const ping = SlackCommand.make("ping", { description: "Check that the bot is awake" }, ({ text }) =>
+  Effect.sync(() => console.log("ping", text)),
+);
+```
+
+Register it with `AronaSlackClient.layerSocketMode({ token, appToken, commands: [ping] })`.
+`manifest({ name: "My bot", commands: [ping] })` returns the JSON Slack uses
+for **Create from manifest**.
+
+`Modal` renders a `view_submission` route. Render it from an interaction
+handler and Slack opens it; `onSubmit` receives the values keyed by each input's
+`actionId`, and `onClose` receives Slack's `view_closed` event:
+
+```ts
+Modal(h, {
+  title: "Rename project",
+  onSubmit: (submitted) => Renamed({ name: String(submitted.values.name?.value ?? "") }),
+  children: [
+    Input(h, {
+      label: "Project name",
+      children: [TextInput(h, { actionId: "name", placeholder: "arona" })],
+    }),
+  ],
+});
+```
+
+Modals need the `views:write` scope and a fresh interaction trigger. See
+[Discord and Slack parity](../../guides/platform-parity/) for what each
+platform supports.
 
 ## Reply in the channel
 

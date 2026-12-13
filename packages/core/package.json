@@ -21,10 +21,6 @@
     "./node": {
       "types": "./dist/node.d.ts",
       "import": "./dist/node.js"
-    },
-    "./vite": {
-      "types": "./dist/vite.d.ts",
-      "import": "./dist/vite.js"
     }
   },
   "scripts": {
@@ -38,9 +34,7 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@xstate/effect": "catalog:",
-    "dotenv": "catalog:",
     "effect": "catalog:",
-    "vite": "catalog:",
     "xstate": "catalog:"
   },
   "devDependencies": {

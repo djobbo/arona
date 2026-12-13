@@ -1,0 +1,116 @@
+---
+title: Component kit
+description: Ready-made chat patterns for approvals, polls, confirmations, pagination, and triage.
+sidebar:
+  badge:
+    text: preview
+    variant: note
+---
+
+`@arona/kit` is a set of reusable interactive patterns built on the Arona
+platforms. Instead of rewriting the same approval card or paginator per bot, you
+mount a component and handle the events it emits.
+
+The package is landing on the integration branch. The API below follows its
+source exports; see
+`docs/notes/SWARM-DOCS.md`
+for follow-ups.
+
+## What ships
+
+| Pattern    | Export                | What it adds                                       |
+| ---------- | --------------------- | -------------------------------------------------- |
+| Pagination | `PaginationComponent` | First/previous/next/last with a page indicator.    |
+| Confirm    | `ConfirmComponent`    | A consequential action with an explicit cancel.    |
+| Poll       | `PollComponent`       | Single-choice voting, live percentages, and close. |
+| Approval   | `ApprovalComponent`   | Approve, reject, and an optional comment.          |
+| Wizard     | `WizardComponent`     | Multi-step choices with required-step validation.  |
+| Settings   | `SettingsComponent`   | Boolean settings with a save action.               |
+| State      | `StatePanelComponent` | Empty, loading, error, and ready states.           |
+| SLA        | `SlaComponent`        | Deadline-driven status and escalation.             |
+| Triage     | `TriageComponent`     | Assign, escalate, resolve, and reopen a ticket.    |
+
+Every pattern has a platform-neutral spec (`@arona/kit` exports
+`Pagination`, `Confirm`, `Poll`, `Approval`, `Wizard`, `Settings`, `States`,
+`Sla`, and `Triage`). The spec owns the Model, Message, and pure `transition`;
+the Discord and Slack modules wrap it in a component. Use the spec directly when
+you need a custom view.
+
+## Mount a pattern
+
+```ts
+import { mountMessage } from "@arona/platform-discord";
+import { ApprovalComponent } from "@arona/kit/discord";
+
+const { root } =
+  yield *
+  mountMessage(channel.asRef(), ApprovalComponent, {
+    title: "Deploy v1.4.0?",
+    requestedBy: "Ada",
+    reason: "Release notes are ready.",
+  });
+```
+
+The component applies the spec's transition and renders the settled state. To
+act on a decision in application code, mount the platform-neutral spec in your
+own component so the decision is part of the value you own:
+
+```ts
+import * as Approval from "@arona/kit";
+import * as Discord from "@arona/platform-discord";
+
+const Approve = Discord.component({
+  name: "Approve",
+  props: Approval.Props,
+  model: Approval.Model,
+  message: Approval.Message,
+  events: Approval.Event,
+}).make({
+  init: ($) => Approval.init($.props),
+  update: ($, message) => {
+    const next = Approval.transition($.model, message);
+    return next.events.length === 0 ? next.model : $.set(next.model).emit(...next.events);
+  },
+  view: (h, model) => /* your layout */,
+});
+```
+
+`Approval.transition` returns a `Decision` with the next model and the typed
+events (`Approved`, `Rejected`, `Commented`). Keep the transition and replace the
+view; the decision semantics, including “a decided request ignores a second
+click”, stay the same.
+
+## Platform differences
+
+- **Approval comment.** Discord opens a modal text input on
+  `ClickedComment`. Slack Block Kit has no text input in Arona's vocabulary, so
+  its view shows a comment a host submitted. Both accept `Commented`, so a
+  workflow that collects text elsewhere still works.
+- **Pagination and limits.** `limitsFor(platform)` exposes the current text and
+  option limits, and helpers such as `clampText`, `chunk`, and `withVisibleSelection`
+  keep a rendered page inside them.
+- **Testing.** `@arona/kit/testing` provides payload helpers for the pattern
+  tests.
+
+## Gallery metadata
+
+`gallery` and `findGalleryEntry(id)` describe every pattern for a docs page,
+playground, or component browser:
+
+```ts
+import { findGalleryEntry } from "@arona/kit";
+
+const entry = findGalleryEntry("approval");
+// { id, title, summary, platforms, durable, spec, discord, slack, note? }
+```
+
+The entries are platform-neutral and name the concrete export on each platform,
+so a gallery can tell a reader when a capability is missing.
+
+## Boundaries
+
+- The kit does not own storage or routing. It is a set of components and pure
+  transitions that mount on a platform host.
+- The patterns are intentionally small. For a bespoke layout, start from the
+  spec and keep the transition.
+- The package is a preview. The gallery and source are the current contract.

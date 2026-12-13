@@ -142,13 +142,48 @@ export const App = component({
 
 Composition is explicit:
 
-- `Text` and `Markdown` may only appear inside a `Section`.
-- `Button` may only appear inside `Actions`, or as a `Section` accessory.
-- `Section` must contain a `Text` or `Markdown` child.
-- `Actions` must contain at least one `Button`.
+- `Text` and `Markdown` may only appear inside a `Section` or `Context`.
+- `Button`, `Overflow`, single selects and pickers may appear in `Actions`, as a
+  `Section` accessory, or (selects and pickers) in an `Input`.
+- `MultiSelect`, external and multi-select variants, `RadioGroup` and
+  `CheckboxGroup` may appear in `Actions` or an `Input`.
+- `Image` belongs at the top level, in a `Context`, or on a `Section`.
+- `Section` must contain exactly one `Text` or `Markdown` child.
+- `Actions` must contain 1-25 elements.
+- `Input` must contain exactly one field element.
+- `Modal` needs a title of at most 24 characters.
 
-Invalid trees fail when the host serializes the message, instead of silently
-producing a malformed Block Kit payload.
+Slack rejects these limits and Arona enforces them before sending: headers are
+at most 150 characters, context holds 1-10 elements, overflow holds at most 5
+options, static selects hold 1-100 options, and radio and checkbox groups hold
+1-10. `Option` is shared by selects, overflow menus, radio groups and checkbox
+groups. Invalid trees fail when the host serializes the message, instead of
+silently producing a malformed Block Kit payload.
+
+## Modals and views
+
+A `Modal` inside the tree opens on the next block action that has a
+`trigger_id`. `onSubmit` receives the submitted values keyed by each input's
+`actionId`; `onClose` receives `view_closed`. `views.open` needs the
+`views:write` scope.
+
+## Slash commands
+
+Declare a command once and build the app manifest from the same list:
+
+```ts
+import { SlackCommand, manifest } from "@arona/platform-slack";
+
+const ping = SlackCommand.make("ping", { description: "Check the bot" }, ({ text }) =>
+  Effect.sync(() => console.log(text)),
+);
+
+const appManifest = manifest({ name: "My bot", commands: [ping] });
+```
+
+Pass `commands: [ping]` to `layerSocketMode` or `layerHttp`. The router
+acknowledges the command envelope, then runs the handler with `SlackWebClient`
+available.
 
 ## Lifecycle
 
@@ -169,7 +204,8 @@ cache, and button listeners.
 ## Testing
 
 `@arona/platform-slack/testing` provides `FakeSlackClient`, `messageRef`, `blocksOf`,
-and `fakeAction`:
+`fakeAction`, `fakeViewSubmission`, `fakeViewClosed`, `fakeOptions` and
+`fakeCommand`:
 
 ```ts
 import { SlackWebClient, mountMessage } from "@arona/platform-slack";

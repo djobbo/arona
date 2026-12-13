@@ -1,0 +1,46 @@
+---
+title: Poll
+description: One vote per reader, live counts, and a close control.
+---
+
+import { Code } from "@astrojs/starlight/components";
+import pollExample from "../../../../../examples/poll/src/index.ts?raw";
+
+A poll is a small state machine: votes accumulate, a duplicate vote is ignored,
+and a closed poll rejects further input. This recipe is the runnable
+[`examples/poll`](https://github.com/djobbo/arona/tree/main/examples/poll).
+
+<Code code={pollExample} lang="ts" title="examples/poll/src/index.ts" />
+
+## The rules
+
+- The model stores `ballots`, not a mutable tally. Counts are derived in the
+  view, so a resumed message paints the same result table.
+- Each ballot carries the voter id from the interaction. A second vote from the
+  same actor is ignored.
+- `closed` is part of the model. Every control reads it, and the update refuses
+  a vote after close.
+- The option list is in the model too, so the view does not depend on the
+  original props after a restart.
+
+## Scale and freshness
+
+Every vote edits the message. For a large audience, that is the wrong shape:
+platform rate limits and edit budgets will dominate. Choose one:
+
+- keep the live message for a small group and close it on a deadline;
+- post a summary edit on a schedule and store ballots in a durable table;
+- use a platform-native poll when the platform has one and you do not need the
+  ballot records.
+
+Arona does not hide platform limits. The
+[parity matrix](../../getting-started/platform-parity/) lists what each surface can
+render, and `@arona/kit` has a reusable poll pattern with clamp helpers for large
+option sets.
+
+## Persist the ballots
+
+The example keeps ballots in the component model. To count across restarts and
+messages, write each ballot to your own table through the command layer and read
+the totals into a query. Keep the message a view of that data rather than the
+source of truth when more than one message can vote.

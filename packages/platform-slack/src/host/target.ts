@@ -4,6 +4,8 @@ import {
   MessageRepair,
   makeBotMessageTarget,
   messageTargetError,
+  targetLayer,
+  targetLayerFrom,
 } from "@arona/core";
 import { Effect } from "effect";
 import * as Context from "effect/Context";
@@ -44,7 +46,6 @@ export const makeSlackMessageTarget = (
         if (!current) {
           const threadTs = options.replyInThread === false ? undefined : (ref.thread_ts ?? ref.ts);
 
-          // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- Slack's SDK types chat.postMessage failures as unknown; the error is mapped to MessageTargetError in this pipe.
           return client.chat
             .postMessage({
               channel: ref.channel,
@@ -80,7 +81,6 @@ export const makeSlackMessageTarget = (
             );
         }
 
-        // @effect-diagnostics-next-line anyUnknownInErrorContext:off -- Slack's SDK types chat.update failures as unknown; the error is mapped to MessageTargetError in this pipe.
         return client.chat
           .update({
             channel: current.channel,
@@ -123,17 +123,14 @@ export class MessageTarget extends Context.Service<MessageTarget, SlackMessageTa
     ref: SlackMessageRef,
     options: MessageRenderOptions = {},
   ): Layer.Layer<MessageTarget, never, SlackWebClient> =>
-    Layer.effect(
+    targetLayer(
       MessageTarget,
       Effect.gen(function* () {
         const client = yield* SlackWebClient;
-        return yield* Effect.acquireRelease(
-          Effect.sync(() => makeSlackMessageTarget(client, ref, options)),
-          (target) => Effect.sync(() => target.close()),
-        );
+        return makeSlackMessageTarget(client, ref, options);
       }),
     );
 
   static readonly layerFrom = (target: SlackMessageTarget): Layer.Layer<MessageTarget> =>
-    Layer.succeed(MessageTarget, target);
+    targetLayerFrom(MessageTarget, target);
 }

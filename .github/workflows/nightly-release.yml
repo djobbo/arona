@@ -48,7 +48,11 @@ jobs:
         run: |
           for manifest in packages/*/package.json; do
             name="$(node -p "require('./${manifest}').name")"
-            if ! npm view "$name" name >/dev/null 2>&1; then
+            private="$(node -p "require('./${manifest}').private === true")"
+            if [[ "$private" == "true" ]]; then
+              continue
+            fi
+            if ! vp pm view "$name" name >/dev/null 2>&1; then
               echo "::error file=${manifest}::${name} is not on npm. Dispatch with bootstrap=true and NPM_TOKEN first."
               exit 1
             fi
@@ -67,8 +71,14 @@ jobs:
             fi
           done
           version="${base}-nightly.$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
-          for manifest in packages/*/package.json; do
-            (cd "$(dirname "$manifest")" && npm version "$version" --no-git-tag-version)
+          for manifest in package.json packages/*/package.json; do
+            node -e '
+              const fs = require("node:fs");
+              const file = process.argv[1];
+              const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+              manifest.version = process.argv[2];
+              fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n");
+            ' "$manifest" "$version"
           done
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -86,8 +96,9 @@ jobs:
             echo "::error::Set NPM_TOKEN to bootstrap missing packages."
             exit 1
           fi
-          npm config set //registry.npmjs.org/:_authToken "$NODE_AUTH_TOKEN"
-          npm whoami
+          # pnpm reads NODE_AUTH_TOKEN directly; writing npm config at the
+          # workspace root fails devEngines (the repo pins pnpm).
+          vp pm whoami
 
       - name: Publish with a token (bootstrap only)
         if: inputs.bootstrap == true

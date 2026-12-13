@@ -7,7 +7,7 @@
 \*   - the single-writer lease and its TTL
 \*
 \* Run with:
-\*   java -cp tla2tools.jar tlc2.TLC -config SessionStore.cfg SessionStore.tla
+\*   java -cp .tla2tools.jar tlc2.TLC -config SessionStore.cfg SessionStore.tla
 \*
 \* The TypeScript bounded checker in
 \* packages/core/src/invariants.property.test.ts checks the same invariants
@@ -88,6 +88,15 @@ Close ==
   /\ UNCHANGED <<state, expiresAt, now, leaseOwner, leaseUntil,
                  leaseHolders, readVersion, writes, removed>>
 
+\* Expiry is a real transition, not only a stale `expiresAt` value: a session
+\* becomes expired while it is still mutable, then the sweep can remove it.
+Expire ==
+  /\ status \in {Pending, Active}
+  /\ ~Expired
+  /\ expiresAt' = now
+  /\ UNCHANGED <<status, version, state, now, leaseOwner, leaseUntil,
+                 leaseHolders, readVersion, writes, closes, removed>>
+
 Sweep ==
   /\ (status = Closed \/ Expired)
   /\ status' = Gone
@@ -136,6 +145,7 @@ Next ==
   \/ \E w \in Writers : Renew(w)
   \/ \E w \in Writers : Release(w)
   \/ Close
+  \/ Expire
   \/ Sweep
   \/ Tick
   \/ UNCHANGED vars

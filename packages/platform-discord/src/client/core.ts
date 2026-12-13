@@ -61,6 +61,8 @@ export interface InteractionsClientShape {
     options?: { readonly fresh?: boolean },
   ): Effect.Effect<void>;
   readonly closeRoots: Effect.Effect<void>;
+  /** Optional for test doubles; defaults to `closeRoots`. */
+  readonly closeResponseRoots?: Effect.Effect<void> | undefined;
   addRoot(root: DiscordMessageRoot): void;
   removeInteractionListener(uuid: string): void;
   registerComponent?(
@@ -156,6 +158,7 @@ export interface DiscordClientShape extends CommandClient {
   addRoot(root: MessageRootLike): void;
   removeInteractionListener(uuid: string): void;
   readonly closeRoots: Effect.Effect<void>;
+  readonly closeResponseRoots: Effect.Effect<void>;
   handleInteraction(
     interaction: DiscordInteraction,
     options?: { readonly fresh?: boolean },
@@ -229,7 +232,10 @@ export const makeDiscordClient = (
   const addRoot = (root: MessageRootLike): void => {
     interactionRoots.set(root.uuid, root);
     if (root.sessionId !== undefined) sessionRoots.set(root.sessionId, root);
-    root.host?.setInteractionIndex((ids) => reindex(root, ids));
+    root.host?.setInteractionIndex((ids) => {
+      // A removed root can still commit; its listener must not resurrect it.
+      if (interactionRoots.has(root.uuid)) reindex(root, ids);
+    });
   };
 
   const removeInteractionListener = (uuid: string): void => {
@@ -252,6 +258,24 @@ export const makeDiscordClient = (
     for (const root of roots) unindex(root);
     interactionRoots.clear();
     sessionRoots.clear();
+    return Effect.forEach(roots, (root) => root.close, {
+      discard: true,
+      concurrency: CLOSE_CONCURRENCY,
+    });
+  });
+
+  /**
+   * Closes roots that belong to one HTTP response.
+   *
+   * Session roots are owned by the store and outlive the interaction; closing
+   * them here tore down every other in-flight interaction.
+   */
+  const closeResponseRoots: Effect.Effect<void> = Effect.suspend(() => {
+    const roots = [...interactionRoots.values()].filter((root) => root.sessionId === undefined);
+    for (const root of roots) {
+      interactionRoots.delete(root.uuid);
+      unindex(root);
+    }
     return Effect.forEach(roots, (root) => root.close, {
       discard: true,
       concurrency: CLOSE_CONCURRENCY,
@@ -330,6 +354,50 @@ export const makeDiscordClient = (
       return isActive(session, now) && sessionMatchesBuild(session) ? session : undefined;
     });
 
+  /**
+   * A session belongs to the platform message it was mounted on.
+   *
+   * The interaction id is only a routing key: it is visible in the message
+   * components and can be replayed from a different message or guild. Before
+   * resuming a session, the stored message reference must match the message
+   * the interaction arrived on. Missing references stay permissive for records
+   * written before a message was attached.
+   */
+  const sessionOwnsInteraction = (
+    session: MessageSession,
+    interaction: DiscordInteraction,
+  ): boolean => {
+    const stored = session.message;
+    if (stored === undefined) return true;
+    const incoming = interaction.message;
+    if (incoming === undefined) return false;
+    if (incoming.id !== stored.id) return false;
+    if (
+      stored.channelId !== undefined &&
+      interaction.channelId !== undefined &&
+      interaction.channelId !== stored.channelId
+    ) {
+      return false;
+    }
+    if (
+      stored.guildId !== undefined &&
+      interaction.guildId !== undefined &&
+      interaction.guildId !== stored.guildId
+    ) {
+      return false;
+    }
+    return true;
+  };
+
+  /** Whether this exact platform interaction already committed to the session. */
+  const isDuplicateInteraction = (
+    session: MessageSession,
+    interaction: DiscordInteraction,
+  ): boolean =>
+    typeof interaction.id === "string" &&
+    interaction.id.length > 0 &&
+    session.lastInteractionId === interaction.id;
+
   const rootForSession = (
     interaction: DiscordInteraction,
     session: MessageSession,
@@ -358,6 +426,26 @@ export const makeDiscordClient = (
       const session = yield* activeSession(sessions, parts);
       if (session === undefined) return false;
 
+      // A duplicate delivery and a component replayed onto another message are
+      // both refused before a root is resumed. Acknowledge them so Discord does
+      // not show the press as failed, and do not fall through to the global
+      // custom-id index: that would reach the same session by another route.
+      //
+      // This is the cheap refusal for a session this process can already see.
+      // The authoritative duplicate check runs inside the session lease
+      // (`mountSessionMessage` commits `lastInteractionId` under compare-and-set
+      // and re-checks it there), so a cold process and two racing workers reach
+      // the same answer. A refusal here is a normal interaction result, so the
+      // HTTP reliability ledger still captures and replays it.
+      if (isDuplicateInteraction(session, interaction)) {
+        yield* acknowledgeStale(interaction);
+        return true;
+      }
+      if (!sessionOwnsInteraction(session, interaction)) {
+        yield* acknowledgeStale(interaction);
+        return true;
+      }
+
       const stale = parts.version !== session.version;
       const root = yield* rootForSession(interaction, session, stale, fresh);
       if (root === undefined) return false;
@@ -384,17 +472,17 @@ export const makeDiscordClient = (
             handled = true;
             yield* withSpan(
               command.handler(interaction, client).pipe(
+                Effect.tapError(() =>
+                  count(TelemetryMetrics.commandErrors, 1, {
+                    "messaging.system": "discord",
+                    "arona.command": command.name,
+                  }),
+                ),
                 Effect.catchCause((cause) =>
                   Effect.logError("Discord command handler failed", cause),
                 ),
                 Effect.tap(() =>
                   count(TelemetryMetrics.commandsExecuted, 1, {
-                    "messaging.system": "discord",
-                    "arona.command": command.name,
-                  }),
-                ),
-                Effect.tapError(() =>
-                  count(TelemetryMetrics.commandErrors, 1, {
                     "messaging.system": "discord",
                     "arona.command": command.name,
                   }),
@@ -458,6 +546,7 @@ export const makeDiscordClient = (
     addRoot,
     removeInteractionListener,
     closeRoots,
+    closeResponseRoots,
     handleInteraction,
   };
 

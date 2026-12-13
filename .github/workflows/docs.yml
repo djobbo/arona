@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "docs/**"
+      - "examples/**"
       - "packages/**/src/**"
       - "tsconfig.base.json"
       - "package.json"
@@ -15,6 +16,7 @@ on:
   pull_request:
     paths:
       - "docs/**"
+      - "examples/**"
       - "packages/**/src/**"
       - "tsconfig.base.json"
       - "package.json"

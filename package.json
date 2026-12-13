@@ -13,6 +13,7 @@
     "build": "vpr -r build",
     "dev": "vpr -r --parallel dev",
     "test": "vpr --filter '@arona/*' build && vp test",
+    "swarm:verify": "vpx scripts/verify.ts",
     "bench:store": "vpr --filter @arona/core bench",
     "check": "effect-tsgo vp check",
     "check:types": "vpr -r check:types",

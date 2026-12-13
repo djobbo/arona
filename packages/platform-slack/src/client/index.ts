@@ -2,6 +2,7 @@ import {
   CodedErrorFields,
   MessageRootClient,
   PushTransport,
+  Reliability,
   RequestTransport,
   TelemetryMetrics,
   TelemetrySpans,
@@ -15,26 +16,30 @@ import {
   SlackTimeout,
   SlackTransport,
   slackTransportCapabilities,
-  type SlackActionBody,
-  type SlackActionPayload,
   type SlackError,
   type SlackHttpCapabilities,
   type SlackHttpHandler,
   type SlackHttpTransport,
   type SlackHttpTransportOptions,
+  type SlackInteractionPayload,
   type SlackMessageEvent,
   type SlackSocketCapabilities,
   type SlackSocketTransport,
   type SlackSocketTransportOptions,
   type SlackWebApiShape,
 } from "../transport";
-import { Cause, Context, Effect, Layer, Ref, Schema, Stream } from "effect";
+import { Cause, Context, Duration, Effect, Layer, Match, Ref, Schema, Stream } from "effect";
 import type * as Mac from "effect/crypto/Mac";
 import type * as HttpClient from "effect/http/HttpClient";
 import type * as Socket from "effect/socket/Socket";
+import type { SlackCommandPayload } from "../transport";
 import type { SlackWebClientShape } from "../types";
+import type { ImplementedSlackCommand } from "../commands/slack-command";
+import { SlackWebClient } from "./web-client";
 
 /** A Slack client operation failed. */
+export { SlackWebClient } from "./web-client";
+
 export class SlackClientError extends Schema.TaggedError<
   SlackClientError,
   { readonly brand: unique symbol }
@@ -75,7 +80,7 @@ export interface SlackMessageRootLike {
     interactionIds(): ReadonlyArray<string>;
     setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void;
   };
-  interactionListener(payload: SlackActionPayload): Effect.Effect<void>;
+  interactionListener(payload: SlackInteractionPayload): Effect.Effect<void>;
   readonly close: Effect.Effect<void>;
 }
 
@@ -85,6 +90,25 @@ export interface SlackClientOptions {
   readonly botUserId?: string | undefined;
   /** The bot's bot id, used to ignore the bot's own messages. */
   readonly botId?: string | undefined;
+  /** Slash commands this client routes. Build the manifest from the same list. */
+  readonly commands?: ReadonlyArray<ImplementedSlackCommand> | undefined;
+  /**
+   * Deduplicates a redelivered interaction by Slack's `trigger_id`.
+   *
+   * Slack retries an interactivity request it did not see answered within three
+   * seconds, so a slow handler can otherwise run twice. The first delivery's
+   * result is reused for later or concurrent deliveries with the same trigger
+   * id. Pass `false` only when the host deduplicates upstream.
+   */
+  readonly interactionDedupe?:
+    | {
+        /** Resident entries. Defaults to 1000. */
+        readonly capacity?: number | undefined;
+        /** How long a completed interaction is remembered. Defaults to 15 minutes. */
+        readonly timeToLive?: Duration.Input | undefined;
+      }
+    | false
+    | undefined;
 }
 
 /** Options for the Slack Socket Mode client. */
@@ -94,22 +118,18 @@ export interface AronaSlackClientOptions extends SlackSocketTransportOptions, Sl
 export interface AronaSlackHttpClientOptions
   extends SlackHttpTransportOptions, SlackClientOptions {}
 
-export class SlackWebClient extends Context.Service<SlackWebClient, SlackWebClientShape>()(
-  "@arona/platform-slack/client/SlackWebClient",
-) {}
-
 /** The Slack push client surface consumed by applications and rendered messages. */
 export interface AronaSlackSocketClientShape extends PushAdapterClient<
   "socket",
   SlackSocketCapabilities,
   SlackMessageEvent,
-  SlackActionPayload,
+  SlackInteractionPayload,
   SlackClientError
 > {
   /** The full bot-token Web API. */
   readonly api: SlackWebApiShape;
-  /** Incoming block actions, one stream per subscriber. */
-  readonly interactions: Stream.Stream<SlackActionPayload>;
+  /** Incoming interactions, one stream per subscriber. */
+  readonly interactions: Stream.Stream<SlackInteractionPayload>;
   addRoot(root: SlackMessageRootLike): void;
   removeInteractionListener(uuid: string): void;
 }
@@ -118,7 +138,7 @@ export interface AronaSlackSocketClientShape extends PushAdapterClient<
 export interface AronaSlackHttpClientShape extends RequestAdapterClient<
   "http",
   SlackHttpCapabilities,
-  SlackActionPayload
+  SlackInteractionPayload
 > {
   /** The full bot-token Web API. */
   readonly api: SlackWebApiShape;
@@ -141,6 +161,9 @@ const makeWebClient = (api: SlackWebApiShape): SlackWebClientShape => ({
     postMessage: (request) => api.chat.postMessage(request),
     update: (request) => api.chat.update(request),
   },
+  views: {
+    open: (request) => api.views.open(request),
+  },
 });
 
 interface SelfIds {
@@ -151,22 +174,72 @@ interface SelfIds {
 interface SlackRootRouting {
   readonly addRoot: (root: SlackMessageRootLike) => void;
   readonly removeInteractionListener: (uuid: string) => void;
-  readonly handleInteraction: (payload: SlackActionPayload) => Effect.Effect<void>;
+  readonly handleInteraction: (payload: SlackInteractionPayload) => Effect.Effect<void>;
   readonly closeRoots: Effect.Effect<void>;
 }
 
+type InteractionKind = "block_action" | "view_submission" | "view_closed" | "options" | "command";
+
+const kindOf = (payload: SlackInteractionPayload): InteractionKind =>
+  Match.value(payload).pipe(
+    Match.tag("view_submission", () => "view_submission" as const),
+    Match.tag("view_closed", () => "view_closed" as const),
+    Match.tag("options", () => "options" as const),
+    Match.tag("slash_command", () => "command" as const),
+    Match.orElse(() => "block_action" as const),
+  );
+
+const actionIdOf = (payload: SlackInteractionPayload): string | undefined =>
+  Match.value(payload).pipe(
+    Match.tag("view_submission", (submission) => submission.payload.callback_id),
+    Match.tag("view_closed", (closed) => closed.payload.callback_id),
+    Match.tag("options", (options) => options.body.action_id),
+    Match.tag("slash_command", () => undefined),
+    Match.orElse((action) => action.action.action_id),
+  );
+
+const commandName = (command: string): string =>
+  command.startsWith("/") ? command.slice(1) : command;
+
 /**
- * The platform-neutral root index and action router.
+ * Slack's retry identity for an interaction.
+ *
+ * Slack resends the same request when the first one misses the three-second
+ * acknowledgement budget, including the same `trigger_id`; a new user action
+ * gets a new id. View closes and external-select option requests carry no
+ * retry id, so they are never deduplicated.
+ */
+const retryKeyOf = (payload: SlackInteractionPayload): string | undefined => {
+  const triggerId = Match.value(payload).pipe(
+    Match.tag("view_submission", (submission) => submission.body.trigger_id),
+    Match.tag("slash_command", (command) => command.body.trigger_id),
+    Match.tag("view_closed", () => undefined),
+    Match.tag("options", () => undefined),
+    Match.orElse((action) => action.body.trigger_id),
+  );
+  if (triggerId === undefined || triggerId.length === 0) return undefined;
+  return `${kindOf(payload)}:${triggerId}`;
+};
+
+/**
+ * The platform-neutral root index and interaction router.
  *
  * Both the push and request clients share it, so a future transport only has
- * to deliver a `SlackActionPayload`.
+ * to deliver a `SlackInteractionPayload`.
  */
-const makeRootRouting = (): SlackRootRouting => {
+const makeRootRouting = (
+  webClient: SlackWebClientShape,
+  commands: ReadonlyArray<ImplementedSlackCommand>,
+  dedupe: Reliability.SingleFlight<string, void, never> | undefined,
+): SlackRootRouting => {
   const interactionRoots = new Map<string, SlackMessageRootLike>();
   const byActionId = new Map<string, SlackMessageRootLike>();
   const idsByRoot = new Map<string, ReadonlyArray<string>>();
+  const commandsByName = new Map(commands.map((command) => [command.name, command]));
 
   const reindex = (root: SlackMessageRootLike, ids: ReadonlyArray<string>): void => {
+    // A removed root can still commit; its listener must not resurrect it.
+    if (!interactionRoots.has(root.uuid)) return;
     for (const id of idsByRoot.get(root.uuid) ?? []) {
       if (byActionId.get(id)?.uuid === root.uuid) byActionId.delete(id);
     }
@@ -174,45 +247,68 @@ const makeRootRouting = (): SlackRootRouting => {
     for (const id of ids) byActionId.set(id, root);
   };
 
-  const handleInteraction = (payload: SlackActionPayload): Effect.Effect<void> =>
+  const acknowledge = (payload: SlackInteractionPayload): Effect.Effect<void> =>
+    payload.ack.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logError("Slack acknowledgement failed", Cause.squash(cause)),
+      ),
+    );
+
+  const runCommand = (payload: SlackCommandPayload): Effect.Effect<boolean> =>
+    Effect.gen(function* () {
+      const command = commandsByName.get(commandName(payload.command));
+      if (command === undefined) {
+        yield* acknowledge(payload);
+        return false;
+      }
+      yield* command
+        .handle({ name: command.name, text: payload.text, payload })
+        .pipe(Effect.provideService(SlackWebClient, webClient));
+      return true;
+    });
+
+  const route = (payload: SlackInteractionPayload): Effect.Effect<void> =>
     withSpan(
       Effect.gen(function* () {
-        let handled = false;
-        const actionId = payload.action.action_id;
+        const kind = kindOf(payload);
+        const id = actionIdOf(payload);
+        const root = id === undefined ? undefined : byActionId.get(id);
+        let handled = root !== undefined;
 
-        if (actionId.length > 0) {
-          const root = byActionId.get(actionId);
-          if (root !== undefined) {
-            yield* root.interactionListener(payload);
-            handled = true;
-          }
-        }
-
-        if (!handled) {
-          yield* payload.ack.pipe(
-            Effect.catchCause((cause) =>
-              Effect.logError("Slack action acknowledgement failed", Cause.squash(cause)),
-            ),
+        if (root !== undefined) {
+          yield* root.interactionListener(payload);
+        } else {
+          handled = yield* Match.value(payload).pipe(
+            Match.tag("slash_command", (command) => runCommand(command)),
+            Match.orElse(() => acknowledge(payload).pipe(Effect.as(false))),
           );
         }
 
         yield* count(TelemetryMetrics.interactions, 1, {
           "messaging.system": "slack",
-          "arona.interaction.type": "block_action",
+          "arona.interaction.type": kind,
           "arona.handled": handled,
         });
       }).pipe(
-        Effect.catchCause((cause) => Effect.logError("Slack action failed", Cause.squash(cause))),
+        Effect.catchCause((cause) =>
+          Effect.logError("Slack interaction failed", Cause.squash(cause)),
+        ),
       ),
       TelemetrySpans.interaction,
       {
         kind: "consumer",
         attributes: {
           "messaging.system": "slack",
-          "arona.interaction.type": "block_action",
+          "arona.interaction.type": kindOf(payload),
         },
       },
     );
+
+  const handleInteraction = (payload: SlackInteractionPayload): Effect.Effect<void> => {
+    if (dedupe === undefined) return route(payload);
+    const key = retryKeyOf(payload);
+    return key === undefined ? route(payload) : dedupe.run(key, route(payload));
+  };
 
   const closeRoots: Effect.Effect<void> = Effect.suspend(() => {
     const roots = [...interactionRoots.values()];
@@ -266,8 +362,16 @@ const makeBase = (
       userId: options.botUserId,
       botId: options.botId,
     });
-    const routing = makeRootRouting();
     const api = transport.api;
+    const webClient = makeWebClient(api);
+    const dedupe =
+      options.interactionDedupe === false
+        ? undefined
+        : yield* Reliability.makeSingleFlight<string, void, never>({
+            capacity: options.interactionDedupe?.capacity ?? 1_000,
+            timeToLive: options.interactionDedupe?.timeToLive ?? Duration.minutes(15),
+          });
+    const routing = makeRootRouting(webClient, options.commands ?? [], dedupe);
 
     const resolveSelf: Effect.Effect<void> = Effect.gen(function* () {
       const self = yield* Ref.get(selfIds);
@@ -290,7 +394,7 @@ const makeBase = (
 
     return {
       api,
-      webClient: makeWebClient(api),
+      webClient,
       routing,
       selfIds,
       filterSelf: (stream) =>
@@ -369,8 +473,8 @@ const destroyWith = (routing: SlackRootRouting, stop: Effect.Effect<void>): Effe
 /**
  * A Slack app as an Effect service.
  *
- * It owns Arona rendered message roots and routes Block Kit actions to the
- * button handlers of the matching message. The transport is injected through
+ * It owns Arona rendered message roots and routes Block Kit actions, views and
+ * commands to the matching handler. The transport is injected through
  * `SlackTransport`, so the host never chooses a runtime, a WebSocket
  * implementation or an HTTP client.
  */
@@ -387,7 +491,7 @@ export class AronaSlackClient extends Context.Service<
   static readonly layerFromTransport = (options: SlackClientOptions = {}) =>
     Layer.effectContext(
       Effect.gen(function* () {
-        const transport = yield* PushTransport<SlackSocketTransport>();
+        const transport = yield* PushTransport<SlackSocketTransport>("slack.socket");
         const base = yield* makeBase(transport, options);
         const client: AronaSlackSocketClientShape = {
           mode: "socket",
@@ -441,21 +545,12 @@ export class AronaSlackHttpClient extends Context.Service<
   static readonly layerFromTransport = (options: SlackClientOptions = {}) =>
     Layer.effectContext(
       Effect.gen(function* () {
-        const transport = yield* RequestTransport<SlackHttpTransport>();
+        const transport = yield* RequestTransport<SlackHttpTransport>("slack.http");
         const base = yield* makeBase(transport, options);
         const handler: SlackHttpHandler = (request, handlers) =>
           transport.handler(request, {
             ...handlers,
-            onInteraction: (body: SlackActionBody) => {
-              const action = body.actions?.[0];
-              if (action === undefined) return Effect.undefined;
-              return base.routing.handleInteraction({
-                action,
-                body,
-                payload: action,
-                ack: Effect.void,
-              });
-            },
+            onInteraction: (interaction) => base.routing.handleInteraction(interaction),
           });
         const client: AronaSlackHttpClientShape = {
           mode: "http",

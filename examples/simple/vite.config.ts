@@ -1,4 +1,4 @@
-import Arona from "@arona/core/vite";
+import Arona from "@arona/plugin-vite";
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({

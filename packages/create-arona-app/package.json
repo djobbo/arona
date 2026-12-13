@@ -1,7 +1,7 @@
 {
   "name": "create-arona-app",
   "version": "0.0.3",
-  "description": "Create a new Arona app with a single command",
+  "description": "Deprecated alias for the arona CLI's create command",
   "keywords": [
     "arona",
     "create-arona-app",
@@ -18,24 +18,27 @@
   },
   "files": [
     "bin",
-    "dist",
-    "templates"
+    "dist"
   ],
   "type": "module",
   "module": "./dist/create-arona-app.mjs",
   "scripts": {
-    "build": "vp pack src/create-arona-app.ts && vpx scripts/copy-templates.ts",
+    "build": "vp pack src/create-arona-app.ts",
     "test": "vp test",
     "check:types": "effect-tsgo tsrs --noEmit",
     "check:lint": "effect-tsgo vp lint",
     "prepublishOnly": "vpr build"
   },
   "dependencies": {
+    "@arona/cli": "workspace:*",
     "@effect/platform-node": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
   }
 }

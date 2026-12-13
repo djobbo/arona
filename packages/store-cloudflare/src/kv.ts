@@ -1,5 +1,6 @@
 // traits-ignore-file effect-native-apis-only: Cloudflare KV is a Promise API; this adapter lifts it into Effect.tryPromise.
 import {
+  decideMutation,
   advanceError,
   advanceSession,
   checkSessionMutable,
@@ -175,21 +176,26 @@ export const make = (
       const found = yield* read(kv, id);
       if (Option.isNone(found)) return yield* sessionNotFound(id);
       const current = found.value;
-      const blocked = checkSessionMutable(current, now);
-      if (blocked !== undefined) return yield* blocked;
-      if (current.version !== expectedVersion) {
-        return yield* sessionConflict(id, expectedVersion, current.version);
+      const held = leaseOwner === undefined ? undefined : yield* readLease(kv, id);
+      const decision = decideMutation({
+        current,
+        now,
+        mutation: SessionMutation.update({ now, update }),
+        expectedVersion,
+        leaseOwner,
+        lease: held === undefined ? undefined : { owner: held.owner, until: held.until },
+      });
+      if (decision.kind === "closed" || decision.kind === "expired") {
+        return yield* decision.error;
       }
-      if (leaseOwner !== undefined) {
-        const held = yield* readLease(kv, id);
-        if (held === undefined || held.owner !== leaseOwner || held.until <= now) {
-          return yield* sessionLeaseLost(id, leaseOwner);
-        }
+      if (decision.kind === "leaseLost") {
+        return yield* sessionLeaseLost(id, leaseOwner ?? "");
       }
-      const advanced = advanceSession(current, SessionMutation.update({ now, update }));
-      if (!SessionAdvance.$is("ok")(advanced)) return yield* advanceError(id, advanced);
-      yield* writeSession(kv, advanced.session, clock);
-      return advanced.session;
+      if (decision.kind === "conflict") {
+        return yield* sessionConflict(id, expectedVersion, decision.actual);
+      }
+      yield* writeSession(kv, decision.session, clock);
+      return decision.session;
     }),
 
   setState: (id, expectedVersion, state) =>

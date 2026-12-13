@@ -309,7 +309,8 @@ so a slow render does not outlive its TTL. `MessageSessionStore.acquire` uses a
 TTL (`leaseTtlMs`, 10 seconds by default), so a crashed writer does not block
 the message forever. Memory and file stores use their own locks; D1 stores the
 lease in `lease_owner` / `lease_until` columns. Apply
-`0002_session_leases.sql` to an existing database.
+`0002_session_leases.sql` and `0003_session_timers.sql` to an existing
+database.
 
 When a press arrives while another isolate holds the lease, it waits for up to
 `interactionWindowMs` (1 second by default) instead of failing immediately, so
@@ -319,3 +320,17 @@ three-second callback budget; the handler still auto-defers at
 `firstFrameTimeout` if the rest of the work is slow.
 
 KV has no compare-and-set and no atomic lease; treat `KV.layer` as best-effort.
+
+## Deploy
+
+Deploy the Alchemy stack through the Arona CLI:
+
+```bash
+arona deploy
+```
+
+The CLI finds `alchemy.run.ts` and runs the project's `alchemy deploy`, so the
+same stack file is the deploy contract for CI and local runs. A project with
+`wrangler.toml` deploys through Wrangler instead, and a project with its own
+`deploy` script keeps that script. Extra arguments are forwarded:
+`arona deploy --stage production`.

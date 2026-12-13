@@ -1,4 +1,5 @@
 import {
+  Reliability,
   arrayValue,
   booleanValue,
   nodeValue,
@@ -470,10 +471,10 @@ export const serializeJsonMessage = (
   encoder?: AttachmentEncoder,
 ): MessageSnapshot => {
   const emit: Emit = { files: [], encoder };
-  return {
+  return Reliability.assertRenderBudget("discord", {
     components: messageComponents(serializeTopLevelChildren(root.children, emit)),
     files: emit.files,
-  };
+  });
 };
 
 const groupOptions = (node: DiscordNode): Json[] =>

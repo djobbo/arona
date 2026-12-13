@@ -7,7 +7,7 @@
 
 <h1 align="center">Arona</h1>
 
-<p align="center"><strong>The Discord and Slack layer for Effect UI.</strong></p>
+<p align="center"><strong>Durable, interactive chat UI for Discord, Slack, and Teams, built on Effect.</strong></p>
 
 <p align="center">
   <a href="https://pkg.pr.new/~/djobbo/arona"><img src="https://pkg.pr.new/badge/djobbo/arona" alt="pkg.pr.new"></a>
@@ -16,9 +16,10 @@
 </p>
 
 Arona turns [`effect/ui`](https://ui.effect.website/) components into native
-Discord and Slack messages. A component tree renders as Discord Components V2
-or Slack Block Kit. Arona routes each interaction back to the component, runs a
-pure update, and edits the message in place.
+Discord, Slack, and Microsoft Teams messages. A component tree renders as
+Discord Components V2, Slack Block Kit, or an Adaptive Card. Arona routes each
+interaction back to the component, runs a pure update, keeps the model in a
+durable session store, and edits the message in place.
 
 Package names follow one rule: the app-facing package is `platform-<platform>`
 (`@arona/platform-discord`, `@arona/platform-slack`); every supporting package
@@ -26,6 +27,8 @@ is `<capability>-<target>` (`store-sqlite`, `deploy-cloudflare`). The wire for a
 platform is a subpath, `platform-<platform>/transport`.
 
 Guides and the generated API reference live at <https://djobbo.github.io/arona/>.
+The [Discord and Slack parity matrix](https://djobbo.github.io/arona/guides/platform-parity/)
+lists every element each platform supports.
 
 ## Why Arona
 
@@ -44,28 +47,45 @@ Guides and the generated API reference live at <https://djobbo.github.io/arona/>
 
 ## Quick start
 
-Run the counter bot from this repository. You need Node `^22.18.0`,
-`^24.11.0`, or `>=26.0.0`, and a Discord application with the `bot` and
+Create a bot with the CLI. You need Node `^22.18.0`, `^24.11.0`, or
+`>=26.0.0`, and a Discord application with the `bot` and
 `applications.commands` scopes. The [Discord guide](https://djobbo.github.io/arona/getting-started/discord/)
 shows how to create one.
+
+```bash
+npx @arona/cli create my-bot
+cd my-bot
+cp .env.example .env
+```
+
+Add the bot token and application id to `.env`, then start everything with one
+command:
+
+```bash
+npx @arona/cli dev
+```
+
+`arona dev` starts the bot in watch mode, the DevTools server and viewer, and
+the MCP endpoint, and stops them on Ctrl-C. The counter template logs in,
+registers `/counter`, and edits the message when you press `+1`.
+
+Run `npx @arona/cli doctor` when a token or permission looks wrong. It prints the
+missing env var and the exact command that fixes it; `arona doctor --online`
+validates the token and install scopes against Discord.
+
+Existing `pnpm create arona-app` scripts keep working: that package now prints a
+notice and delegates to `arona create`.
+
+To work on Arona itself instead, clone the repository and run the counter
+example from source:
 
 ```bash
 git clone https://github.com/djobbo/arona.git
 cd arona
 vp install
 vpr --filter "@arona/*" build
-cp examples/counter/.env.example examples/counter/.env
-```
-
-Add the bot token and application id to `examples/counter/.env`, then start the
-bot:
-
-```bash
 vpr --filter @arona-ex/counter dev
 ```
-
-The process logs in, registers `/counter`, and edits the message when you press
-`+1`.
 
 `vpr` is the [Vite+](https://viteplus.dev) task runner. If `vp` is not on your
 PATH, [install the global CLI](https://viteplus.dev/guide/global-cli) first.
@@ -159,26 +179,79 @@ layer, while `layerGateway` / `layerHttp` expose the concrete client class.
 
 ## Packages
 
-- `@arona/core`: renderer tree, message lifecycle, sessions, telemetry, and the
-  Vite plugin.
+**Runtime and platforms**
+
+- `@arona/core`: renderer tree, message lifecycle, sessions, reliability,
+  telemetry, and the Vite plugin.
+- `@arona/testing`: cross-platform harness, record/replay, fake clock, and
+  session-store fixtures.
 - `@arona/platform-discord`: Components V2 vocabulary, commands, renderer,
   gateway/Worker clients, and the thin Effect-native dfx transport under
   `@arona/platform-discord/transport`.
 - `@arona/platform-slack`: Block Kit vocabulary, renderer, Socket Mode/HTTP
   host, and the Effect-native Slack transport under
   `@arona/platform-slack/transport`.
+- `@arona/platform-teams`: Adaptive Cards vocabulary,
+  `adaptiveCard/action` invoke routing, and the Bot Framework transport.
+- `@arona/platform-google-chat`: Cards v2 vocabulary and Chat API transport
+  (preview).
+- `@arona/platform-telegram`: text/Markdown, inline keyboards, callback routing,
+  and the Bot API transport (preview).
+
+**Product capabilities**
+
+- `@arona/agent`: durable agent status, tool calls, approvals, artifacts, and
+  citations for Discord and Slack.
+- `@arona/workflow`: schema-first durable workflows with human steps, retries,
+  compensation, and recovery.
+- `@arona/kit`: pagination, confirm, poll, approval, wizard, settings, SLA, and
+  triage patterns for Discord and Slack.
+- `@arona/i18n`: typed dictionaries, locale resolution, plurals, Intl
+  formatting, and platform-neutral markup.
+- `@arona/tenancy`: multi-tenant identity, config, flags, components, secret
+  references, and audit history.
+
+**Stores**
+
 - `@arona/store-sqlite`: durable Node session store.
+- `@arona/store-postgres`: PostgreSQL session store with migrations, a scoped
+  pool and health checks.
 - `@arona/store-cloudflare`: D1 and KV session stores.
+- `@arona/store-redis`: Redis session store with Lua CAS and leases.
+- `@arona/store-dynamodb`: DynamoDB session store with conditional writes.
+- `@arona/store-conformance`: the contract test kit every durable adapter runs.
+
+**Production surfaces**
+
+- `@arona/cloud`: projects, apps, environments, deployments, usage, and billing
+  previews.
+- `@arona/monetization`: plans, SKUs, grants, trials, entitlements, and
+  Discord/Slack paywalls.
+- `@arona/marketplace`: manifests, semver resolution, install plans, integrity,
+  search, revenue, and a registry API.
+- `@arona/enterprise`: RBAC, audit chain, redaction, residency, retention, and
+  field-encryption ports.
+- `@arona/inspector`: bounded event buffer, redaction, queries, alerts, and a
+  dashboard.
 - `@arona/deploy-cloudflare`: Cloudflare Worker deployment recipe for Alchemy,
   chat-agnostic across Discord and Slack.
+
+**Tooling**
+
+- `@arona/cli`: the CLI behind `create`, `dev`, `preview`, `doctor`, and
+  `deploy`.
+- `create-arona-app`: compatibility shim delegating to `@arona/cli`.
 - `@arona/devtools`: local control host for pause, time travel, dispatch, and
   MCP.
-- `create-arona-app`: scaffolding CLI and templates.
+- `@arona/playground`: no-token Discord/Slack rendering and interaction replay.
+- `@arona/copilot`: deterministic spec-to-component tools and an MCP-shaped
+  dispatcher.
+- `@arona/bench`: seeded micro-benchmark harness (private).
 
 ## Repository layout
 
 ```text
-packages/   shipped libraries and the scaffold CLI
+packages/   shipped libraries and the arona CLI
 examples/   runnable bots, type-checked by the workspace
 specs/      TLA+ session model and TLC check
 docs/       Starlight guides and generated API reference
@@ -228,15 +301,22 @@ metrics. See the [observability guide](https://djobbo.github.io/arona/guides/obs
 - `examples/slack`: an interactive Block Kit message.
 - `examples/serverless`: HTTP interactions with resumable messages.
 - `examples/alchemy`: a Discord Worker on Cloudflare.
+- `examples/approval`: an approval card with a comment modal.
+- `examples/poll`: a live poll with one vote per reader.
+- `examples/ticket-triage`: assignment, escalation, resolve, and reopen.
 
 ## Documentation
 
-- [Installation](https://djobbo.github.io/arona/getting-started/installation/)
+- [First five minutes](https://djobbo.github.io/arona/getting-started/first-five-minutes/)
 - [Why Arona](https://djobbo.github.io/arona/getting-started/why-arona/)
+- [Choose your deployment](https://djobbo.github.io/arona/getting-started/choose-your-deployment/)
+- [Platform parity](https://djobbo.github.io/arona/getting-started/platform-parity/)
 - [Commands](https://djobbo.github.io/arona/guides/commands/)
 - [Components](https://djobbo.github.io/arona/guides/components/)
 - [Sessions](https://djobbo.github.io/arona/guides/sessions/) and
   [resumable messages](https://djobbo.github.io/arona/guides/resumable-messages/)
+- [PostgreSQL](https://djobbo.github.io/arona/guides/postgres/) and
+  [store conformance](https://djobbo.github.io/arona/guides/store-conformance/)
 - [SQLite](https://djobbo.github.io/arona/guides/sqlite/) and
   [Cloudflare](https://djobbo.github.io/arona/guides/cloudflare/)
 - [Testing](https://djobbo.github.io/arona/guides/testing/)
@@ -301,8 +381,9 @@ This is a second trusted publisher beside `nightly-release.yml`.
 
 ## Working in this repository
 
-Read [`AGENTS.md`](AGENTS.md) before you change code. It names the stack pins,
-state machine rules, Effect rules, test rules, and package boundaries.
+Read [`AGENTS.md`](AGENTS.md) before you change code. It names the gate and the
+Effect rules; the mechanical pins, state machine rules, test rules, and package
+boundaries live in `scripts/repo-contract.test.ts`.
 
 - Keep provider types out of `@arona/core`.
 - Declare lifecycles with XState 6 and host them with `@xstate/effect` when they

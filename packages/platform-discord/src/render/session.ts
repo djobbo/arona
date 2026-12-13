@@ -1,16 +1,23 @@
 import {
+  alreadyFired,
   asStrongStore,
   makeSessionId,
+  makeTimers,
+  parseInteractionId,
   MessageRootClient,
   MessageSessionStore,
-  mountBotMessage,
-  paintMessageSnapshot,
+  mountPlatformMessage,
+  RootSend,
+  scheduleTimers,
   SessionConflict,
   SessionStoreError,
+  TimersLayer,
+  upsertTimer,
   withLeaseWithin,
   type AnyComponent,
   type MessageSession,
   type StrongMessageSessionStore,
+  type TimersShape,
 } from "@arona/core";
 import { Renderer, type View } from "effect/ui";
 import {
@@ -52,9 +59,11 @@ const layerOf = <LayerR, LayerE>(
   target: DiscordMessageTarget,
   host: DiscordHost,
   extra: LayerType.Layer<any, LayerE, LayerR> | undefined,
+  timers: TimersShape,
 ) => {
-  const base = DiscordHost.layerFrom(host).pipe(
-    Layer.provideMerge(MessageTarget.layerFrom(target)),
+  const base = Layer.merge(
+    DiscordHost.layerFrom(host).pipe(Layer.provideMerge(MessageTarget.layerFrom(target))),
+    TimersLayer(timers),
   );
   return extra === undefined ? base : Layer.merge(base, extra);
 };
@@ -80,49 +89,47 @@ export const mountMessageWith = <
   component: AnyComponent<Name, Props, Model, Msg, Events, R, V>,
   props: Props,
   options: MountWireOptions<LayerR, LayerE> = {},
-) => {
-  const target = makeDiscordMessageTarget(ref, options);
-  const host = createHost(target, wire);
-  const layer = layerOf(target, host, options.layer);
-  const paint =
-    options.layer !== undefined && options.paintLayer === undefined
-      ? undefined
-      : (state: (path: string) => Renderer.Recorded | undefined) =>
-          paintMessageSnapshot({
-            component,
-            props,
-            state,
-            capture: createCapture(wire),
-            layerFor: (capture) => layerOf(target, capture, options.paintLayer),
-            target,
-            session: host.session,
-          });
+) =>
+  Effect.gen(function* () {
+    const target = makeDiscordMessageTarget(ref, options);
+    const host = createHost(target, wire);
+    const timers = makeTimers({ origin: yield* Clock.currentTimeMillis });
 
-  return mountBotMessage<
-    DiscordHost,
-    DiscordMessage,
-    MessageSnapshot,
-    DiscordInteraction,
-    Props,
-    LayerR,
-    LayerE
-  >({
-    component,
-    props,
-    host,
-    target,
-    container: host.container,
-    layer,
-    onInteraction: (interaction) =>
-      host.dispatchInteraction(interaction).pipe(
-        Effect.asVoid,
-        Effect.catchCause((cause) => Effect.logError("Discord interaction dispatch failed", cause)),
-      ),
-    renderOptions: options,
-    ...(paint === undefined ? {} : { paint }),
-    ...(options.state === undefined ? {} : { state: options.state }),
+    return yield* mountPlatformMessage<
+      DiscordHost,
+      DiscordMessage,
+      MessageSnapshot,
+      DiscordInteraction,
+      Props,
+      LayerR,
+      LayerE,
+      DiscordHost
+    >({
+      component,
+      props,
+      host,
+      target,
+      container: host.container,
+      baseLayer: layerOf(target, host, undefined, timers),
+      layer: options.layer,
+      createCapture: () => createCapture(wire),
+      captureLayer: (capture) => layerOf(target, capture, undefined, makeTimers({ origin: 0 })),
+      paintLayer: options.paintLayer,
+      paintSession: host.session,
+      onInteraction: (interaction) =>
+        host.dispatchInteraction(interaction).pipe(
+          Effect.asVoid,
+          Effect.catchCause((cause) =>
+            Effect.logError("Discord interaction dispatch failed", cause),
+          ),
+        ),
+      renderOptions: options,
+      timers,
+      bindTimers: true,
+      timerDeclarations: options.timers,
+      ...(options.state === undefined ? {} : { state: options.state }),
+    });
   });
-};
 
 export interface SessionMountOptions<LayerR = never, LayerE = never> extends MountWireOptions<
   LayerR,
@@ -239,9 +246,29 @@ const recoverConflict = (context: LeaseContext, sessionId: string, error: Sessio
     return yield* error;
   });
 
+/** The platform interaction id, when a transport supplies one. */
+const interactionIdOf = (interaction: DiscordInteraction): string | undefined =>
+  typeof interaction.id === "string" && interaction.id.length > 0 ? interaction.id : undefined;
+
+/**
+ * Acknowledges an interaction that must not reach the component.
+ *
+ * Duplicate deliveries and stale replays still expect a callback from Discord,
+ * so the press is answered without running the handler.
+ */
+const acknowledgeUnhandled = (interaction: DiscordInteraction): Effect.Effect<void> => {
+  if (!interaction.isRepliable() || interaction.replied || interaction.deferred) return Effect.void;
+  return interaction.deferUpdate.pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Discord session interaction could not be acknowledged", cause),
+    ),
+  );
+};
+
 const runInteraction = (context: LeaseContext) =>
   Effect.gen(function* () {
     const sessionId = (yield* Ref.get(context.cursor)).id;
+    const incomingId = interactionIdOf(context.incoming);
     const claimed = yield* withLeaseWithin(context.store, {
       sessionId,
       leaseTtlMs: context.leaseTtlMs,
@@ -257,6 +284,27 @@ const runInteraction = (context: LeaseContext) =>
           const latest = yield* store.get(sessionId);
           if (Option.isSome(latest)) yield* Ref.set(context.cursor, latest.value);
           const current = yield* Ref.get(context.cursor);
+
+          // Discord (and a proxy in front of the endpoint) can deliver the same
+          // interaction more than once. The record remembers the last id that
+          // committed, so a replay is acknowledged without running the handler
+          // a second time. The check is inside the lease, so two workers racing
+          // the same delivery still run the body once.
+          if (incomingId !== undefined && current.lastInteractionId === incomingId) {
+            yield* acknowledgeUnhandled(incoming);
+            return;
+          }
+
+          // The custom id carries the version the message was painted with.
+          // Re-check it inside the lease: another writer may have committed
+          // after the client read the session but before this lease. Running
+          // the stale tree would overwrite that newer state with an older one.
+          const incomingVersion =
+            incomingId === undefined ? undefined : parseInteractionId(incomingId)?.version;
+          if (incomingVersion !== undefined && incomingVersion !== current.version) {
+            yield* acknowledgeUnhandled(incoming);
+            return;
+          }
 
           const before = host.commits;
           host.setSessionVersion(current.version + 1);
@@ -280,6 +328,7 @@ const runInteraction = (context: LeaseContext) =>
             ...session,
             status: "active",
             state,
+            ...(incomingId === undefined ? {} : { lastInteractionId: incomingId }),
           }));
           yield* Ref.set(context.cursor, stored);
           mounted.setSessionVersion(stored.version);
@@ -291,8 +340,9 @@ const runInteraction = (context: LeaseContext) =>
 
     if (Option.isNone(claimed)) {
       yield* Effect.logWarning(
-        `Message session ${sessionId} stayed busy beyond the interaction window; dropping the press`,
+        `Message session ${sessionId} stayed busy beyond the interaction window; acknowledging the press`,
       );
+      yield* acknowledgeUnhandled(context.incoming);
     }
   });
 
@@ -326,30 +376,42 @@ export const mountSessionMessageWith = <
     const store = yield* asStrongStore(yield* MessageSessionStore);
     const now = yield* Clock.currentTimeMillis;
     const build = options.build ?? Option.getOrUndefined(yield* BuildId) ?? "";
-    const session = createSession(options, props, now, build);
+    const created = createSession(options, props, now, build);
 
     if (options.session === undefined) {
-      yield* store.create(session);
+      yield* store.create(created);
+    }
+
+    const timers = makeTimers({ origin: created.createdAt, records: created.timers ?? [] });
+    let session = created;
+
+    if (options.timers !== undefined && options.timers.length > 0) {
+      yield* Effect.forEach(options.timers, (timer) => timers.declare(timer), { discard: true });
+      if (options.session === undefined) {
+        // Persist the initial ledger before the first render so a restart can
+        // restore declarations that have not fired yet. The version bump
+        // happens before the message is sent, so its ids stay current.
+        const stored = yield* store
+          .update(session.id, session.version, (current) => ({
+            ...current,
+            timers: timers.records(),
+          }))
+          .pipe(
+            Effect.asSome,
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not store the initial timer ledger", cause).pipe(
+                Effect.as(Option.none<MessageSession>()),
+              ),
+            ),
+          );
+        if (Option.isSome(stored)) session = stored.value;
+      }
     }
 
     const target = makeDiscordMessageTarget(ref, options);
     const host = createHost(target, wire);
     host.setSession({ id: session.id, version: session.version });
 
-    const layer = layerOf(target, host, options.layer);
-    const paint =
-      options.layer !== undefined && options.paintLayer === undefined
-        ? undefined
-        : (state: (path: string) => Renderer.Recorded | undefined) =>
-            paintMessageSnapshot({
-              component,
-              props,
-              state,
-              capture: createCapture(wire),
-              layerFor: (capture) => layerOf(target, capture, options.paintLayer),
-              target,
-              session: host.session,
-            });
     const contextualClient = yield* Effect.serviceOption(MessageRootClient);
     const client = Option.getOrUndefined(contextualClient);
     client?.registerComponent?.(options.componentKey, component);
@@ -378,35 +440,45 @@ export const mountSessionMessageWith = <
           ),
         );
 
-    const { message, root } = yield* mountBotMessage<
+    const { message, root } = yield* mountPlatformMessage<
       DiscordHost,
       DiscordMessage,
       MessageSnapshot,
       DiscordInteraction,
       Props,
       LayerR,
-      LayerE
+      LayerE,
+      DiscordHost
     >({
       component,
       props,
       host,
       target,
       container: host.container,
-      layer,
+      baseLayer: layerOf(target, host, undefined, timers),
+      layer: options.layer,
+      createCapture: () => createCapture(wire),
+      captureLayer: (capture) => layerOf(target, capture, undefined, makeTimers({ origin: 0 })),
+      paintLayer: options.paintLayer,
+      paintSession: host.session,
       onInteraction: interaction,
       renderOptions: options,
-      ...(paint === undefined ? {} : { paint }),
+      timers,
       ...(session.state === undefined ? {} : { state: session.state }),
       session: { id: session.id, version: session.version },
     }).pipe(
       Effect.onError(() =>
-        store
-          .close(session.id)
-          .pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Could not close a failed session mount", cause),
-            ),
-          ),
+        options.session !== undefined
+          ? Effect.logWarning(
+              `A resumed session ${session.id} failed to mount; leaving it active for the next delivery`,
+            )
+          : store
+              .close(session.id)
+              .pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Could not close a failed session mount", cause),
+                ),
+              ),
       ),
     );
 
@@ -420,6 +492,90 @@ export const mountSessionMessageWith = <
         host.setSessionVersion(current.version);
       }),
     );
+
+    yield* timers.bind((timer) =>
+      lock
+        .withPermits(1)(
+          Effect.gen(function* () {
+            const sessionId = (yield* Ref.get(cursor)).id;
+            const fired = yield* withLeaseWithin(store, {
+              sessionId,
+              leaseTtlMs,
+              ...(options.interactionWindowMs === undefined
+                ? {}
+                : { windowMs: options.interactionWindowMs }),
+              ...(options.interactionRetryMs === undefined
+                ? {}
+                : { retryDelayMs: options.interactionRetryMs }),
+              use: (lease) =>
+                Effect.gen(function* () {
+                  const latest = yield* store.get(sessionId);
+                  if (Option.isSome(latest)) yield* Ref.set(cursor, latest.value);
+                  const current = yield* Ref.get(cursor);
+                  const storedTimer = current.timers?.find((each) => each.id === timer.id);
+                  // Another writer already settled this occurrence; report it
+                  // as fired so this runtime advances instead of retrying it.
+                  if (alreadyFired(storedTimer, timer)) return true;
+
+                  const reset = () =>
+                    Effect.sync(() => {
+                      host.setSessionVersion(current.version);
+                      root.setSessionVersion(current.version);
+                    });
+
+                  const before = host.commits;
+                  host.setSessionVersion(current.version + 1);
+                  const sent = root.send(timer.message);
+                  if (RootSend.$is("Closed")(sent)) {
+                    yield* reset();
+                    return false;
+                  }
+                  if (RootSend.$is("Rejected")(sent)) {
+                    yield* Effect.logWarning(
+                      `Timer ${timer.id} did not match the component message schema`,
+                    );
+                  } else {
+                    yield* host.waitForCommit(before, 1_000);
+                    if (host.commits === before || (yield* lease.lost)) {
+                      yield* reset();
+                      return false;
+                    }
+                  }
+
+                  const state = yield* root.snapshot;
+                  if (yield* lease.lost) {
+                    yield* reset();
+                    return false;
+                  }
+
+                  const updated = yield* lease.update(sessionId, current.version, (session) => ({
+                    ...session,
+                    status: "active",
+                    state,
+                    timers: upsertTimer(session.timers, timer),
+                  }));
+                  yield* Ref.set(cursor, updated);
+                  root.setSessionVersion(updated.version);
+                  host.setSessionVersion(updated.version);
+                  return true;
+                }),
+            });
+
+            if (Option.isNone(fired)) {
+              yield* Effect.logWarning(`Timer ${timer.id} stayed busy; dropping this occurrence`);
+              return false;
+            }
+            return fired.value;
+          }),
+        )
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logError("Discord timer fire failed", cause).pipe(Effect.as(false)),
+          ),
+        ),
+    );
+
+    yield* scheduleTimers(timers, root, options.timers);
 
     const stored = yield* Ref.get(cursor);
     return { message, root, session: stored } satisfies SessionMountResult;

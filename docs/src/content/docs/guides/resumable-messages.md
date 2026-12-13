@@ -42,6 +42,7 @@ implementations:
 ```ts
 import { MemoryStore } from "@arona/core";
 import { FileStore } from "@arona/core/node";
+import * as PostgresStore from "@arona/store-postgres";
 import * as SqliteStore from "@arona/store-sqlite";
 
 // Tests and a single gateway process.
@@ -52,6 +53,9 @@ const files = FileStore.layerNode("./.arona/sessions");
 
 // One Node process, SQL compare-and-swap. Opens, migrates and closes the file.
 const sqlite = SqliteStore.layer({ filename: "./.arona/sessions.sqlite" });
+
+// A gateway fleet. Opens a pool, applies the schema and closes it on shutdown.
+const postgres = PostgresStore.layer({ url: process.env.DATABASE_URL! });
 ```
 
 A client layer reads `MessageSessionStore` from the context when it is present,
@@ -201,10 +205,14 @@ leaves, the next edit carries the recomputed ids.
 ## Restarts and serverless
 
 On the gateway, the warm root map is only a cache. After a restart, the first
-interaction for a session loads the record and resumes lazily. Self-updating
-messages (queries, subscriptions, `unmountAfter`) do not run while the process
-is down; resume them eagerly by paging `listActive` until its cursor is
-absent if that matters.
+interaction for a session loads the record and resumes lazily. Queries,
+subscriptions and `unmountAfter` do not run while the process is down; resume
+the messages you care about eagerly by paging `listActive` until its cursor is
+absent.
+
+Durable timers are different: their schedule and fired markers live in the
+session record, so mounting a resumed session restores them and fires anything
+that came due while the process was down. See [Durable timers](../timers/).
 
 ## HTTP interactions
 

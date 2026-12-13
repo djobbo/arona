@@ -1,26 +1,21 @@
 # create-arona-app
 
-Create a new [Arona](https://github.com/djobbo/arona) app with one command.
+## Why
+
+Existing docs, CI pipelines, and muscle memory still call
+`create-arona-app`. This package keeps those entry points working while the
+real implementation moves to the unified `arona` CLI.
+
+`create-arona-app` still works, but scaffolding now lives in the
+[`arona` CLI](../cli/README.md). Prefer:
 
 ```bash
-pnpm create arona-app my-bot
+npx @arona/cli create my-bot
+# or, after a global install
+arona create my-bot
 ```
 
-## Templates
-
-- `alchemy` - Cloudflare Worker deployment of Arona with Alchemy, D1, and KV
-- `counter` - The smallest Arona Discord bot: one slash command with a counter button
-- `default` - A basic Arona app setup with essential features
-- `rick-and-morty` - An example app that demonstrates API integration with the Rick and Morty API
-- `serverless` - HTTP interactions with resumable Discord messages
-- `simple` - A basic Arona app setup with essential features
-- `slack` - A Slack bot with interactive Block Kit messages
-
-## Development
-
-```bash
-pnpm install
-pnpm build
-```
-
-The build copies the workspace examples into `templates/` and rewrites them to standalone packages.
+Running `create-arona-app my-bot` prints a short notice and delegates to
+`arona create`, so existing scripts and documentation keep working. All
+templates, prompts, and install behavior come from `@arona/cli`; this package
+is a thin compatibility shim.

@@ -40,8 +40,12 @@ at once. When empty, commands register globally, which can take up to an hour.
 ## Run the bot
 
 ```bash
-pnpm dev
+arona dev
 ```
+
+`arona dev` starts the bot, the DevTools server and viewer, and sets
+`ARONA_DEVTOOLS_URL`; Ctrl-C stops all of it. If the gateway rejects the token,
+`arona doctor --online` prints the exact portal step to fix.
 
 The process logs in, reloads the command list, and starts the gateway. The
 scaffolded `default` template is copied from this example, which wires

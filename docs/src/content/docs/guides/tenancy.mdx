@@ -1,0 +1,146 @@
+---
+title: Tenancy
+description: Serve many Discord guilds or Slack workspaces from one deployment.
+---
+
+Agencies and SaaS bots run one bot for many customers. Every interaction must
+answer the same questions before any handler runs:
+
+- which tenant is this, and is it installed?
+- what config, flags, components, and secret references belong to it?
+- how do we change that safely, concurrently, and with an audit trail?
+
+`@arona/tenancy` answers those once. Tenant policy is a typed record; storage is
+one small adapter; the per-interaction view is a snapshot that cannot name
+another tenant.
+
+## Install
+
+```bash
+pnpm add @arona/tenancy effect
+```
+
+## A tenant
+
+A tenant is a container, not a user and not a channel:
+
+| Platform | Kind        | External id       | Canonical key              |
+| -------- | ----------- | ----------------- | -------------------------- |
+| Discord  | `guild`     | guild id          | `discord:guild:1234567890` |
+| Slack    | `workspace` | team id (`T123…`) | `slack:workspace:T123`     |
+
+Direct messages have no tenant. `tenantFromDiscord({})` and
+`tenantFromSlack({})` return `Option.none()`, and the resolvers fail with
+`TenantNotResolved`.
+
+```ts
+const context = tenantFromDiscord({ guildId, userId }); // Option<TenantContext>
+const record = yield * resolveDiscordTenant({ guildId, userId });
+const key = tenantKeyFor(context); // branded TenantKey
+```
+
+## Install a tenant and run one interaction
+
+```ts
+import { MemoryTenancy, TenantScope, TenantStore, withTenant } from "@arona/tenancy";
+import { NodeRuntime } from "@effect/platform-node";
+import { Effect, Option } from "effect";
+
+const program = Effect.gen(function* () {
+  const store = yield* TenantStore;
+
+  const installed = yield* store.install({
+    platform: "discord",
+    kind: "guild",
+    externalId: "1234567890",
+    name: "Acme",
+    config: { theme: "dark", "checkout.enabled": true },
+    flags: {
+      "new-checkout": {
+        key: "new-checkout",
+        enabled: true,
+        rollout: { percentage: 25 },
+        updatedAt: 0,
+      },
+    },
+    components: { "acme-dashboard": { enabled: true, registeredAt: 0 } },
+    // The store keeps a pointer, never the secret value.
+    secrets: { stripe: { provider: "env", name: "ACME_STRIPE_KEY" } },
+  });
+
+  yield* withTenant(
+    {
+      platform: "discord",
+      kind: "guild",
+      externalId: "1234567890",
+      actor: "user-1",
+    },
+    Effect.gen(function* () {
+      const scope = yield* TenantScope;
+      const theme = Option.getOrElse(scope.configString("theme"), () => "light");
+      const flag = scope.flag("new-checkout");
+      const dashboard = scope.component("acme-dashboard");
+      const stripe = scope.secret("stripe");
+
+      yield* Effect.log(
+        `${scope.tenant.name}: theme=${theme} checkout=${Option.isSome(flag)} ` +
+          `dashboard=${Option.isSome(dashboard)} stripe=${Option.isSome(stripe)}`,
+      );
+    }),
+  );
+
+  const history = yield* store.audit(installed.tenant.key);
+  yield* Effect.log(history.entries.map((entry) => entry.action).join(", "));
+});
+
+NodeRuntime.runMain(program.pipe(Effect.provide(MemoryTenancy.layer())));
+```
+
+Swap `MemoryTenancy.layer()` for `tenantStoreLayer(adapter)` to use a durable
+adapter. The scope API stays the same.
+
+## Two planes
+
+**Admin plane.** `TenantStore` methods take a `TenantKey`: install, config,
+flags, components, secrets, audit, and uninstall.
+
+**Data plane.** `withTenant(context, effect)` and `TenantLayer(context)` provide
+a `TenantScope`. Every scope read is synchronous, uses only that tenant's
+snapshot, and **no scope method accepts a tenant key**. Nested `withTenant`
+calls override the scope for their fiber and restore the outer scope afterwards.
+A missing tenant fails; there is no default tenant and no fallback to another
+record.
+
+Components are keys, not code. The store records which component keys a tenant
+may use; application code registers the implementation, and
+`scope.requireComponent(key)` fails with `ComponentNotRegistered` instead of
+falling back to another tenant's component.
+
+## Feature flags
+
+Evaluation is deterministic and pure. In order:
+
+1. an explicit `deny` wins;
+2. an explicit `allow` wins;
+3. a disabled flag is off;
+4. a `rollout` hashes `tenant + flag + subject` with FNV-1a into 0–99 and
+   compares against the percentage;
+5. otherwise the flag is on.
+
+Same inputs always produce the same bucket, so a rollout does not reshuffle
+between processes or deploys. Subjects are actor ids (`user-1`) or tenant keys;
+the subject defaults to the tenant key.
+
+## Secret references only
+
+`SecretRef` is `{ provider, name, path? }` for `env`, `vault`,
+`aws-secrets-manager`, or `cloudflare`. There is no API that accepts a raw
+secret, and decoding drops excess properties, so a value smuggled into a
+reference is not persisted. Resolve the value at the edge with the provider,
+after the tenant has been resolved.
+
+## When to use it
+
+Use tenancy when one deployment serves independent customers with their own
+configuration, rollout, audit, and data-residency expectations. A single-tenant
+bot does not need it: plain config and one store are simpler.

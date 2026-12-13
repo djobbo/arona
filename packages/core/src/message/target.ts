@@ -1,4 +1,15 @@
-import { Cause, Deferred, Effect, Exit, Latch, Schema, Semaphore, type Scope } from "effect";
+import {
+  Cause,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Latch,
+  Layer,
+  Schema,
+  Semaphore,
+  type Scope,
+} from "effect";
 import { CodedErrorFields } from "../error";
 import {
   targetMachine,
@@ -51,6 +62,15 @@ export const messageTargetError = (
     repair,
   });
 
+/** A host commit could not be serialized or queued. */
+export const sendTargetError = (message: string, cause?: unknown): MessageTargetError =>
+  messageTargetError(
+    message,
+    cause ?? new Error(message),
+    MessageErrorCode.send,
+    MessageRepair.send,
+  );
+
 /** What a platform target must provide to the shared message lifecycle. */
 export interface MessageTarget<Message, Snapshot> {
   /** The first platform message, once it has been created. */
@@ -81,6 +101,33 @@ export const acquireMessageTarget = <Message, Snapshot>(
       current.close();
     }),
   );
+
+/** A value a layer can close when its scope ends. */
+export interface ClosableTarget {
+  close(): void;
+}
+
+/**
+ * Provides a target service whose target closes when the layer's scope ends.
+ *
+ * Platforms differ only in how they acquire their target, so they pass that
+ * effect and keep their own service tag.
+ */
+export const targetLayer = <I, S extends ClosableTarget, R = never>(
+  tag: Context.Key<I, S>,
+  acquire: Effect.Effect<S, never, R>,
+): Layer.Layer<I, never, R> =>
+  Layer.effect(
+    tag,
+    Effect.acquireRelease(acquire, (target) => Effect.sync(() => target.close())),
+  );
+
+/**
+ * Provides an existing target without taking ownership of it: the layer never
+ * closes the target, because the caller that created it still owns it.
+ */
+export const targetLayerFrom = <I, S>(tag: Context.Key<I, S>, target: S): Layer.Layer<I> =>
+  Layer.succeed(tag, target);
 
 /** The shared target surface used by renderers and tests. */
 export interface BotMessageTarget<Message, Snapshot> extends MessageTarget<Message, Snapshot> {

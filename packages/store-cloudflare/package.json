@@ -37,8 +37,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@arona/store-conformance": "workspace:*",
     "@types/node": "catalog:",
-    "fast-check": "catalog:",
     "vite-plus": "catalog:"
   }
 }

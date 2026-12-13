@@ -1,5 +1,6 @@
 import {
   PushTransport,
+  Reliability,
   RequestTransport,
   type PushTransportShape,
   type RequestTransportShape,
@@ -18,7 +19,7 @@ import {
   type SlackHttpResponse,
 } from "./http";
 import { SocketModeClient } from "./socket-mode";
-import type { SlackActionPayload, SlackEvent, SlackMessageEvent } from "./types";
+import type { SlackInteractionPayload, SlackEvent, SlackMessageEvent } from "./types";
 import { SlackWebApi, type SlackWebApiShape } from "./web-api";
 import type { Redacted } from "effect";
 import type { Duration } from "effect";
@@ -50,7 +51,7 @@ export const slackTransportCapabilities = {
     editMessage: true,
     ephemeralMessages: false,
     files: false,
-    modals: false,
+    modals: true,
     commandRegistration: false,
   },
   http: {
@@ -61,7 +62,7 @@ export const slackTransportCapabilities = {
     editMessage: true,
     ephemeralMessages: false,
     files: false,
-    modals: false,
+    modals: true,
     commandRegistration: false,
   },
 } as const satisfies Record<"socket" | "http", SlackTransportCapabilities>;
@@ -79,6 +80,10 @@ export interface SlackSocketTransportOptions {
   readonly timeout?: Duration.Input | undefined;
   readonly readyTimeout?: Duration.Input | undefined;
   readonly maxReconnectAttempts?: number | undefined;
+  /** Interactions buffered for a subscriber before the socket reader waits. Defaults to 256. */
+  readonly interactionCapacity?: number | undefined;
+  /** Rate-limit-aware retry budget for Web API calls. */
+  readonly retry?: Reliability.RetryPolicy | undefined;
 }
 
 /** Settings for the HTTP Events API + Interactivity transport. */
@@ -88,6 +93,8 @@ export interface SlackHttpTransportOptions extends Omit<SlackHttpHandlerOptions,
   readonly signingSecret: Redacted.Redacted<string>;
   readonly baseUrl?: string | undefined;
   readonly timeout?: Duration.Input | undefined;
+  /** Rate-limit-aware retry budget for Web API calls. */
+  readonly retry?: Reliability.RetryPolicy | undefined;
 }
 
 /** A Socket Mode transport with push events and interactions. */
@@ -99,7 +106,7 @@ export interface SlackSocketTransport extends PushTransportShape<
 > {
   readonly api: SlackWebApiShape;
   readonly messages: Stream.Stream<SlackMessageEvent>;
-  readonly interactions: Stream.Stream<SlackActionPayload>;
+  readonly interactions: Stream.Stream<SlackInteractionPayload>;
 }
 
 /**
@@ -159,7 +166,7 @@ export class SlackTransport extends Context.Service<SlackTransport, SlackTranspo
         };
         return Context.add(
           Context.make(SlackTransport, SlackTransport.of(transport)),
-          PushTransport<SlackSocketTransport>(),
+          PushTransport<SlackSocketTransport>("slack.socket"),
           transport,
         );
       }),
@@ -170,6 +177,7 @@ export class SlackTransport extends Context.Service<SlackTransport, SlackTranspo
             token: options.token,
             ...(options.baseUrl === undefined ? {} : { baseUrl: options.baseUrl }),
             ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+            ...(options.retry === undefined ? {} : { retry: options.retry }),
           }),
           SocketModeClient.layer({
             appToken: options.appToken,
@@ -179,6 +187,9 @@ export class SlackTransport extends Context.Service<SlackTransport, SlackTranspo
             ...(options.maxReconnectAttempts === undefined
               ? {}
               : { maxReconnectAttempts: options.maxReconnectAttempts }),
+            ...(options.interactionCapacity === undefined
+              ? {}
+              : { interactionCapacity: options.interactionCapacity }),
           }),
         ),
       ),
@@ -201,6 +212,7 @@ export class SlackTransport extends Context.Service<SlackTransport, SlackTranspo
           ...(options.onEvent === undefined ? {} : { onEvent: options.onEvent }),
           ...(options.onInteraction === undefined ? {} : { onInteraction: options.onInteraction }),
           ...(options.now === undefined ? {} : { now: options.now }),
+          ...(options.maxBodyBytes === undefined ? {} : { maxBodyBytes: options.maxBodyBytes }),
         });
         const transport: SlackHttpTransport = {
           mode: "http",
@@ -212,7 +224,7 @@ export class SlackTransport extends Context.Service<SlackTransport, SlackTranspo
         };
         return Context.add(
           Context.make(SlackTransport, SlackTransport.of(transport)),
-          RequestTransport<SlackHttpTransport>(),
+          RequestTransport<SlackHttpTransport>("slack.http"),
           transport,
         );
       }),
@@ -222,6 +234,7 @@ export class SlackTransport extends Context.Service<SlackTransport, SlackTranspo
           token: options.token,
           ...(options.baseUrl === undefined ? {} : { baseUrl: options.baseUrl }),
           ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+          ...(options.retry === undefined ? {} : { retry: options.retry }),
         }),
       ),
     );

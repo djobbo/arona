@@ -1,82 +1,101 @@
 ---
 title: Why Arona
-description: Build interactive Discord and Slack messages as typed components.
+description: Durable, interactive chat UI for Discord, Slack, and Teams, built on Effect.
 ---
 
 import { Code } from "@astrojs/starlight/components";
 import counterExample from "../../../../../examples/counter/src/index.ts?raw";
 
-Arona builds interactive chat messages with [`effect/ui`](https://ui.effect.website/).
-You write one component. Arona renders it on Discord and on Slack.
+Most chat bots are a webhook handler with a message payload bolted on. The
+message changes after every click, the state lives in a handler closure, and a
+deploy turns every button on every open message into a dead control.
 
-## The problem
+Arona treats a chat message as a UI surface. You write one Effect UI component;
+Arona renders it with the platform's native vocabulary, routes every interaction
+back to that component, and keeps the model in a durable session store.
 
-A chat message is not a document. It changes after every click.
+## What you get
 
-A button press arrives as an interaction. The bot must find the message, update
-its state, and edit the message. Most bots spread that work across handlers,
-caches, and ad-hoc payload code.
+### Durable interactive chat UI
 
-Arona makes the message a component with a Model. The interaction updates the
-Model. The view re-renders. The host edits the message.
+A rendered message is a live component with a Model, a view, and an update
+function. Arona stores the encoded model and the message reference in a
+`MessageSessionStore`. When a process restarts, the next interaction resumes the
+message instead of failing.
 
-## The model
+- compare-and-swap on a session version, so two replicas cannot both win;
+- interaction leases while one writer owns a message;
+- stale presses are rejected and the message is repaired from stored state;
+- a bounded `listActive` / `sweep` API for resuming and cleaning up at scale.
 
-A component has four parts:
+Durability is a store choice, not a rewrite: in-memory, file, SQLite,
+PostgreSQL, Cloudflare D1/KV, and conformance-tested adapters share one contract.
+Start with [Sessions](../../guides/sessions/) and
+[Resumable messages](../../guides/resumable-messages/).
 
-- Props: the values the command passes in.
-- Model: the state the component owns.
-- Message: the events the view can send.
-- View: a pure function from Model to elements.
+### Cross-platform parity
 
-`update` is pure. It returns the next Model. The host sends the new state to the
-platform. There is no React runtime, no hooks, and no JSX step.
+One component model renders as Discord Components V2, Slack Block Kit, or
+Microsoft Teams Adaptive Cards. The platform package owns the vocabulary and the
+host; the shared core owns the renderer, routing, sessions, and telemetry.
 
-## One component, two platforms
+Platforms differ in what they can express. Arona reports the difference instead
+of pretending it does not exist: a Teams card records unsupported nodes, a Slack
+tree fails at serialization when composition is invalid, and a transport's
+`capabilities` record makes a push-only feature a compile-time error on HTTP.
+See the [platform parity matrix](../platform-parity/).
 
-Each platform package provides a host and a vocabulary:
+### An Effect-native runtime
 
-- `@arona/platform-discord` renders Discord Components V2.
-- `@arona/platform-slack` renders Slack Block Kit.
+Components, commands, transports, stores, and hosts are Effect services.
+Boundaries decode with `Schema`; failures are typed; layers own resource
+lifetimes. There is no Promise facade and no hidden runtime. The same host runs
+on Node, Bun, Deno, and Cloudflare Workers by swapping runtime layers.
 
-The `@arona/transport-*` packages are the transports underneath: they own the
-wire types and the connection to Discord or Slack, not the UI vocabulary.
+Telemetry, a local DevTools host, test fakes, and an executable store contract
+ship with the code rather than living in a separate operations project.
 
-Both platform packages provide the same `AronaClient` service tag. `client.mode` is
-`"gateway"`, `"socket"`, or `"http"`, and `client.capabilities` is a literal
-record for that mode. Push clients expose `messages` and `start`; HTTP clients
-do not, so the gap is a compile-time error rather than an empty stream. Both
-transport packages expose a swappable transport service (`DiscordTransport` and
-`SlackTransport`) with push and HTTP variants, and `requireCapability` from
-`@arona/core` turns a dynamic feature check into a typed
-`TransportUnsupportedError`.
+### A path to production
 
-Hosts consume transport roles instead of constructing runtimes.
-`AronaSlackClient` builds from the injected
-`PushTransport<SlackSocketTransport>` role; `layerSocketMode` and `layerHttp`
-are conveniences that require the runtime pieces they use (`HttpClient`, a
-`WebSocketConstructor`, or `Mac`). `DiscordGatewayClient` requires an
-`HttpClient` and a `WebSocketConstructor` from the host runtime. Node, Bun,
-Deno, Workers and tests therefore provide the same host with different
-runtime layers, and a new platform such as Telegram or WhatsApp only has to
-provide `PushTransport` or `RequestTransport` with its own shape.
+Choose a store for your concurrency, a transport for your runtime, and a
+deployment shape for your platform. The
+[deployment guide](../choose-your-deployment/) compares gateway, HTTP
+interactions, Socket Mode, Workers, and Teams invokes without hiding the
+trade-offs. Postgres, store conformance, tenancy, observability, and readiness
+checks are documented as production concerns, not afterthoughts.
 
-`@arona/core` owns the renderer, the message lifecycle, sessions, and telemetry.
-Platform packages only add their host, target, vocabulary, and components.
+### Agents and workflows
 
-## A complete bot
+Chat agents need the same durability as any other UI, plus approvals, progress,
+tool calls, and a record of what a human decided. The planned `@arona/agent` and
+`@arona/workflow` packages build those obligations on the same session store.
+They are preview packages on the integration branch; see
+[Agents](../../guides/agents/) and [Workflows](../../guides/workflow/).
 
-This file is `examples/counter`. The workspace type-checks it, so it compiles:
+## One component
+
+A component has four parts: props, a Model, a Message, and a view. `update` is
+pure; the host serializes the view and paints the result. This file is
+`examples/counter`, and the workspace type-checks it:
 
 <Code code={counterExample} lang="ts" title="examples/counter/src/index.ts" />
 
-The command, the component, and the client fit in one file. Start the process and
-the bot logs in and registers `/counter`.
+## Where Arona fits
+
+Arona is a host for [`effect/ui`](https://ui.effect.website/). Effect UI supplies
+the component model and the renderer. Arona supplies the platform host, the
+native vocabulary, the wire transport, durable sessions, commands, telemetry,
+and the operational edges around a real bot.
+
+If you already have an Effect service, the command layer is the seam: your
+queries, clients, and config stay Effect services, and the component receives
+them through its mount layer.
 
 ## Next
 
-- [Install Arona](../installation/) and scaffold an app.
-- [Create a Discord bot](../discord/).
-- [Create a Slack bot](../slack/).
+- [Build your first bot in five minutes](../first-five-minutes/).
+- Create a [Discord](../discord/), [Slack](../slack/), or
+  [Teams](../teams/) host.
+- Pick a [deployment](../choose-your-deployment/).
 - Read [Commands](../../guides/commands/) and [Components](../../guides/components/)
   to build beyond the counter.

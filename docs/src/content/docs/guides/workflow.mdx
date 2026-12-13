@@ -1,0 +1,150 @@
+---
+title: Workflows
+description: Durable multi-step workflows with typed task steps, human approvals, retries, and compensation.
+sidebar:
+  badge:
+    text: preview
+    variant: note
+---
+
+`@arona/workflow` adds durable, stateful multi-step flows to a chat UI: typed
+task steps, human steps, guards, retries, timeouts, compensation, and a
+compare-and-set run store.
+
+A workflow is not a queue. It is a run document that a chat message renders and
+a button drives. Each transition commits the step history, context, cursor, and
+status in one compare-and-set write, so a retried interaction cannot run a step
+twice.
+
+This package is landing on the integration branch. The API below follows its
+README and source; see `docs/notes/SWARM-DOCS.md`.
+
+## Why
+
+A ticket triage bot, an onboarding flow, or a publish gate has the same shape:
+
+1. run a task;
+2. show the human the result;
+3. wait for one decision;
+4. continue, retry, or undo.
+
+Hand-rolling that across handlers means storing cursor state, handling duplicate
+presses, and writing compensation code that never gets tested. A workflow makes
+the steps and transitions the unit of durability.
+
+## Define a workflow
+
+```ts
+import { Duration, Effect, Schema } from "effect";
+import { Workflow, view } from "@arona/workflow";
+
+const Context = Schema.Struct({
+  email: Schema.String,
+  account: Schema.optional(Schema.String),
+  approved: Schema.optional(Schema.Boolean),
+});
+
+type Context = typeof Context.Type;
+
+export const onboarding = Workflow.define({
+  name: "onboarding",
+  input: Schema.Struct({ email: Schema.String }),
+  context: Context,
+  initial: "create",
+  initialize: ({ email }) => ({ email }),
+  expiresAfter: Duration.days(3),
+  retention: Duration.days(7),
+  steps: [
+    Workflow.task<Context, never>({
+      name: "create",
+      run: (context) => Effect.succeed({ ...context, account: `acct-${context.email}` }),
+      compensate: (context) => Effect.log(`delete ${context.account ?? "account"}`),
+      retry: { attempts: 3, delay: "500 millis" },
+    }),
+    Workflow.human<
+      Context,
+      { readonly action: "approve" | "reject"; readonly note?: string },
+      never
+    >({
+      name: "approve",
+      view: (context) =>
+        view({
+          title: "Approve onboarding",
+          body: `Create an account for ${context.email}?`,
+          actions: [
+            { id: "approve", label: "Approve", style: "primary" },
+            { id: "reject", label: "Reject", style: "danger" },
+          ],
+        }),
+      response: Schema.Struct({
+        action: Schema.Literals(["approve", "reject"]),
+        note: Schema.optional(Schema.String),
+      }),
+      apply: (context, answer) =>
+        Effect.succeed({ ...context, approved: answer.action === "approve" }),
+      timeout: "24 hours",
+    }),
+  ],
+  transitions: [Workflow.transition<Context>("create", "approve")],
+});
+```
+
+`task` runs without human input and can retry, time out, and compensate.
+`human` pauses for one interaction, decodes the answer with its `response`
+schema, and applies it. The first matching transition wins.
+
+## Drive it from a chat message
+
+`command(workflow)` adapts the run to a message:
+
+```ts
+import { command, parseInteraction } from "@arona/workflow";
+
+const surface = command(onboarding);
+
+const started = yield * surface.start({ email: "ada@example.com" });
+// started.message is the first step; render it with the platform vocabulary.
+
+// Later, from an interaction:
+const parsed = parseInteraction(customId); // Option<WorkflowInteraction>
+if (Option.isSome(parsed)) {
+  const outcome = yield * surface.resume(parsed.value);
+  const next = yield * surface.render(outcome);
+}
+```
+
+`surface.resume` checks the interaction version before applying the answer, so a
+stale button is rejected. `WorkflowInteraction` uses the standard `ar1.*`
+custom-id envelope, which means a workflow reuses the same session and message
+plumbing as every other Arona node.
+
+## Stores
+
+`MemoryStore` is for tests and a single process. `SqlStore` uses Effect SQL and
+a compare-and-set run table:
+
+```ts
+import { SqlStore } from "@arona/workflow";
+
+const store = SqlStore.layerFrom({ client: sqlClient, table: "workflow_runs" });
+```
+
+The package exports `migrateSqlWorkflowStore`, `applySqlWorkflowSchema`,
+`recover`, and `sweep` so a worker can reclaim a stale running step and remove
+expired runs. `recover` reclaims a run whose process died mid-step; `sweep`
+removes terminal runs after the retention window.
+
+## Failure, retries, and compensation
+
+- A step failure records a `StepRecord` with its attempt and message.
+- A retryable failure retries according to the step's `RetryPolicy`.
+- A terminal failure compensates completed steps in reverse order.
+- A stale writer gets `WorkflowRunConflict` instead of executing the step twice.
+- `expire` fails an active run; `cancel` compensates and marks it cancelled.
+
+## Boundaries
+
+- A workflow is not a general-purpose job queue. It is a chat-driven run with a
+  message and human steps.
+- Durable runs need a durable `WorkflowRunStore`; `MemoryStore` is per-process.
+- The package is a preview. Its README and source are the current contract.

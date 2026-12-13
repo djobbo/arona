@@ -122,7 +122,37 @@ Query state lives beside the Model. A result re-renders the message without an
 extra command. The full working version is in
 [`examples/rick-and-morty`](https://github.com/djobbo/arona/tree/main/examples/rick-and-morty).
 
+## Slack slash commands
+
+Slack commands take free-form text and are registered from the app manifest
+rather than an API. Declare one with `SlackCommand.make` and pass the list to
+the client:
+
+```ts
+const ping = SlackCommand.make(
+  "ping",
+  { description: "Check that the bot is awake" },
+  ({ payload }) =>
+    Effect.gen(function* () {
+      const client = yield* SlackWebClient;
+      const channel = payload.body.channel_id;
+      if (channel === undefined) return;
+      yield* client.chat.postMessage({ channel, blocks: [], text: "pong" });
+    }),
+);
+
+AronaSlackClient.layerSocketMode({ token, appToken, commands: [ping] });
+```
+
+The handler receives the command text and the Effect-native payload. The
+command acknowledges the Socket Mode envelope before the handler runs, so
+replies go through `SlackWebClient` or the payload's `response_url`.
+`manifest({ name: "My bot", commands: [ping] })` emits the matching
+`features.slash_commands` entry with the scopes and events a rendered bot
+needs. See [Discord and Slack parity](../platform-parity/) for the differences.
+
 ## Next
 
 - [Components](../components/) for the Discord vocabulary and composition rules.
 - [Sessions](../sessions/) for message lifetime.
+- [Discord and Slack parity](../platform-parity/) for the platform matrix.

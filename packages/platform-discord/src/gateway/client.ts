@@ -447,7 +447,7 @@ export class DiscordGatewayClient extends Context.Service<
     PushTransport<DiscordGatewayTransport> | R | Scope.Scope
   > =>
     Effect.gen(function* () {
-      const transport = yield* PushTransport<DiscordGatewayTransport>();
+      const transport = yield* PushTransport<DiscordGatewayTransport>("discord.gateway");
       const subscribed = yield* Ref.make(false);
       const connect = (
         dispatch: (event: GatewayDispatch) => Effect.Effect<void>,

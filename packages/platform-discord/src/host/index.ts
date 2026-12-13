@@ -1,17 +1,16 @@
 // fallow-ignore-file unused-class-member -- public host API used by adapters and tests
 import {
   BotHost as BaseBotHost,
-  MessageErrorCode,
-  MessageRepair,
   TelemetrySpans,
   fingerprintNodes,
-  messageTargetError,
+  hostLayer,
+  hostLayerFrom,
+  sendTargetError,
   withSpan,
 } from "@arona/core";
 import { Effect } from "effect";
 import { Renderer } from "effect/ui";
 import { DiscordInteractionKind, discordInteractionKind, type DiscordInteraction } from "../model";
-import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import type { DiscordMessageError } from "../errors";
 import { type DiscordNode } from "../node";
@@ -90,9 +89,7 @@ export class DiscordHost extends BaseBotHost {
   readonly #onCommit: ((snapshot: MessageSnapshot) => void) | undefined;
   readonly #onCommitError: ((message: string) => void) | undefined;
   readonly #wire: DiscordWire;
-  #nodesByCustomId = new Map<string, DiscordNode>();
   #pendingModals: Array<PendingModal> = [];
-  #indexListener: ((ids: ReadonlyArray<string>) => void) | undefined;
 
   interaction: DiscordInteraction | null = null;
   modalShownFor: DiscordInteraction | null = null;
@@ -110,51 +107,41 @@ export class DiscordHost extends BaseBotHost {
   }
 
   #indexInteractiveNodes(nodes: ReadonlyArray<DiscordNode>): void {
-    this.#nodesByCustomId.clear();
+    const entries: Array<readonly [string, DiscordNode]> = [];
     for (const node of nodes) {
       if (node.customId && (node.tag === "modal" || Object.keys(node.handlers).length > 0)) {
-        this.#nodesByCustomId.set(node.customId, node);
+        entries.push([node.customId, node]);
       }
     }
+    this.replaceInteractionIndex(entries);
   }
 
   #collectPendingModals(nodes: ReadonlyArray<DiscordNode>): boolean {
     let openingModal = false;
     for (const node of this.#wire.collectModals(this.container, nodes)) {
       if (node.modalShown) continue;
-      node.modalShown = true;
       const interaction = this.interaction;
-      if (interaction !== null) {
-        openingModal = true;
-        this.#pendingModals.push({
-          interaction,
-          request: { node, builder: this.#wire.buildModal(node) },
-        });
-      }
-      this.modalShownFor = this.interaction;
+      // A modal rendered on a non-interaction commit was not requested by a
+      // click; leave it unclaimed so the next click can still open it.
+      if (interaction === null) continue;
+      node.modalShown = true;
+      openingModal = true;
+      this.#pendingModals.push({
+        interaction,
+        request: { node, builder: this.#wire.buildModal(node) },
+      });
+      this.modalShownFor = interaction;
     }
     return openingModal;
-  }
-
-  /** Custom ids currently routed by this host. */
-  interactionIds(): ReadonlyArray<string> {
-    return [...this.#nodesByCustomId.keys()];
-  }
-
-  /** Replaces the client index whenever a commit changes custom ids. */
-  setInteractionIndex(listener: (ids: ReadonlyArray<string>) => void): void {
-    this.#indexListener = listener;
-    listener(this.interactionIds());
   }
 
   commit(): void {
     // One traversal feeds ids, routing, modal collection and the fingerprint.
     const nodes = this.nodes();
     const invalid = this.prepareInteractionIds(nodes);
-    this.#indexInteractiveNodes(nodes);
     if (invalid !== undefined) {
       this.#onCommitError?.(invalid);
-      this.#indexListener?.(this.interactionIds());
+      this.notifyInteractionIndex();
       this.recordCommit();
       return;
     }
@@ -166,13 +153,16 @@ export class DiscordHost extends BaseBotHost {
       // runs.
       if (!openingModal) {
         const snapshot = this.#wire.serializeMessage(this.container);
+        this.#indexInteractiveNodes(nodes);
         this.#onCommit?.({ ...snapshot, fingerprint: fingerprintNodes(nodes) });
+      } else {
+        this.#indexInteractiveNodes(nodes);
       }
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
       this.#onCommitError?.(message);
     }
-    this.#indexListener?.(this.interactionIds());
+    this.notifyInteractionIndex();
     this.recordCommit();
   }
 
@@ -183,8 +173,24 @@ export class DiscordHost extends BaseBotHost {
    */
   snapshot(inert = false): MessageSnapshot {
     const nodes = this.nodes();
-    if (inert) this.freeze(nodes);
-    return { ...this.#wire.serializeMessage(this.container), fingerprint: fingerprintNodes(nodes) };
+    if (!inert) {
+      return {
+        ...this.#wire.serializeMessage(this.container),
+        fingerprint: fingerprintNodes(nodes),
+      };
+    }
+    // `freeze` mutates the live tree; a read-only projection must not disable
+    // the controls of the message that is still mounted.
+    const saved = nodes.map((node) => [node, node.props] as const);
+    this.freeze(nodes);
+    try {
+      return {
+        ...this.#wire.serializeMessage(this.container),
+        fingerprint: fingerprintNodes(nodes),
+      };
+    } finally {
+      for (const [node, props] of saved) node.props = props;
+    }
   }
 
   /** Routes an interaction to the rendered node that owns it. */
@@ -245,7 +251,7 @@ export class DiscordHost extends BaseBotHost {
     if (event === undefined) return undefined;
     const customId = interaction.customId;
     if (customId === undefined) return undefined;
-    const node = this.#nodesByCustomId.get(customId);
+    const node = this.interactionNode(customId);
     if (node === undefined) return undefined;
     return { node, event };
   }
@@ -298,19 +304,17 @@ export class DiscordHost extends BaseBotHost {
   static layer(
     options: DiscordHostLayerOptions,
   ): Layer.Layer<Host | Renderer.Renderer, never, MessageTarget> {
-    return Layer.effectContext(
-      Effect.gen(function* () {
-        const target = yield* MessageTarget;
-        const host = create(target, options);
-        const context = yield* Effect.context();
-        return Context.add(Context.add(context, Host, host), Renderer.Renderer, { host });
-      }),
-    );
+    return hostLayer({
+      hostTag: Host,
+      targetTag: MessageTarget,
+      create,
+      hostOptions: options,
+    });
   }
 
   /** Provides an existing host instance and the renderer. */
   static layerFrom(host: DiscordHost): Layer.Layer<Host | Renderer.Renderer> {
-    return Layer.merge(Layer.succeed(Host, host), Renderer.layer(host));
+    return hostLayerFrom(Host, host);
   }
 }
 
@@ -326,15 +330,7 @@ export function create(
     {
       ...(options.prefix === undefined ? {} : { prefix: options.prefix }),
       onCommit: (snapshot) => target.queue(snapshot),
-      onCommitError: (message) =>
-        target.fail(
-          messageTargetError(
-            message,
-            new Error(message),
-            MessageErrorCode.send,
-            MessageRepair.send,
-          ),
-        ),
+      onCommitError: (message) => target.fail(sendTargetError(message)),
     },
     wire,
   );

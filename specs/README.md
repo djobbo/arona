@@ -17,7 +17,7 @@ java -cp specs/.tla2tools.jar tlc2.TLC \
   -config specs/SessionStore.cfg specs/SessionStore.tla
 ```
 
-`check.ts` downloads `tla2tools.jar` into `specs/` (gitignored) on first use.
+`check.ts` downloads `.tla2tools.jar` into `specs/` (gitignored) on first use.
 A JRE 21 was used for the recorded run.
 
 ## Recorded result
@@ -51,13 +51,13 @@ Temporal properties checked:
 
 `Spec` now includes `Fairness` (`WF_vars` for acquire, write and release).
 Without it the model could always choose `Tick` and the liveness properties
-would say nothing. `check.sh` runs TLC with `-coverage 1`, so a zero-hit action
+would say nothing. `check.ts` runs TLC with `-coverage 1`, so a zero-hit action
 is visible in the report instead of silently proving nothing.
 
 The search is bounded by `MaxNow = 5`, `MaxVersion = 4`, `TTL = 2` and two
-writers. Exhaustive for that box, not for unbounded runs. Re-run `check.sh`
-after changing the model; the state count in this note is from the run before
-the fairness and liveness properties were added.
+writers. Exhaustive for that box, not for unbounded runs. Re-run
+`vpx specs/check.ts` after changing the model; the state count in this note is
+from the run before the fairness and liveness properties were added.
 
 ## What this does and does not prove
 
@@ -72,7 +72,7 @@ implementation is tied to the model by:
 2. the reference-model property test in
    `packages/core/src/invariants.property.test.ts`,
 3. the differential conformance test across memory, D1 and KV in
-   `packages/store-cloudflare/src/store.property.test.ts`.
+   `packages/store-cloudflare/src/testing/property.test.ts`.
 
 Those tests found several real divergences; their names and assertions are the
 record.

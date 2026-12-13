@@ -1,20 +1,8 @@
 import type { Renderer } from "effect/ui";
 import { Data, Effect, HashMap, Option, Ref } from "effect";
-import {
-  LeaseEvent,
-  LeaseState,
-  isExpired,
-  leaseOwnerAt,
-  leaseTransition,
-  type Lease,
-} from "../state-machine";
-import {
-  SessionAdvance,
-  SessionMutation,
-  advanceSession,
-  checkSessionMutable,
-  isActive,
-} from "./advance";
+import { LeaseEvent, LeaseState, isExpired, leaseTransition, type Lease } from "../state-machine";
+import { SessionAdvance, SessionMutation, advanceSession, isActive } from "./advance";
+import { decideMutation } from "./mutation";
 import {
   SessionClosed,
   SessionExpired,
@@ -32,6 +20,7 @@ import {
   sessionPageLimit,
   type MessageSession,
   type MutationError,
+  type SessionPage,
   type StrongMessageSessionStore,
 } from "./schema";
 
@@ -50,6 +39,15 @@ interface MemoryState {
   readonly sessions: HashMap.HashMap<string, MessageSession>;
   readonly byMessage: HashMap.HashMap<string, string>;
   readonly leases: HashMap.HashMap<string, Lease>;
+  /**
+   * Ascending session ids, or `null` after a mutation invalidated the cache.
+   *
+   * Paging sorts the ids once and reuses that order for the next page. A
+   * resume walk over a restarting bot asks for consecutive pages of a store
+   * nobody is writing, so one sort replaces one sort per page. `create` and
+   * `sweep` clear the cache; session updates do not change the id set.
+   */
+  readonly sortedIds: ReadonlyArray<string> | null;
 }
 
 type LeaseOutcome = Data.TaggedEnum<{
@@ -65,7 +63,26 @@ const emptyMemory = (): MemoryState => ({
   sessions: HashMap.empty(),
   byMessage: HashMap.empty(),
   leases: HashMap.empty(),
+  sortedIds: [],
 });
+
+/** The cached ascending ids, rebuilding the order when a write invalidated it. */
+const sortedIdsOf = (state: MemoryState): ReadonlyArray<string> =>
+  state.sortedIds ?? [...HashMap.keys(state.sessions)].sort();
+
+/** The first index whose id sorts after `cursor`, found by binary search. */
+const firstIdAfter = (ids: ReadonlyArray<string>, cursor: string | undefined): number => {
+  if (cursor === undefined) return 0;
+  let low = 0;
+  let high = ids.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    const value = ids[middle];
+    if (value === undefined || value > cursor) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+};
 
 /** Rebuilds the message index for one session. Shared by every write path. */
 const reindex = (
@@ -116,40 +133,35 @@ export const memoryStore = (
         const outcome = yield* Ref.modify(ref, (state): readonly [MutationOutcome, MemoryState] => {
           const current = hget(state.sessions, id);
           if (current === undefined) return [MutationOutcome.missing(), state];
-          const blocked = checkSessionMutable(current, now);
-          if (blocked !== undefined) {
-            return [
-              blocked instanceof SessionClosed
-                ? MutationOutcome.closed()
-                : MutationOutcome.expired({ expiresAt: blocked.expiresAt }),
-              state,
-            ];
-          }
-          if (
-            leaseOwner !== undefined &&
-            leaseOwnerAt(leaseStateOf(hget(state.leases, id)), now) !== leaseOwner
-          ) {
-            return [MutationOutcome.leaseLost(), state];
-          }
-          if (current.version !== expectedVersion) {
-            return [MutationOutcome.conflict({ actual: current.version }), state];
-          }
-          const advanced = advanceSession(
-            current,
+          const mutation = () =>
             event === "interactionStored"
               ? SessionMutation.update({ now, update })
               : SessionMutation.setState({
                   now,
                   state: update(current).state as Renderer.State,
-                }),
-          );
-          if (SessionAdvance.$is("closed")(advanced)) {
-            return [MutationOutcome.closed(), state];
+                });
+          const decision = decideMutation({
+            current,
+            now,
+            mutation,
+            expectedVersion,
+            leaseOwner,
+            lease: (() => {
+              const lease = leaseStateOf(hget(state.leases, id));
+              return LeaseState.$is("held")(lease)
+                ? { owner: lease.owner, until: lease.until }
+                : undefined;
+            })(),
+          });
+          if (decision.kind === "closed") return [MutationOutcome.closed(), state];
+          if (decision.kind === "expired") {
+            return [MutationOutcome.expired({ expiresAt: decision.error.expiresAt }), state];
           }
-          if (SessionAdvance.$is("expired")(advanced)) {
-            return [MutationOutcome.expired({ expiresAt: advanced.expiresAt }), state];
+          if (decision.kind === "leaseLost") return [MutationOutcome.leaseLost(), state];
+          if (decision.kind === "conflict") {
+            return [MutationOutcome.conflict({ actual: decision.actual }), state];
           }
-          const next = advanced.session;
+          const next = decision.session;
           return [
             MutationOutcome.ok({ value: next }),
             {
@@ -205,6 +217,7 @@ export const memoryStore = (
               ...state,
               sessions: HashMap.set(state.sessions, session.id, session),
               byMessage: reindex(state.byMessage, undefined, session),
+              sortedIds: null,
             },
           ];
         }).pipe(
@@ -273,19 +286,19 @@ export const memoryStore = (
       sweep: (now, options = {}) =>
         Ref.modify(ref, (state) => {
           const limit = sessionPageLimit(options.limit);
-          const after = options.cursor;
-          const ids = [...HashMap.keys(state.sessions)]
-            .filter((id) => after === undefined || id > after)
-            .sort();
+          const ids = sortedIdsOf(state);
           let sessions = state.sessions;
           let byMessage = state.byMessage;
           let leases = state.leases;
           let removed = 0;
           let examined = 0;
           let last: string | undefined;
+          const removedIds: Array<string> = [];
 
-          for (const id of ids) {
+          for (let index = firstIdAfter(ids, options.cursor); index < ids.length; index++) {
             if (examined === limit) break;
+            const id = ids[index];
+            if (id === undefined) continue;
             const session = hget(state.sessions, id);
             if (session === undefined) continue;
             examined += 1;
@@ -297,45 +310,50 @@ export const memoryStore = (
             if (session.message !== undefined) {
               byMessage = HashMap.remove(byMessage, session.message.id);
             }
+            removedIds.push(id);
             removed += 1;
           }
 
+          if (removed === 0) {
+            return [
+              { removed, ...(examined === limit && last !== undefined ? { cursor: last } : {}) },
+              state,
+            ];
+          }
+          // Removing ids keeps the order, so the cache survives a sweep.
+          const removedSet = new Set(removedIds);
+          const remaining = ids.filter((id) => !removedSet.has(id));
           return [
-            {
-              removed,
-              ...(examined === limit && last !== undefined ? { cursor: last } : {}),
-            },
-            removed === 0 ? state : { sessions, byMessage, leases },
+            { removed, ...(examined === limit && last !== undefined ? { cursor: last } : {}) },
+            { sessions, byMessage, leases, sortedIds: remaining },
           ];
         }),
       listActive: (options = {}) =>
-        Ref.get(ref).pipe(
-          Effect.map((state) => {
-            const now = clock();
-            const limit = sessionPageLimit(options.limit);
-            const after = options.cursor;
-            const ids = [...HashMap.keys(state.sessions)]
-              .filter((id) => after === undefined || id > after)
-              .sort();
-            const sessions: Array<MessageSession> = [];
-            let examined = 0;
-            let last: string | undefined;
+        Ref.modify(ref, (state): readonly [SessionPage, MemoryState] => {
+          const now = clock();
+          const limit = sessionPageLimit(options.limit);
+          const ids = sortedIdsOf(state);
+          const sessions: Array<MessageSession> = [];
+          let examined = 0;
+          let last: string | undefined;
 
-            for (const id of ids) {
-              if (examined === limit) break;
-              const session = hget(state.sessions, id);
-              if (session === undefined) continue;
-              examined += 1;
-              last = id;
-              if (isActive(session, now)) sessions.push(session);
-            }
+          for (let index = firstIdAfter(ids, options.cursor); index < ids.length; index++) {
+            if (examined === limit) break;
+            const id = ids[index];
+            if (id === undefined) continue;
+            const session = hget(state.sessions, id);
+            if (session === undefined) continue;
+            examined += 1;
+            last = id;
+            if (isActive(session, now)) sessions.push(session);
+          }
 
-            return {
-              sessions,
-              ...(examined === limit && last !== undefined ? { cursor: last } : {}),
-            };
-          }),
-        ),
+          const page: SessionPage = {
+            sessions,
+            ...(examined === limit && last !== undefined ? { cursor: last } : {}),
+          };
+          return [page, state.sortedIds === null ? { ...state, sortedIds: ids } : state];
+        }),
       acquire: (id, owner, ttlMs) => lease(id, LeaseEvent.acquire({ owner, ttlMs, now: clock() })),
       renew: (id, owner, ttlMs) => lease(id, LeaseEvent.renew({ owner, ttlMs, now: clock() })),
       release: (id, owner) =>

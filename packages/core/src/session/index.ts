@@ -10,6 +10,9 @@ import {
   type StrongMessageSessionStore,
 } from "./schema";
 
+export * from "./codec";
+export * from "./mutation";
+
 export {
   DEFAULT_SESSION_PAGE_LIMIT,
   INTERACTION_ID_PREFIX,
@@ -29,8 +32,11 @@ export {
   SessionRepair,
   SessionStoreError,
   SessionStoreInconsistent,
+  TimerKind,
+  TimerRecord,
   asStrongStore,
   encodeInteractionId,
+  interactionIdError,
   isStrongStore,
   makeSessionId,
   nowMillis,
@@ -46,6 +52,7 @@ export {
   type Consistency,
   type MessageSession,
   type MessageSessionStoreShape,
+  type MutationError,
   type SessionPage,
   type SessionPageOptions,
   type SessionSweepPage,
@@ -62,6 +69,7 @@ export {
 } from "./advance";
 
 export { applySqlSessionSchema, migrateSqlSessionStore, sqlSessionStore } from "./sql";
+export type { SessionInsertIgnore, SessionSqlOptions } from "./sql";
 
 /** A per-process store, useful for tests and a single process. */
 export const MemoryStore = {

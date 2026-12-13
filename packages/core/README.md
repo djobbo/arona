@@ -2,8 +2,6 @@
 
 The platform-agnostic part of Arona:
 
-- the `arona()` Vite plugin, which builds the bot as a Node SSR bundle and
-  restarts it in watch mode
 - `BotNode`, `BotHost`, and `BotMessageTarget`: the shared renderer tree, host operations, and coalescing message lifecycle
 - `mountBotMessage`, the scoped mount used by the Discord and Slack integrations
 - `Telemetry`, an Effect Layer for OTLP tracing, metrics, and logs built on `effect/observability`
@@ -11,7 +9,7 @@ The platform-agnostic part of Arona:
 
 ```ts
 // vite.config.ts
-import Arona from "@arona/core/vite";
+import Arona from "@arona/plugin-vite";
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
@@ -29,6 +27,28 @@ vp build
 
 Bots are built as Node SSR bundles. Workspace packages stay external so native
 modules and peer singletons resolve at runtime.
+
+The Vite plugin lives in `@arona/plugin-vite`.
+
+## Durable timers
+
+`Timer.after`, `Timer.every`, and `Timer.at` schedule a component message.
+Platform mounts persist the ledger with a resumable session and restore it on
+the next mount, so overdue timers fire even after a restart.
+
+```ts
+import { Timer } from "@arona/core";
+
+const close = Timer.after("close", "10 minutes", Message.Closed());
+const tally = Timer.every("tally", "30 seconds", Message.Tally());
+const escalate = Timer.at("escalate", deadline, Message.Escalated());
+```
+
+Pass the declarations in a mount's `timers` option. Each timer needs a stable
+`id`; it is the key the session ledger uses to skip a fired one-shot and to
+advance an interval. `makeTimers` exposes the runtime directly for hosts that
+wire their own mount, and `PendingTimer` is what the DevTools control contract
+reads.
 
 ## Observability
 
