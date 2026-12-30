@@ -70,7 +70,7 @@ catalogs:
 
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
-  vite-plus: 1.9.0
+  vite-plus: 1.12.0
   # Effect 4.2.0 still lacks the UI APIs Arona's Effect UI branch adds:
   #   patches/effect@4.2.0.patch
   #   patches/@effect__ui-devtools@4.2.0.patch
